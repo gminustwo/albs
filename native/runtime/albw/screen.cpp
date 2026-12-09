@@ -349,8 +349,9 @@ extern "C" int albw_overlay_focus_ring(float ring[3]) {
 
 // ---- the touch screen's HUD in play on the top screen (pica.c hud_replay) ----
 // The rupees (the touch screen's upper right: the green rupee and its count, in the game's font) are drawn again in the
-// top screen's lower right, as tall as the hearts in its lower left and as far from the corner, at their own shape in
-// the view (pica.c: the 2D's squeeze). Not while the game dims its touch screen (its dialogs and cutscenes: the 8x8
+// top screen's upper left, as tall as the hearts in its lower left and as far in from the corner, at their own shape in
+// the view (pica.c: the 2D's squeeze). (Not the lower right: the game's own action prompt, "A Touch", is there; nor
+// the upper right, where the game rolls its own rupee count for a moment as it changes.) Not while the game dims its touch screen (its dialogs and cutscenes: the 8x8
 // black it dims with is among the frame's textures), nor with the touch screen over the view. PWR_ALBW_HUD_ON_TOP=0: off.
 namespace {
 constexpr uint32_t kRupeeIcon = 0xf897ddec, kDim = 0xdc38d7a7;
@@ -382,13 +383,13 @@ extern "C" int albw_hud_group(uint32_t key, const float b[4]) {
 }
 // ...and where it goes: its bottom edge (clip x) and right edge (clip y, from the right) in the top screen
 extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy, float* dx0, float* dy0) {
-    (void)group; (void)ref; (void)h; (void)wy;
+    (void)group; (void)ref;
     float ux = 1.f, uy = 1.f;
     albw_ui_scale(&ux, &uy);
     float ex = 1.f, ey = 1.f;
     albw_ui_edges(&ex, &ey);   // (with "HUD within 16:9", the middle 16:9's edge)
-    *dx0 = -1.f + kHudBottom / 120.f;
-    *dy0 = -ey + kHudSide / 200.f * uy;
+    *dx0 = 1.f - kHudBottom / 120.f - h;   // (its top kHudBottom below the screen's top)
+    *dy0 = ey - kHudSide / 200.f * uy - wy;   // (its left edge kHudSide in from the view's left)
 }
 
 // ---- the touch screen's controls on buttons (input.c, each VBlank) ----

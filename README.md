@@ -22,7 +22,7 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
 
 - **One screen**: the touch screen's menus (the file select, Items, Gear, its dialogs) are
   drawn in the middle of the view while they're open; in play the rupee counter is drawn in the
-  view's lower right, across from the hearts. **LT** pulls the whole touch screen up over the
+  view's upper left (the game's own prompts keep the lower right). **LT** pulls the whole touch screen up over the
   view (the map, its pins and zoom, Gear and Items) and **LT** or **B** puts it away. A pointer
   moved by the right stick touches anything there (**RT** to touch; with the map up, either
   stick and **A**), and so does the mouse: nothing the touch screen does is out of reach.

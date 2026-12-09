@@ -5,6 +5,7 @@
 #include "cpu.h"
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 namespace {
 constexpr uint32_t State = 0x41cfa0;
@@ -52,6 +53,20 @@ extern "C" void albw_hooklog_install(void) {
             s[++s[0]] = c->r[0];
             std::fprintf(stderr, "hooklog: %06x r0 %08x r1 %08x r2 %08x r3 %08x lr %08x\n", a, c->r[0], c->r[1], c->r[2],
                          c->r[3], c->r[14]);
+            // PWR_ALBW_HOOKLOG_FLOATS=<hex offset>:<count>: that many floats from r0 + offset too
+            if (const char* f = std::getenv("PWR_ALBW_HOOKLOG_FLOATS"); f && c->r[0] >= 0x00100000u && c->r[0] < 0x20000000u) {
+                char* x;
+                const uint32_t off = static_cast<uint32_t>(std::strtoul(f, &x, 16));
+                const int n = *x == ':' ? std::atoi(x + 1) : 8;
+                std::fprintf(stderr, "hooklog:   r0+%x:", off);
+                for (int i = 0; i < n && i < 32; i++) {
+                    float v;
+                    const uint32_t w = rd32(c->r[0] + off + 4u * static_cast<uint32_t>(i));
+                    std::memcpy(&v, &w, 4);
+                    std::fprintf(stderr, " %g", v);
+                }
+                std::fprintf(stderr, "\n");
+            }
         });
     }
 }

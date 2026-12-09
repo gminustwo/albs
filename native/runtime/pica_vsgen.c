@@ -649,6 +649,13 @@ VkShaderModule pica_vsgen_module(VkDevice dev) {
         pthread_mutex_lock(&cache_lock); g_vsgen_failed++; cache_add_locked(key, VK_NULL_HANDLE, NULL, 0, 0); pthread_mutex_unlock(&cache_lock);
         return VK_NULL_HANDLE;
     }
+    {   /* PWR_VSGEN_DUMP=<hex entry point> (a test): that program's translation written to vsgen_<entry>_<key>.glsl */
+        static long want = -2; if (want == -2) { const char *e = getenv("PWR_VSGEN_DUMP"); want = e ? strtol(e, NULL, 16) : -1; }
+        if (want >= 0 && (long)(R(0x2BA) & 0xffff) == want) {
+            char fn[64]; snprintf(fn, sizeof fn, "vsgen_%03lx_%016llx.glsl", want, (unsigned long long)key);
+            FILE *f = fopen(fn, "wb"); if (f) { fwrite(out, 1, olen, f); fclose(f); }
+        }
+    }
     static int sync = -1; if (sync < 0) sync = getenv("PWR_VSGEN_SYNC") != NULL;
     if (!sync) {
         pthread_mutex_lock(&cache_lock); cache_add_locked(key, VK_NULL_HANDLE, NULL, 0, 1); pthread_mutex_unlock(&cache_lock);

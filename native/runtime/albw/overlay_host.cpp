@@ -62,6 +62,7 @@ void albw_launcher_action(int kind, const char* text);
 extern unsigned g_gsp_top_swaps, g_gsp_top_frames;
 }
 
+extern "C" void apt_swkbd_finish(const char* utf8, int ok);   // services.c: the software keyboard's answer
 namespace {
 
 constexpr int Controls = 18;   // input.c's C_COUNT: A ... D-pad right, Circle Pad up ... right
@@ -583,6 +584,10 @@ extern "C" int albw_overlay_launcher_mode(void) {
     return launcher_mode;
 }
 
+// services.c: the game started the 3DS's software keyboard (A Link Between Worlds' Rename): the name box over the game
+extern "C" void albw_name_prompt_start(const char* initial, int max_length) {
+    O().StartNamePrompt(initial ? initial : "", max_length);
+}
 extern "C" int albw_overlay_typing(void) {
     return O().Typing();
 }
@@ -739,6 +744,10 @@ extern "C" void albw_overlay_frame(void) {
                                          std::memory_order_relaxed);
     }
     if (!launcher_mode) albw_report_tick();   // the REPORT tab's state, as its worker left it (launcher.cpp)
+    {   // the name box's answer to the game's software keyboard (services.c)
+        std::string name;
+        if (const int r = O().NamePromptResult(&name)) apt_swkbd_finish(name.c_str(), r == 1);
+    }
 #ifdef ALBW_DRM_LEASE
     // Linux: the compositor's answer (albw_overlay_start): a panel offered brings the Bottom screen on the second display row
     if (!emulator.bottom_display_option && second_display_offered()) {

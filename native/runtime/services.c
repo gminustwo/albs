@@ -1,6 +1,7 @@
 /* IPC services. Each handler reads the command buffer (header = id<<16 | normal<<6 | translate) and writes the
  * reply in place. Commands without an implementation are logged once and answered with success and no outputs,
  * so boot can progress and the log shows what to implement next. */
+#include <pthread.h>
 #include "kernel.h"
 #include "input.h"
 #include "state.h"
@@ -51,8 +52,10 @@ static struct {
     uint32_t param_sender;       /* the app id it comes from (0: the system) */
     uint32_t param_size;         /* its data (param_data) */
     uint32_t param_handle;       /* a handle it carries (an applet's shared memory), 0 for none */
-    uint8_t param_data[0x100];
+    uint8_t param_data[0x400];   /* (the software keyboard's answer: its whole config, 0x400 bytes) */
 } apt;
+static pthread_mutex_t apt_param_lock = PTHREAD_MUTEX_INITIALIZER;   /* the parameter, as the main thread posts the
+                                                                       software keyboard's answer (apt_swkbd_finish) */
 
 /* ---- library applets the game starts (APT StartLibraryApplet), answered at once as Azahar's built-in ones do ---- */
 /* The Mii Selector (app id 0x402): Super Mario 3D Land asks for the player's Mii once its first file is made (for
@@ -89,15 +92,87 @@ static uint32_t mii_selector_result(uint8_t *out) {
     return 0x84;
 }
 
-/* the applet's answer once it "closes": a WakeupByExit parameter from it with its data, the parameter event signaled */
-static void library_applet_start(uint32_t appid) {
-    uint32_t size = 0;
-    if (appid == 0x402) size = mii_selector_result(apt.param_data);
-    else fprintf(stderr, "apt: library applet %#x is not available: it closes at once with no data\n", appid);
-    apt.param_sender = appid; apt.param_cmd = 0xA; apt.param_size = size; apt.param_pending = 1; apt.param_handle = 0;
+/* The software keyboard (app id 0x401): A Link Between Worlds' Rename on a new file. Its config (SoftwareKeyboardConfig,
+   0x400 bytes, as Azahar names its fields) comes in StartLibraryApplet's buffer with a block of the game's memory for the
+   text (its handle). The name box over the game (albw/overlay_host.cpp, the overlay's name prompt) takes the name; then,
+   as Azahar's built-in keyboard does, the text goes into that block from its start (UTF-16, closed by a 0), and the
+   config comes back as the applet's WakeupByExit parameter with the text's place and length and the button pressed
+   (the right one, OK, or the left, Cancel: by the number of buttons the game asked for). Until then the game waits for
+   the parameter, as it waits for the real keyboard. */
+static struct { int active; uint32_t mem, mem_size; uint8_t config[0x400]; } swkbd;
+static uint16_t le16_at(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
+static uint32_t le32_at(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static void put32_at(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static void swkbd_start(uint32_t buf, uint32_t size, uint32_t handle) {
+    extern void albw_name_prompt_start(const char *initial, int max_length);
+    memset(&swkbd, 0, sizeof swkbd);
+    if (size > sizeof swkbd.config) size = sizeof swkbd.config;
+    if (buf && size) memcpy(swkbd.config, g_mem + buf, size);
+    KObject *m = handle ? k_obj(handle) : NULL;
+    if (m && m->type == KO_SHMEM) { swkbd.mem = m->addr; swkbd.mem_size = m->size; }
+    int max = le16_at(swkbd.config + 0x20);
+    if (max <= 0 || max > 63) max = 10;
+    char initial[64] = "";   /* the name the game offers (its initial text, ASCII as far as it goes) */
+    const uint32_t at = le32_at(swkbd.config + 0x120);
+    if (swkbd.mem && at != 0xFFFFFFFFu && at + 2 <= swkbd.mem_size) {
+        int n = 0;
+        for (uint32_t o = at; o + 2 <= swkbd.mem_size && n < max && n < 63; o += 2) {
+            const uint16_t ch = le16_at(g_mem + swkbd.mem + o);
+            if (!ch) break;
+            initial[n++] = ch < 0x80 ? (char)ch : '?';
+        }
+        initial[n] = 0;
+    }
+    swkbd.active = 1;
+    fprintf(stderr, "apt: the software keyboard (up to %d letters, \"%s\" offered, its text block %08x, %u bytes): the name box\n",
+            max, initial, swkbd.mem, swkbd.mem_size);
+    albw_name_prompt_start(initial, max);
+}
+void apt_swkbd_finish(const char *utf8, int ok);
+void apt_swkbd_finish(const char *utf8, int ok) {
+    if (!swkbd.active) return;
+    swkbd.active = 0;
+    uint16_t text[64]; int n = 0;
+    for (const unsigned char *p = (const unsigned char *)utf8; *p && n < 63; ) {   /* UTF-8 -> UTF-16 (the BMP) */
+        uint32_t c = *p++;
+        if (c >= 0xC0 && c < 0xE0 && (*p & 0xC0) == 0x80) c = (c & 0x1F) << 6 | (*p++ & 0x3F);
+        else if (c >= 0xE0 && c < 0xF0 && (p[0] & 0xC0) == 0x80 && (p[1] & 0xC0) == 0x80) { c = (c & 0x0F) << 12 | (p[0] & 0x3Fu) << 6 | (p[1] & 0x3Fu); p += 2; }
+        else if (c >= 0x80) { c = '?'; while ((*p & 0xC0) == 0x80) p++; }
+        text[n++] = (uint16_t)c;
+    }
+    const int max = le16_at(swkbd.config + 0x20) > 0 ? le16_at(swkbd.config + 0x20) : 10;
+    if (n > max) n = max;
+    if (swkbd.mem && (uint32_t)(n + 1) * 2 <= swkbd.mem_size) {
+        for (int i = 0; i < n; i++) { g_mem[swkbd.mem + 2 * i] = (uint8_t)text[i]; g_mem[swkbd.mem + 2 * i + 1] = (uint8_t)(text[i] >> 8); }
+        g_mem[swkbd.mem + 2 * n] = g_mem[swkbd.mem + 2 * n + 1] = 0;
+        rt_mem_written(swkbd.mem, swkbd.mem + (uint32_t)(n + 1) * 2);
+    }
+    const uint32_t buttons = le32_at(swkbd.config + 0x04);   /* the buttons less one: 0, 1 or 2 */
+    const uint32_t code = ok ? (buttons == 0 ? 0u : buttons == 1 ? 2u : 5u) : (buttons == 1 ? 1u : buttons == 2 ? 3u : 0u);
+    put32_at(swkbd.config + 0x138, code);     /* return code */
+    put32_at(swkbd.config + 0x144, 0);        /* the text's offset in the block */
+    swkbd.config[0x148] = (uint8_t)n; swkbd.config[0x149] = 0;   /* its length */
+    pthread_mutex_lock(&apt_param_lock);
+    memcpy(apt.param_data, swkbd.config, sizeof swkbd.config);
+    apt.param_sender = 0x401; apt.param_cmd = 0xA; apt.param_size = sizeof swkbd.config; apt.param_handle = 0; apt.param_pending = 1;
+    pthread_mutex_unlock(&apt_param_lock);
     KObject *e = k_obj(apt.param_event);
     if (e) k_signal(e);
-    fprintf(stderr, "apt: library applet %#x started and closed (%u bytes back)\n", appid, size);
+    fprintf(stderr, "apt: the software keyboard closed: %s, %d letters\n", ok ? "OK" : "Cancel", ok ? n : 0);
+}
+
+/* the applet's answer once it "closes": a WakeupByExit parameter from it with its data, the parameter event signaled */
+static void library_applet_start(uint32_t appid, uint32_t buf, uint32_t size, uint32_t handle) {
+    uint32_t size_back = 0;
+    if (appid == 0x401) { swkbd_start(buf, size, handle); return; }   /* (answered once the name box closes) */
+    if (appid == 0x402) size_back = mii_selector_result(apt.param_data);
+    else fprintf(stderr, "apt: library applet %#x is not available: it closes at once with no data\n", appid);
+    pthread_mutex_lock(&apt_param_lock);
+    apt.param_sender = appid; apt.param_cmd = 0xA; apt.param_size = size_back; apt.param_pending = 1; apt.param_handle = 0;
+    pthread_mutex_unlock(&apt_param_lock);
+    KObject *e = k_obj(apt.param_event);
+    if (e) k_signal(e);
+    fprintf(stderr, "apt: library applet %#x started and closed (%u bytes back)\n", appid, size_back);
 }
 
 static void apt_handle(KThread *t, uint32_t *cmd, KObject *s) {
@@ -123,6 +198,7 @@ static void apt_handle(KThread *t, uint32_t *cmd, KObject *s) {
     case 0x03: cmd[0] = HDR(3, 1, 0); cmd[1] = RES_OK; return;                       /* Enable */
     case 0x0B: cmd[0] = HDR(0xB, 2, 0); cmd[1] = RES_OK; cmd[2] = 0; return;          /* InquireNotification: none */
     case 0x0D: case 0x0E: {  /* ReceiveParameter / GlanceParameter(appid, buffer size) */
+        pthread_mutex_lock(&apt_param_lock);
         const int pending = apt.param_pending;
         uint32_t c_ = pending ? apt.param_cmd : 0, want = cmd[2], n = pending ? apt.param_size : 0;
         if (n > want) n = want;
@@ -132,6 +208,7 @@ static void apt_handle(KThread *t, uint32_t *cmd, KObject *s) {
         if (n && to) memcpy(g_mem + to, apt.param_data, n);
         const uint32_t sender = pending ? apt.param_sender : 0, handle = pending ? apt.param_handle : 0;
         if (id == 0x0D) { apt.param_pending = 0; apt.param_size = 0; apt.param_sender = 0; apt.param_handle = 0; }
+        pthread_mutex_unlock(&apt_param_lock);
         cmd[0] = HDR(id, 4, 4); cmd[1] = RES_OK;
         cmd[2] = sender;     /* sender app id */
         cmd[3] = c_;         /* signal type: 1 = Wakeup, 0xA = WakeupByExit */
@@ -175,10 +252,10 @@ static void apt_handle(KThread *t, uint32_t *cmd, KObject *s) {
     }
     case 0x16: cmd[0] = HDR(0x16, 1, 0); cmd[1] = RES_OK; return;                     /* PrepareToStartLibraryApplet */
     case 0x18: cmd[0] = HDR(0x18, 1, 0); cmd[1] = RES_OK; return;                     /* PreloadLibraryApplet */
-    case 0x1E: {   /* StartLibraryApplet(app id, buffer size, handle, buffer) */
-        const uint32_t a = cmd[1];
+    case 0x1E: {   /* StartLibraryApplet(app id, buffer size, 0, handle, (size << 14) | 2, buffer) */
+        const uint32_t a = cmd[1], size = cmd[2], handle = cmd[4], buf = cmd[6];
         cmd[0] = HDR(0x1E, 1, 0); cmd[1] = RES_OK;
-        library_applet_start(a);
+        library_applet_start(a, buf, size, handle);
         return;
     }
     case 0x43: cmd[0] = HDR(0x43, 1, 0); cmd[1] = RES_OK; return;                     /* NotifyToWait */

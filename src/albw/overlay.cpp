@@ -633,6 +633,78 @@ void Overlay::ShowStartupHint() {
     hint_started = Now();
 }
 
+void Overlay::StartNamePrompt(const std::string& initial, int max_length) {
+    {
+        std::scoped_lock lock{mutex};
+        name_text.fill(0);
+        std::snprintf(name_text.data(), name_text.size(), "%s", initial.c_str());
+        name_max = std::clamp(max_length, 1, static_cast<int>(name_text.size()) - 1);
+    }
+    name_state = 1;
+    SetVisible(true);
+}
+
+int Overlay::NamePromptResult(std::string* name) {
+    const int state = name_state.load();
+    if (state < 2) return 0;
+    {
+        std::scoped_lock lock{mutex};
+        if (name) *name = name_text.data();
+    }
+    name_state = 0;
+    return state == 2 ? 1 : 2;
+}
+
+// The name box: the game's question in the menu's look, a field holding the name the game offered (typed with the
+// keyboard; on a Steam Deck, Steam + X brings up Steam's keyboard), OK (Enter, A) and Cancel (Esc, B)
+void Overlay::DrawNamePrompt(float scale, bool appearing) {
+    ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 size{560.f * scale, 250.f * scale};
+    ImGui::SetNextWindowPos({io.DisplaySize.x * .5f, io.DisplaySize.y * .5f}, ImGuiCond_Always, {.5f, .5f});
+    ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+    ImGui::Begin("##nameprompt", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar |
+                 ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
+                 ImGuiWindowFlags_NoScrollbar);
+    {
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const ImVec2 a = ImGui::GetWindowPos(), b{a.x + size.x, a.y + size.y};
+        draw->PushClipRectFullScreen();
+        Theme::Panel(draw, a, b, 22.f * scale, Theme::PanelTop, Theme::PanelBottom, Theme::Fade(Theme::Cyan, .75f), 1.5f * scale);
+        draw->PopClipRect();
+    }
+    ImGui::PushStyleColor(ImGuiCol_Text, Theme::Cyan);
+    ImGui::TextUnformatted("Your name");
+    ImGui::PopStyleColor();
+    ImGui::Spacing();
+    bool ok = false, cancel = false;
+    {
+        std::scoped_lock lock{mutex};
+        if (appearing) ImGui::SetKeyboardFocusHere();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        const int room = std::min(name_max + 1, static_cast<int>(name_text.size()));
+        if (ImGui::InputText("##name", name_text.data(), static_cast<size_t>(room), ImGuiInputTextFlags_EnterReturnsTrue)) ok = true;
+    }
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_Text, Theme::TextDim);
+    ImGui::TextWrapped("Up to %d letters. Enter or OK keeps it, Esc or Cancel goes back. On a Steam Deck, Steam + X opens a keyboard.", name_max);
+    ImGui::PopStyleColor();
+    ImGui::Spacing();
+    const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * .5f;
+    if (ImGui::Button("OK", {half, 0.f})) ok = true;
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", {-FLT_MIN, 0.f})) cancel = true;
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight)) cancel = true;
+    ImGui::End();
+    if (ok || cancel) {
+        {
+            std::scoped_lock lock{mutex};
+            if (ok && !name_text[0]) ok = false, cancel = true;   // (an empty name: as Cancel)
+        }
+        name_state = ok ? 2 : 3;
+        visible = false;   // (as SetVisible(false), without saving settings: nothing of them changed)
+    }
+}
+
 void Overlay::SetEmulatorSettings(const EmulatorSettings& settings) {
     std::scoped_lock lock{mutex};
     emulator = settings;
@@ -919,7 +991,8 @@ void Overlay::BuildFrame(std::uint32_t width, std::uint32_t height, void (*new_f
         if (!was_visible) {
             ImGui::SetNextWindowFocus();
         }
-        DrawMenu(scale, !was_visible);
+        if (name_state.load() == 1) DrawNamePrompt(scale, !was_visible);
+        else DrawMenu(scale, !was_visible);
     }
     was_visible = show;
     typing.store(show && ImGui::GetIO().WantTextInput);

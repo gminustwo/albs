@@ -27,6 +27,7 @@ width at 21:9 and 32:9 (see Known issues).
   view (the map, its pins and zoom, Gear and Items) and **LT** or **B** puts it away. A pointer
   moved by the right stick touches anything there (**RT** to touch; with the map up, either
   stick and **A**), and so does the mouse: nothing the touch screen does is out of reach.
+  A new file's **Rename** opens a name box over the game (the 3DS's keyboard, typed on yours).
   **3DS mode** shows the game as the 3DS does instead: both screens, the mouse as the stylus.
 - **60 FPS as the game runs it, and 90, 120 or 144 FPS** by frame interpolation (pictures
   between the game's frames).
@@ -121,8 +122,6 @@ into the build that made them.
   this game is being worked on. 16:9 and 16:10 show the world whole.
 - The title screen's "Press A" is on the touch screen and is not shown: press A or Start on
   the title.
-- **Rename** on a new file does nothing yet: it opens the 3DS's keyboard, which isn't here, so
-  the file keeps the name Link.
 - The save import and the Items and Gear menus with items in them have not been tried yet.
 - Only the USA release can be built.
 

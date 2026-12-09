@@ -460,6 +460,11 @@ public:
         return visible.load() && typing.load();
     }
     void ShowStartupHint();
+    /// A Link Between Worlds' Rename: the 3DS's software keyboard, as a name box over the game (services.c answers the
+    /// game with what it gives). Started with the name the game offers and its length; NamePromptResult: 0 open (or
+    /// none), 1 confirmed (the name in *name), 2 canceled; each answer given once.
+    void StartNamePrompt(const std::string& initial, int max_length);
+    int NamePromptResult(std::string* name);
     void SetEmulatorSettings(const EmulatorSettings& settings);
     void SetPlayerSettings(const PlayerSettings& settings);
     void SetControls(const ControlsSnapshot& controls);
@@ -532,6 +537,7 @@ private:
     /// how to reach them with touch mode; in touch mode, its own controls.
     void DrawControlHints(float width, float height);
     void DrawMenu(float scale, bool appearing);
+    void DrawNamePrompt(float scale, bool appearing);
     void DrawHint(float scale, float width, float height);
     void DrawFps(float scale, float width);
     /// One frame of the menu up to ImGui::Render, after the backend's `new_frame`; the backend then draws it.
@@ -541,6 +547,9 @@ private:
 
     std::atomic<bool> visible{false};
     std::atomic<bool> typing{false};   ///< ImGui wanted text input in the last frame (Typing)
+    std::atomic<int> name_state{0};    ///< the name box: 0 none, 1 open, 2 confirmed, 3 canceled (under `mutex`: name_text)
+    std::array<char, 64> name_text{};
+    int name_max = 10;
     std::atomic<bool> launcher_active{false};
     std::atomic<double> hint_started{-1.0};
 

@@ -6,7 +6,10 @@
 // names a button that does what the text says. Other pads and the keyboard get the game's own glyphs back (an Xbox
 // pad's letters are the game's in menus). On the keyboard the ring holds the key bound to the button, its letter or
 // digit as the game's own font draws it (Space: a drawn space sign); a key with a longer name leaves the game's glyph.
-// ALBW_BUTTON_ICONS=playstation|keyboard forces one (tests).
+// An Xbox pad's X and Y are the 3DS's Y and X by place (the top button and the left one): its X and Y cells change places,
+// the game's own letters each in the other's cell. A Link Between Worlds' fonts are FFNT (version 4), and its text is
+// drawn from copies of their sheets (the GPU's textures): those copies get the same cells.
+// ALBW_BUTTON_ICONS=playstation|keyboard|xbox forces one (tests).
 //
 // The fonts are found in the game's memory by their CFNT headers (a scan on a worker thread every 2 s), read as the
 // game relocated them (absolute pointers), and their cells changed on the main thread (albw_font_glyphs_frame), the
@@ -52,7 +55,7 @@ struct Cell {
 };
 
 std::mutex lock;
-std::vector<Cell> cells;          // (lock)
+extern std::vector<Cell> cells;   // (defined with Draw, below)
 std::vector<uint32_t> fonts;      // the fonts found (lock)
 std::atomic<bool> scanning{false};
 int dbg = -1;
@@ -60,7 +63,7 @@ int dbg = -1;
 bool Used(uint32_t a);
 // in the game's linear memory, and used (every 64 KB of it)
 bool InRam(uint32_t a, uint32_t n) {
-    if (!(a >= 0x14000000u && a + n <= 0x18000000u && a + n >= a)) return false;
+    if (!(a >= 0x14000000u && a + n <= 0x1C000000u && a + n >= a)) return false;
     for (uint32_t c = a & ~0xFFFFu; c < a + n; c += 0x10000u)
         if (!Used(c)) return false;
     return true;
@@ -128,14 +131,17 @@ void ReadFont(uint32_t a, std::vector<Cell>& out) {
     if (!InRam(finf, 0x20) || std::memcmp(g_mem + finf, "FINF", 4)) return;
     Font f;
     f.a = a;
-    const uint32_t ptglp = rd32(finf + 0x10), pcmap = rd32(finf + 0x18);
+    // (A Link Between Worlds' fonts are FFNT, version 4: their FINF's pointers 4 bytes on, the sheets' count a byte at
+    // TGLP +0xA; their CMAP as CFNT's)
+    const bool ffnt = !std::memcmp(g_mem + a, "FFNT", 4);
+    const uint32_t ptglp = rd32(finf + (ffnt ? 0x14 : 0x10)), pcmap = rd32(finf + (ffnt ? 0x1C : 0x18));
     const uint32_t tglp = Ptr(f, ptglp) - 8;
     f.cmap = pcmap ? Ptr(f, pcmap) - 8 : 0;
     if (!InRam(tglp, 0x20) || std::memcmp(g_mem + tglp, "TGLP", 4)) return;
     f.cw = g_mem[tglp + 8];
     f.ch = g_mem[tglp + 9];
     f.sheet_size = rd32(tglp + 12);
-    f.nsheets = rd16(tglp + 16);
+    f.nsheets = ffnt ? g_mem[tglp + 10] : rd16(tglp + 16);
     f.fmt = static_cast<int>(rd16(tglp + 18));
     f.cols = rd16(tglp + 20);
     f.rows = rd16(tglp + 22);
@@ -169,17 +175,38 @@ bool Used(uint32_t a) {
 
 void Scan() {
     std::vector<uint32_t> found;
-    for (uint32_t chunk = 0x14000000u; chunk < 0x18000000u; chunk += 0x10000u) {
+    for (uint32_t chunk = 0x14000000u; chunk < 0x1C000000u; chunk += 0x10000u) {   // (the 128 MB linear heap: A Link Between Worlds keeps its fonts above the first 64)
         if (!Used(chunk)) continue;
         const uint32_t end = chunk + 0x10000u - 4;
         for (uint32_t a = chunk; a < end; a += 4) {
             const uint8_t* p = g_mem + a;
-            if (p[0] == 'C' && p[1] == 'F' && p[2] == 'N' && (p[3] == 'T' || p[3] == 'U') && Used(a + 0x40 < 0x18000000u ? a : chunk))
+            if (((p[0] == 'C' && p[1] == 'F' && p[2] == 'N' && (p[3] == 'T' || p[3] == 'U')) || (p[0] == 'F' && p[1] == 'F' && p[2] == 'N' && p[3] == 'T')) && Used(a + 0x40 < 0x1C000000u ? a : chunk))
                 found.push_back(a);
         }
     }
     std::vector<Cell> got;
     for (uint32_t a : found) ReadFont(a, got);
+    // A Link Between Worlds draws its text from copies of its fonts' sheets (the GPU's textures), not from the fonts: each
+    // copy of a sheet holding a button cell (found by the sheet's first 2 KB, in the heap's used memory) gets the cell too
+    {
+        std::vector<Cell> copies;
+        std::vector<uint32_t> sheets;
+        for (const auto& c : got) if (std::find(sheets.begin(), sheets.end(), c.sheet) == sheets.end()) sheets.push_back(c.sheet);
+        for (const uint32_t sheet : sheets) {
+            constexpr uint32_t probe = 2048;
+            if (!InRam(sheet, probe)) continue;
+            const uint8_t* want = g_mem + sheet;
+            for (uint32_t chunk = 0x14000000u; chunk < 0x1C000000u; chunk += 0x10000u) {
+                if (!Used(chunk)) continue;
+                for (uint32_t a = chunk; a < chunk + 0x10000u; a += 0x80u) {   // (sheets are 128-byte aligned at least)
+                    if (a == sheet || std::memcmp(g_mem + a, want, 64) || !InRam(a, probe) || std::memcmp(g_mem + a, want, probe)) continue;
+                    for (const auto& c : got) if (c.sheet == sheet) { Cell k = c; k.sheet = a; copies.push_back(std::move(k)); }
+                    if (dbg > 0) std::fprintf(stderr, "fontglyphs: a copy of sheet %08x at %08x\n", sheet, a);
+                }
+            }
+        }
+        for (auto& k : copies) got.push_back(std::move(k));
+    }
     std::lock_guard<std::mutex> g(lock);
     // keep the fonts already handled (their originals) when the same cells are found again
     for (auto& c : got) {
@@ -270,8 +297,20 @@ bool KeyGlyph(const Cell& c, uint32_t code, std::vector<float>& alpha, int& w, i
     return true;
 }
 
+std::vector<Cell> cells;   // the button cells found (lock)
 void Draw(Cell& c, int kind) {
     if (!c.drawn) c.original = ReadCell(c);
+    if (kind >= 0x200) {   // another of the font's button glyphs as the game draws it (an Xbox pad's X and Y: swapped)
+        const Cell* other = nullptr;
+        for (const auto& k : cells)
+            if (k.font == c.font && k.sheet == c.sheet && k.glyph == kind - 0x200 && k.w == c.w && k.h == c.h) other = &k;
+        if (!other) return;
+        c.mine = other->drawn ? other->original : ReadCell(*other);
+        WriteCell(c, c.mine);
+        c.drawn = true;
+        c.kind = kind;
+        return;
+    }
     // the game's glyph's bounds (its ring): ours over the same place, at the same size
     int bx0 = c.w, by0 = c.h, bx1 = -1, by1 = -1;
     for (int y = 0; y < c.h; y++)
@@ -347,18 +386,20 @@ extern "C" void albw_font_glyphs_frame(void) {
     static int forced = -1;   // ALBW_BUTTON_ICONS: 1 playstation, 2 keyboard
     if (forced < 0) {
         const char* e = std::getenv("ALBW_BUTTON_ICONS");
-        forced = e && !std::strcmp(e, "playstation") ? 1 : e && !std::strcmp(e, "keyboard") ? 2 : 0;
+        forced = e && !std::strcmp(e, "playstation") ? 1 : e && !std::strcmp(e, "keyboard") ? 2 : e && !std::strcmp(e, "xbox") ? 3 : 0;
     }
     const unsigned device = G::device.load(std::memory_order_relaxed);
     const bool ps = forced == 1 || (!forced && device == G::PlayStation);
+    const bool xbox = forced == 3 || (!forced && device == G::Xbox);   // (its X and Y are the 3DS's Y and X by place)
     const bool keyboard = forced == 2 || (!forced && device == G::Keyboard);
     const int* keys = input_key_binds();
     std::lock_guard<std::mutex> g(lock);
     for (auto& c : cells) {
-        if (std::memcmp(g_mem + c.font, "CFN", 3)) continue;   // (gone)
+        if (std::memcmp(g_mem + c.font, "CFN", 3) && std::memcmp(g_mem + c.font, "FFNT", 4)) continue;   // (gone)
         if (c.drawn && ReadCell(c) != c.mine) { c.drawn = false; c.kind = 0; }   // (the game loaded its font there again)
         int want = 0;
         if (ps) want = 1;
+        else if (xbox && (c.glyph == 2 || c.glyph == 3)) want = 0x200 + (c.glyph == 2 ? 3 : 2);
         else if (keyboard && keys) {   // A, B, X, Y are the controls 0..3 (input.c)
             const int k = keys[c.glyph];
             if (k == ' ' || (k >= '0' && k <= '9')) want = 0x100 + k;

@@ -478,19 +478,20 @@ int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) 
                    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); dbg_t0 = (double)ts.tv_sec + ts.tv_nsec * 1e-9; }
     int dbg_now = dbg;
     if (dbg && dbg_from > 1) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); dbg_now = (double)ts.tv_sec + ts.tv_nsec * 1e-9 - dbg_t0 >= dbg_from; }
-    if (dbg_now && told < 400) { told++; fprintf(stderr, "ovkeys: %08x box x %.2f..%.2f y %.2f..%.2f (%u vertices) tex %08x %ux%u fmt %u units %x stencil %08x\n", key, x0, x1, y0, y1, count,
-                                                 (regs[0x085] & 0x0fffffffu) << 3, regs[0x082] >> 16 & 0x7ff, regs[0x082] & 0x7ff, regs[0x08E] & 15, regs[0x080] & 7, regs[0x105]); }
+    /* its box in touch-screen pixels (x across, y down), by its own viewport */
+    const float X0 = (x0 + 1.f) * ov_vp[0] + ov_vp[2], X1 = (x1 + 1.f) * ov_vp[0] + ov_vp[2];
+    const float Y0 = (y0 + 1.f) * ov_vp[1] + ov_vp[3], Y1 = (y1 + 1.f) * ov_vp[1] + ov_vp[3];
+    const float tx0 = 320.f - Y1, tx1 = 320.f - Y0, ty0 = 240.f - X1, ty1 = 240.f - X0;
+    if (dbg_now && told < 400) { told++; fprintf(stderr, "ovkeys: %08x box x %.2f..%.2f y %.2f..%.2f, touch x %.0f..%.0f y %.0f..%.0f (%u vertices) tex %08x %ux%u fmt %u units %x stencil %08x\n", key, x0, x1, y0, y1,
+                                                 tx0, tx1, ty0, ty1, count, (regs[0x085] & 0x0fffffffu) << 3, regs[0x082] >> 16 & 0x7ff, regs[0x082] & 0x7ff, regs[0x08E] & 15, regs[0x080] & 7, regs[0x105]); }
     extern int albw_overlay_menu_texture(uint32_t key);
     extern int albw_overlay_hidden_texture(uint32_t key, float x0, float x1, float y0, float y1, int after_menu);
     if (key && albw_overlay_menu_texture(key)) ov_menu_seen = 1;   /* (the menu's first draw: what came before is under it) */
-    if (ov_report && count) {   /* its box in touch-screen pixels (x across, y down), by its own viewport (screen.cpp: the file
-                                   select's touch-only buttons) */
+    if (ov_report && count) {   /* (screen.cpp: the file select's touch-only buttons) */
         extern void albw_overlay_draw_seen(uint32_t key, float x0, float x1, float y0, float y1);
-        const float X0 = (x0 + 1.f) * ov_vp[0] + ov_vp[2], X1 = (x1 + 1.f) * ov_vp[0] + ov_vp[2];
-        const float Y0 = (y0 + 1.f) * ov_vp[1] + ov_vp[3], Y1 = (y1 + 1.f) * ov_vp[1] + ov_vp[3];
-        albw_overlay_draw_seen(key, 320.f - Y1, 320.f - Y0, 240.f - X1, 240.f - X0);
+        albw_overlay_draw_seen(key, tx0, tx1, ty0, ty1);
     }
-    return albw_overlay_hidden_texture(key, x0, x1, y0, y1, ov_menu_seen);
+    return albw_overlay_hidden_texture(key, tx0, tx1, ty0, ty1, ov_menu_seen);
 }
 /* the replays leave out the touch screen's writes to its color and depth buffers' places, sizes and formats and their
    flushes (0x110, 0x111, 0x116 to 0x11F): the top screen's stay. Its depth and stencil access (0x112 to 0x115) are

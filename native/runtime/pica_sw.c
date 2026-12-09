@@ -1237,6 +1237,12 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
         if (v->pos.w < w0) w0 = v->pos.w; if (v->pos.w > w1) w1 = v->pos.w;
     }
     if (!count || w1 > w0 * 1.15f) return 0;
+    {   /* left out as albw/screen.cpp says, by its texture and box (the file select's ticker; the HUD with "Show the HUD"
+           off): asked only while it may leave something out (the texture's key is a hash of it) */
+        extern int albw_top_ui_hiding(void); extern int albw_top_ui_hidden(uint32_t key, float x0, float x1, float y0, float y1);
+        extern uint32_t pica_tex_key(void);
+        if (albw_top_ui_hiding() && albw_top_ui_hidden((R(0x080) & 1) ? pica_tex_key() : 0, x0, x1, y0, y1)) return 3;
+    }
     {   /* The stereoscopic 3D's mode badge (two "3D" plates in the screen's lower left: a dark box, the plate, its mark,
            each one quad) the game shows for two seconds at each course's start, for the 3DS's 3D slider: never shown
            (2026-12-06, the user: "remove the 3D effect thing on the bottom left. We never need that"). Told by their

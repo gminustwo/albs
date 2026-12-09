@@ -722,7 +722,7 @@ system's file picker; `AlbwActivity`/`GpuDrivers.java` unpack the package into t
 (Android loads code only from there) and tell the launcher (`albw_gpu_driver_installed`). `settings.ini [native]
 gpu_driver` keeps the folder's name, and Play gives the game `--gpu-driver=<name>`. The game loads it with libadrenotools
 (`externals/libadrenotools`, `vk_load.c`) in place of the phone's driver: the Android build takes every Vulkan function
-through volk (`externals/volk`, forced into every source; `-DNL_VOLK=ON` builds a PC's that way, which ran the game on
+through volk (`externals/volk`, forced into every source; `-DALBW_VOLK=ON` builds a PC's that way, which ran the game on
 the RTX 5090), so they come from whichever library was loaded. libadrenotools' loader is its own library
 (`libalbw_adrenotools.so`), opened only then, as liblinkernsbypass inside it patches the system's linker as it loads; its
 hooks (`libhook_impl.so`, `libmain_hook.so`) are opened by name from the app's native library folder, so the APK is

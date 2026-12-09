@@ -606,16 +606,18 @@ void gsp_gx_enqueue_hook(CPU *c) {   /* r0 -> pointer to the queue header, r1 = 
     }
 }
 
-/* Super Mario 3D Land: its GX enqueue (nn::gxlow's, 0x289464 in the North American game, revision 1), recognized by its
-   first instructions (push {r4-r8, lr}; ldr r2, [r0]; cmp r2, #0; ...; ldrb r3, [r2, #1]; cmp r3, #15), gets the copy
-   hook; anything else there (another version) is left alone */
+/* The GX enqueue (nn::gxlow's CmdReqQueueTx::TryEnqueue), found in the game's code by its first instructions, gets the
+   copy hook; with none found, command lists run from guest memory. Two builds of it: A Link Between Worlds' (0x3E33E0:
+   push {r4-sl, lr}; ldr r3, [r0]; cmp r3, #0; ...; ldrb r2, [r3, #1]; cmp r2, #15) and Super Mario 3D Land's (0x289464:
+   push {r4-r8, lr}; ldr r2, [r0]; cmp r2, #0; ...; ldrb r3, [r2, #1]; cmp r3, #15). */
 void gsp_hook_enqueue(void) {
-    const uint32_t pc = albw_addr(0x289464u);
-    if (!pc || rd32(pc) != 0xE92D41F0u || rd32(pc + 4) != 0xE5902000u || rd32(pc + 8) != 0xE3520000u ||
-        rd32(pc + 0x18) != 0xE5D23001u || rd32(pc + 0x1C) != 0xE353000Fu) {
-        fprintf(stderr, "gsp: the GX enqueue is not where Super Mario 3D Land (USA) has it: command lists run from guest memory\n");
-        return;
-    }
+    static const uint32_t offs[] = { 0, 4, 8, 0x14, 0x18 }, offs_nl[] = { 0, 4, 8, 0x18, 0x1C };
+    static const uint32_t words[] = { 0xE92D47F0u, 0xE5903000u, 0xE3530000u, 0xE5D32001u, 0xE352000Fu },
+                          words_nl[] = { 0xE92D41F0u, 0xE5902000u, 0xE3520000u, 0xE5D23001u, 0xE353000Fu };
+    uint32_t pc = albw_find_code("the GX enqueue", offs, words, NULL, 5);
+    if (!pc) pc = albw_find_code("the GX enqueue (Super Mario 3D Land's build)", offs_nl, words_nl, NULL, 5);
+    if (!pc) { fprintf(stderr, "gsp: no GX enqueue found: command lists run from guest memory\n"); return; }
+    fprintf(stderr, "gsp: the GX enqueue at %08x: command lists copied as the game queues them\n", pc);
     rt_set_call_hook(pc, gsp_gx_enqueue_hook);
 }
 

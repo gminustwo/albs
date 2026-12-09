@@ -234,7 +234,8 @@ int dump_ncch(DumpFile *d, uint8_t h[0x200], uint64_t *ncch_offset, int *plain) 
 }
 
 int g_release = ALBW_USA;
-static const uint64_t programs[ALBW_RELEASES] = { 0x0004000000054000ull, 0x0004000000053F00ull, 0x0004000000054100ull };
+/* A Link Between Worlds: the North American, European and Japanese programs */
+static const uint64_t programs[ALBW_RELEASES] = { 0x00040000000EC300ull, 0x00040000000EC400ull, 0x00040000000EC200ull };
 int dump_release_of(uint64_t program) {
     for (int r = 0; r < ALBW_RELEASES; r++) if (programs[r] == program) return r;
     return -1;

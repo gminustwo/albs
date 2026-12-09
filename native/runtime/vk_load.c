@@ -1,5 +1,5 @@
 /* Vulkan's functions loaded at run time (ALBW_VOLK: externals/volk, which every source sees in place of the Vulkan
- * library's functions). The Android app's way; a PC build takes it with -DNL_VOLK=ON, as a check of it.
+ * library's functions). The Android app's way; a PC build takes it with -DALBW_VOLK=ON, as a check of it.
  *
  * Android: from the system's libvulkan.so, or for the game from a GPU driver the player installed (the launcher's GPU
  * driver, #58, #66): an Adreno driver package as Azahar, Eden and other emulators take them (a .zip with meta.json and

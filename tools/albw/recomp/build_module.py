@@ -67,9 +67,9 @@ sys.path.insert(0, str(HERE))
 
 # The releases the recompiler's tables fit (patchable.txt, extra_entries.txt, the port's patches): by program id, the
 # release's name and the SHA-256 of its decompressed ExeFS .code. The tables name the North American game's addresses
-# (revision 1, the release sold since 2012).
+# (The Legend of Zelda: A Link Between Worlds, 2013).
 RELEASES = {
-    '0004000000054000': ('USA', 'c705711154b1c514d7a0b5d133fabff42834110b198bd4cf86397d0d1c1597e9'),
+    '00040000000EC300': ('USA', 'f1fb7b5a601c89b8f7bd35b05c0ec5399e67af59ddd67ae0d36d91575ff7778f'),
 }
 
 
@@ -194,7 +194,7 @@ class Compiler:
         flags = self.target + (['-I', str(A64)] if self.a64 else []) + \
             ['-std=c++20', '-O1', '-g0', '-w', '-ffp-contract=off', '-fno-strict-aliasing',
              '-fno-exceptions', '-fno-rtti', '-fvisibility=hidden',
-             '-DNL_AOT_SHARED', '-I', str(RUNTIME)]
+             '-DALBW_AOT_SHARED', '-I', str(RUNTIME)]
         if self.android:
             flags += ['-fno-threadsafe-statics', '-fno-stack-protector']   # no C++ runtime there
         if not WINDOWS or self.android:
@@ -287,13 +287,13 @@ def check_dump(dump):
     except (OSError, struct.error) as error:
         raise BuildError('The dump could not be read (%s).' % error)
     if layout['program_id'] not in RELEASES:
-        raise BuildError('This is not Super Mario 3D Land (USA): program %s.' % layout['program_id'])
+        raise BuildError('This is not The Legend of Zelda: A Link Between Worlds (USA): program %s.' % layout['program_id'])
     name, expected = RELEASES[layout['program_id']]
     digest = hashlib.sha256(code).hexdigest()
     if digest != expected:
         raise BuildError('This dump\'s game code is not the version of the %s release the recompiler supports '
                          '(SHA-256 %s...). A modified or damaged dump?' % (name, digest[:16]))
-    log('Super Mario 3D Land, the %s release (program %s)' % (name, layout['program_id']))
+    log('The Legend of Zelda: A Link Between Worlds, the %s release (program %s)' % (name, layout['program_id']))
     return code, exheader, layout
 
 
@@ -347,7 +347,7 @@ def compile_all(work, compiler, jobs):
     for source in sources:
         obj = objects / (source.stem + '.o')
         if not obj.exists() or obj.stat().st_mtime < source.stat().st_mtime:
-            extra = ['-DNL_AOT_RUNTIME_SHA256="%s"' % runtime_hash] if source.name == 'aot_module.cpp' else []
+            extra = ['-DALBW_AOT_RUNTIME_SHA256="%s"' % runtime_hash] if source.name == 'aot_module.cpp' else []
             todo.append((source, obj, extra))
     # Largest first: the long ones start early and the last minute is not one big file.
     todo.sort(key=lambda item: -item[0].stat().st_size)

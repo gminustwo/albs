@@ -24,8 +24,8 @@ version="$(sed -n 's/^set(ALBW_NATIVE_VERSION "\([^"]*\)").*/\1/p' "$root/native
 [ -n "$version" ] || { echo "no ALBW_NATIVE_VERSION in native/CMakeLists.txt" >&2; exit 1; }
 [ -x "$linuxdeploy" ] || { echo "no linuxdeploy at $linuxdeploy (set LINUXDEPLOY)" >&2; exit 1; }
 
-cmake -S "$root/native" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release ${sdl:+-DNL_SDL2_SOURCE="$sdl"} \
-      ${zstd:+-DNL_ZSTD_SOURCE="$zstd"}
+cmake -S "$root/native" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release ${sdl:+-DALBW_SDL2_SOURCE="$sdl"} \
+      ${zstd:+-DALBW_ZSTD_SOURCE="$zstd"}
 ninja -C "$build" -j "$jobs" alinkbetweenscreens
 
 appdir="$build/AppDir"

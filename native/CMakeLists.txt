@@ -76,7 +76,7 @@ if (WIN32 AND MINGW)
 endif()
 # The Android app: Vulkan through volk (externals/volk), every Vulkan function a pointer loaded at run time (runtime/vk_load.c),
 # from the system's libvulkan.so or from a GPU driver the player installed (libadrenotools, below). Elsewhere linked as above;
-# -DNL_VOLK=ON takes the Android app's way on a PC (a check of it where the game can be run).
+# -DALBW_VOLK=ON takes the Android app's way on a PC (a check of it where the game can be run).
 if (ANDROID)
     set(ALBW_VOLK_DEFAULT ON)
 else()

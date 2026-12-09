@@ -41,9 +41,9 @@ android {
         externalNativeBuild {
             cmake {
                 arguments(
-                    "-DNL_SDL2_SOURCE=$sdlSource",
-                    "-DNL_ZSTD_SOURCE=${albwPath("zstd")}",
-                    "-DNL_PNG_SOURCE=${albwPath("png")}",
+                    "-DALBW_SDL2_SOURCE=$sdlSource",
+                    "-DALBW_ZSTD_SOURCE=${albwPath("zstd")}",
+                    "-DALBW_PNG_SOURCE=${albwPath("png")}",
                     "-DANDROID_STL=c++_static",
                     "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",   // 16 KB pages (Android 15)
                     "-DCMAKE_JOB_POOLS=albw=$jobs",

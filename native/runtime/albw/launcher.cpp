@@ -1,6 +1,6 @@
 // alinkbetweenscreens's launcher: what the program shows when it is started on its own (no options). It is the settings menu
 // (src/albw/overlay.cpp, the same as in play) with Play, the game file and the native code on its Game tab:
-//   - the game file: the player's decrypted Super Mario 3D Land dump (USA, revision 1), typed in or chosen with the system's file dialog,
+//   - the game file: the player's decrypted A Link Between Worlds dump (USA), typed in or chosen with the system's file dialog,
 //     kept in user/albw/game-path.txt;
 //   - the native code: the game's code recompiled from that dump (tools/albw/recomp/build_module.py, shipped in recomp/),
 //     built once into user/albw/recomp/. The build tools (Python on Windows, or on Linux when the system has none; Zig;
@@ -744,7 +744,7 @@ std::string CheckGame(const std::string& path) {
     std::uint64_t program = 0;
     for (int i = 7; i >= 0; i--) program = program << 8 | h[0x118 + i];
     const int release = dump_release_of(program);
-    if (release < 0) return "This is another 3DS game, or another release of it: aLinkBetweenScreens takes Super Mario 3D Land (USA, revision 1).";
+    if (release < 0) return "This is another 3DS game, or another release of it: aLinkBetweenScreens takes The Legend of Zelda: A Link Between Worlds (USA).";
     if (!plain) return "This game file is encrypted: decrypt it first (the readme says how).";
     g_release = release;   // (the native code must be built from this release: CheckCode)
     return {};
@@ -1431,7 +1431,7 @@ HWND DialogOwner() {   // the launcher's window, so the dialog stays in front of
 #endif
 
 // the file dialog's title: the releases alinkbetweenscreens runs
-#define DUMP_TITLE "Super Mario 3D Land (USA, revision 1), decrypted"
+#define DUMP_TITLE "The Legend of Zelda: A Link Between Worlds (USA), decrypted"
 constexpr const char* DumpTitle = DUMP_TITLE;
 
 std::string Browse(const std::string& current) {
@@ -1573,7 +1573,7 @@ struct FoundSave {
     int files = 0;                   // the game's save files there (GameData.bin: 1)
     fs::file_time_type modified = fs::file_time_type::min();   // the newest file (libstdc++'s file_clock starts in
                                                                // 2174: today is negative, below a zero time_point)
-    bool this_game = false;          // under the game's title folder (an emulator's 00054000, Checkpoint's 0x00540; Europe 00053f00, 0x0053F; Japan 00054100, 0x00541)
+    bool this_game = false;          // under the game's title folder (an emulator's 000ec300, Checkpoint's 0x00EC3; Europe 000ec400, 0x00EC4; Japan 000ec200, 0x00EC2)
     bool backup = false;             // in a launcher's save-backups folder: saves an import replaced
 };
 
@@ -1640,7 +1640,7 @@ std::vector<FoundSave> FindSaves(const fs::path& start) {
         if (Inside(save.folder, own)) return;
         const std::string where = Lower(Utf8(save.folder));
         save.this_game = false;
-        for (const char* id : {"00054000", "0x00540", "00053f00", "0x0053f", "00054100", "0x00541"})   // each release's
+        for (const char* id : {"000ec300", "0x00ec3", "000ec400", "0x00ec4", "000ec200", "0x00ec2"})   // each release's
             save.this_game = save.this_game || where.find(id) != std::string::npos;
         save.backup = where.find("save-backups") != std::string::npos;
         found.push_back(std::move(save));

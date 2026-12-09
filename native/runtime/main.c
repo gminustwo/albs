@@ -1,4 +1,4 @@
-/* alinkbetweenscreens: Super Mario 3D Land without an emulator, built as msr2ds (Metroid: Samus Returns) is.
+/* alinkbetweenscreens: The Legend of Zelda: A Link Between Worlds without an emulator, built as msr2ds (Metroid: Samus Returns) is.
  * The game's ARM code runs from the module the launcher builds from the player's own dump (tools/albw/recomp,
  * albw_aot.dll / libalbw_aot.so); the 3DS kernel, services, GPU and DSP are this runtime (from Woohoo! Flight School).
  *
@@ -138,7 +138,7 @@ static int load_dump(const char *path) {
     if (!(h[0x188 + 7] & 4)) fprintf(stderr, "native: the dump is decrypted, though its NCCH header still says it is encrypted (its ExHeader matches the header's hash)\n");
     {   /* which release: USA, Europe or Japan (dump.h) */
         const int r = dump_release_of(le64(h + 0x118));
-        if (r < 0) fprintf(stderr, "native: warning: program %016llx is not Super Mario 3D Land (USA, revision 1)\n", (unsigned long long)le64(h + 0x118));
+        if (r < 0) fprintf(stderr, "native: warning: program %016llx is not The Legend of Zelda: A Link Between Worlds\n", (unsigned long long)le64(h + 0x118));
         else g_release = r;
     }
     uint8_t ex[0x800];

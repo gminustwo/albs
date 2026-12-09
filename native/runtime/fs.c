@@ -325,6 +325,19 @@ static void file_handle(KThread *t, uint32_t *cmd, KObject *s) {
     }
     case 0x808: if (ff->f) fclose(ff->f); ff->f = NULL; ff->ropen = 0; cmd[0] = HDR(0x808, 1, 0); cmd[1] = RES_OK; return;   /* Close */
     case 0x809: if (ff->f) fflush(ff->f); cmd[0] = HDR(0x809, 1, 0); cmd[1] = RES_OK; return;                  /* Flush */
+    case 0x80C: {   /* OpenLinkFile: another session on the same file (A Link Between Worlds reads its RomFS through
+                       several); a file on the host is opened again, so each session closes its own */
+        FsFile *l = calloc(1, sizeof *l); uint32_t h = 0, r = RES_OK;
+        *l = *ff; l->f = NULL;
+        if (!ff->romfs && ff->f) {
+            fflush(ff->f);
+            l->f = fopen(ff->path, ff->write ? "r+b" : "rb");
+            if (!l->f) r = RES_NOT_FOUND;
+        }
+        if (r == RES_OK) { KObject *o = k_alloc(KO_SESSION); o->svc = &file_service; o->svc_state = l; h = k_new_handle(o); }
+        else free(l);
+        cmd[0] = HDR(0x80C, 1, 2); cmd[1] = r; cmd[2] = 0x10; cmd[3] = h; return;
+    }
     default:
         fprintf(stderr, "svc: unhandled fs file command %08x (replying success)\n", cmd[0]);
         cmd[0] = HDR(id, 1, 0); cmd[1] = RES_OK;

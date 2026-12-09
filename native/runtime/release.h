@@ -13,6 +13,9 @@ uint32_t albw_addr(uint32_t usa);
 /* An instruction word of the North American game at `usa`, as the running release has it there: an ARM B, BL or BLX
    with its target's offset from the new place (the rest are the same); 0 when the target or the place has none */
 uint32_t albw_word(uint32_t usa, uint32_t word);
+/* The one ARM function in the game's code with words[i] (under mask[i]; NULL: whole) at offs[i] bytes from its start:
+   SDK code found wherever this game has it; 0 when there is none, or more than one (the log names `what`) */
+uint32_t albw_find_code(const char *what, const uint32_t *offs, const uint32_t *words, const uint32_t *mask, int n);
 
 #ifdef __cplusplus
 }

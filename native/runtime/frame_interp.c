@@ -37,9 +37,11 @@ typedef struct {
     uint32_t ibh, vbh;           /* (PWR_FI_VBCHECK: its buffers' hashes as recorded) */
     uint32_t vbase, voff[12], ioff;   /* its buffers' copy (vtx_copy; 0 none), the loaders' and indices' offsets from it */
 } FiDraw;
+typedef struct { uint32_t va, n, off; } FiJump;   /* a command buffer a list jumped to (0x23C/0x23D): its bytes in the arena */
 typedef struct {
     FiCmd *cmds; int ncmd, capc;
     uint8_t *arena; size_t narena, capa;
+    FiJump *jumps; int njump, capj;
     FiDraw *draws; int ndraw, capd;
     int *match; int capm;
     SBuf start;
@@ -92,7 +94,7 @@ void fi_set_enabled(int enabled) {
 int fi_enabled(void) { return on; }
 
 static void frame_reset(FiFrame *f) {
-    f->ncmd = 0; f->narena = 0; f->ndraw = 0; f->start.n = 0; f->ok = 0; f->nmade = 0; f->vused = 0;
+    f->ncmd = 0; f->narena = 0; f->ndraw = 0; f->start.n = 0; f->ok = 0; f->nmade = 0; f->vused = 0; f->njump = 0;
 }
 /* VRAM [lo, hi) written by the frame: run again, it goes to the shadow copy; what the frame does not write (the textures
    the game put in VRAM when the course loaded) is read where it is */
@@ -143,6 +145,46 @@ void fi_note_cmd(const uint32_t w[8], const uint8_t *list) {
         c->off = (uint32_t)f->narena; c->size = w[2];
         f->narena += w[2];
     }
+}
+
+/* pica.c, a list of the frame jumping to another command buffer (0x23C/0x23D): its bytes kept too, and a run again
+   jumps to the copy (fi_jump_bytes). Read where they were, the buffers the game's lists jump to held a later frame's
+   commands by the time the frame was run again (A Link Between Worlds fills them again for the frame after): a picture
+   between drew another frame's draws, from one of them on, with this frame's uniforms, triangles stretched from one
+   object to another (thin lines across the view, as the camera zoomed on a weathervane at 144 FPS, 2026-12-08) */
+static const FiFrame *replay_f; static int replay_jump;   /* the frame being run again, its next jump (fi_replay_begin) */
+static unsigned st_jruns, st_jdiff;   /* jumps run again from their copies; of them, those the game had changed by then (fi_stats) */
+static const uint8_t *jump_copy(const FiFrame *f, int k) {
+    const FiJump *j = &f->jumps[k];
+    st_jruns++; st_jdiff += memcmp(f->arena + j->off, g_mem + j->va, j->n) != 0;
+    return f->arena + j->off;
+}
+void fi_note_jump(uint32_t va, uint32_t n) {
+    if (!on || g_fi_replaying || phase != 1 || !n || n > (8u << 20) || pica_overlay_replaying()) return;
+    FiFrame *f = &frames[rec_i];
+    if (f->njump == f->capj) {
+        int cap = f->capj ? f->capj * 2 : 64;
+        FiJump *p = realloc(f->jumps, (size_t)cap * sizeof *p); if (!p) { phase = 2; return; }
+        f->jumps = p; f->capj = cap;
+    }
+    if (f->narena + n > f->capa) {
+        size_t cap = f->capa ? f->capa * 2 : (1u << 20);
+        while (cap < f->narena + n) cap *= 2;
+        uint8_t *p = realloc(f->arena, cap); if (!p) { phase = 2; return; }
+        f->arena = p; f->capa = cap;
+    }
+    memcpy(f->arena + f->narena, g_mem + va, n);
+    f->jumps[f->njump++] = (FiJump){ va, n, (uint32_t)f->narena };
+    f->narena += n;
+}
+const uint8_t *fi_jump_bytes(uint32_t va, uint32_t n) {
+    const FiFrame *f = replay_f;
+    if (!g_fi_replaying || !f) return NULL;
+    if (replay_jump < f->njump && f->jumps[replay_jump].va == va && f->jumps[replay_jump].n == n) return jump_copy(f, replay_jump++);
+    for (int k = 0; k < f->njump; k++)   /* (out of order: the first alike) */
+        if (f->jumps[k].va == va && f->jumps[k].n == n) { replay_jump = k + 1; return jump_copy(f, k); }
+    static int told; if (told++ < 5) fprintf(stderr, "fi: a run again jumps to a command buffer the frame did not (%08x, %u bytes): read where it is\n", va, n);
+    return NULL;
 }
 
 /* how far apart two draws' uniforms are (the sum of their differences) */
@@ -415,6 +457,27 @@ void fi_draw_pre(int indexed) {
     const int i = replay_draw++;
     if (cur_i < 0 || prev_i < 0) return;
     const FiFrame *n = &frames[cur_i], *p = &frames[prev_i];
+    {   /* PWR_FI_ALIGNLOG=1 (a test): a run again's draw that is not the one recorded at its place (the first a picture) */
+        static int al = -1; if (al < 0) al = getenv("PWR_FI_ALIGNLOG") != NULL;
+        static unsigned told, pic_seen = ~0u; extern volatile unsigned g_fi_pictures;
+        static int more;   /* (the next draws after one logged) */
+        uint32_t k[6]; draw_key(k);
+        if (al && more > 0) {
+            more--;
+            fprintf(stderr, "fi align:   then draw %d run again is %x %x %x %x %x; recorded there %x %x %x %x %x%s\n", i, k[0], k[1], k[2], k[3], k[4],
+                    i < n->ndraw ? n->draws[i].key[0] : 0, i < n->ndraw ? n->draws[i].key[1] : 0, i < n->ndraw ? n->draws[i].key[2] : 0,
+                    i < n->ndraw ? n->draws[i].key[3] : 0, i < n->ndraw ? n->draws[i].key[4] : 0, pica_overlay_replaying() ? " (overlay)" : "");
+        }
+        if (al && i < n->ndraw && memcmp(k, n->draws[i].key, 4 * sizeof k[0]) && pic_seen != g_fi_pictures && told < 60) {
+            pic_seen = g_fi_pictures; told++;
+            fprintf(stderr, "fi align: picture %u draw %d of %d run again is %x %x %x %x %x %x; recorded there %x %x %x %x %x %x",
+                    g_fi_pictures, i, n->ndraw, k[0], k[1], k[2], k[3], k[4], k[5], n->draws[i].key[0], n->draws[i].key[1], n->draws[i].key[2],
+                    n->draws[i].key[3], n->draws[i].key[4], n->draws[i].key[5]);
+            for (int d = -2; d <= 2; d++) if (d && i + d >= 0 && i + d < n->ndraw && !memcmp(k, n->draws[i + d].key, 4 * sizeof k[0])) fprintf(stderr, " (= recorded %+d)", d);
+            fputc('\n', stderr);
+            more = 6;
+        }
+    }
     if (i < n->ndraw && n->draws[i].vbase) {   /* its buffers from the copy (vtx_copy) */
         extern uint32_t pica_regs[];
         const FiDraw *d = &n->draws[i];
@@ -428,10 +491,16 @@ void fi_draw_pre(int indexed) {
     if (vb_lo >= 0 && i >= vb_lo && i <= vb_hi && i < n->ndraw) {
         uint32_t ibh, vbh = vb_hash(&ibh);
         static int cnt;
-        if ((ibh != n->draws[i].ibh || vbh != n->draws[i].vbh) && fi_trace(&cnt, 400))
-            fprintf(stderr, "fi buffers: draw %d (key %x %x %x %x) run again with %s%s changed since its frame was recorded\n", i, n->draws[i].key[0],
-                    n->draws[i].key[1], n->draws[i].key[2], n->draws[i].key[3], ibh != n->draws[i].ibh ? "its indices" : "",
-                    vbh != n->draws[i].vbh ? (ibh != n->draws[i].ibh ? " and vertices" : "its vertices") : "");
+        if ((ibh != n->draws[i].ibh || vbh != n->draws[i].vbh) && fi_trace(&cnt, 400)) {
+            extern uint32_t pica_regs[];
+            const uint32_t base = (vsaved[0] & 0x1fffffffu) << 3;   /* (as the list set them: before the copy's) */
+            fprintf(stderr, "fi buffers: draw %d (key %x %x %x %x) run again with %s%s changed since its frame was recorded (vertices at %08x, indices at %08x, %s)\n",
+                    i, n->draws[i].key[0], n->draws[i].key[1], n->draws[i].key[2], n->draws[i].key[3], ibh != n->draws[i].ibh ? "its indices" : "",
+                    vbh != n->draws[i].vbh ? (ibh != n->draws[i].ibh ? " and vertices" : "its vertices") : "",
+                    vredirected ? base + (vsaved[2] & 0x0fffffffu) : ((pica_regs[0x200] & 0x1fffffffu) << 3) + (pica_regs[0x203] & 0x0fffffffu),
+                    vredirected ? base + (vsaved[1] & 0x0fffffffu) : ((pica_regs[0x200] & 0x1fffffffu) << 3) + (pica_regs[0x227] & 0x0fffffffu),
+                    n->draws[i].vbase ? "copied" : "not copied");
+        }
         static unsigned same, diff; if (ibh != n->draws[i].ibh || vbh != n->draws[i].vbh) diff++; else same++;
         if ((same + diff) % 500 == 0) fprintf(stderr, "fi buffers: %u draws run again with their buffers as recorded, %u changed\n", same, diff);
     }
@@ -597,6 +666,7 @@ int fi_replay_begin(double t, const uint8_t **arena, const FiCmd **cmds, int *nc
     if (!on || cur_i < 0 || !frames[cur_i].ok) { pthread_mutex_unlock(&L); return 0; }
     const FiFrame *n = &frames[cur_i];
     *arena = n->arena; *cmds = n->cmds; *ncmd = n->ncmd; *start = &n->start;
+    replay_f = n; replay_jump = 0;
     fi_t = t < 0 ? 0 : t > 1 ? 1 : t;
     if (prev_i < 0) fi_t = 1;
     replay_draw = 0;
@@ -669,6 +739,9 @@ void fi_stats(unsigned requests, unsigned missed, unsigned missed_begun, unsigne
     else fprintf(stderr, "[perf] frame interpolation: no pictures (%u asked)\n", requests);
     if (st_vcopies) fprintf(stderr, "[perf] frame interpolation: %u draws' buffers copied for the runs again, %.0f KB a frame%s\n", st_vcopies,
                             st_frames ? st_vcopy / 1024.0 / st_frames : 0.0, st_vfull ? " (the area filled in some)" : "");
+    if (st_jruns) fprintf(stderr, "[perf] frame interpolation: %u jumps to other command buffers run again from their copies, %u of them changed by the game by then\n",
+                          st_jruns, st_jdiff);
+    st_jruns = st_jdiff = 0;
     st_pictures = st_draws = st_blended = st_jumps = st_batches = st_frames = st_repeats = 0; st_vcopy = st_vcopies = st_vfull = 0; st_ms = st_t = 0;
     pthread_mutex_unlock(&L);
 }

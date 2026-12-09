@@ -209,7 +209,13 @@ void pica_run_buf(const uint8_t *buf, uint32_t va, uint32_t size) {
                 }
                 if (dump_f) fprintf(dump_f, "# jump to %08x size %x\n", to, n);
             }
-            buf = g_mem + to; va = to; p = to; end = to + n; g_pica_list_va = to;
+            {   /* (frame interpolation: a frame's jumps kept as it is recorded, its runs again jump to those copies) */
+                extern const uint8_t *fi_jump_bytes(uint32_t va, uint32_t n); extern void fi_note_jump(uint32_t va, uint32_t n);
+                const uint8_t *kept = g_fi_replaying ? fi_jump_bytes(to, n) : NULL;
+                if (!g_fi_replaying) fi_note_jump(to, n);
+                buf = kept ? kept : g_mem + to;
+            }
+            va = to; p = to; end = to + n; g_pica_list_va = to;
         }
     }
     pica_sw_imm_flush();

@@ -178,7 +178,8 @@ ALBW::ModsSnapshot ScanMods() {
     s.preload = AlbwIni::File(albw_settings_file()).Bool("native", "preload_textures", false);   // (textures.cpp)
     s.texture_options = true;
     // #64: as the game draws them, on its workers (textures.cpp); from the menu at once, and at the next start
-    s.dump = AlbwIni::File(albw_settings_file()).Bool("native", "dump_textures", false);
+    s.dump = true;   // (always: textures.cpp albw_textures_start)
+    s.dump_option = false;
 #ifndef ALBW_HAVE_PNG
     s.dump_option = false;
 #endif

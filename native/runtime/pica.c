@@ -443,6 +443,12 @@ int pica_overlay_hud_shown(void) { return hud_shown; }
 static int ov_menu_seen;   /* overlay_replay: a draw of the menu's own (screen.cpp albw_overlay_menu_texture) has come */
 static float ov_vp[4];     /* overlay_replay: the draw's own viewport as its lists set it (half across, half along, offset x, y) */
 static int ov_report;      /* overlay_replay of the game's frame (not the pictures between): its draws reported (albw_overlay_draw_seen) */
+/* A bar the touch screen's bottom edge cuts (the Items and Gear screens' Close: screen.cpp albw_overlay_mirror_bottom) is
+   drawn whole and rounded: as the game draws it down to its middle, then again mirrored about that line below it (its
+   rounded top made its bottom too; 2026-12-09, the user: "round the bottom of the Close thing. you can mirror the top
+   part"). pica_vk.c / pica_gl.c draw with the clip space's x turned (g_overlay_mirror) and moved (g_overlay_mirror_mox). */
+static int ov_mirror_pending, ov_in_mirror; static float ov_mirror_axis, ov_mirror_top;   /* (touch-screen lines) */
+int g_overlay_mirror; float g_overlay_mirror_mox;
 int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) {
     if (!overlay_replaying || overlay_card_drawing || !shaded) return 0;
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
@@ -490,6 +496,17 @@ int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) 
     if (ov_report && count) {   /* (screen.cpp: the file select's touch-only buttons) */
         extern void albw_overlay_draw_seen(uint32_t key, float x0, float x1, float y0, float y1);
         albw_overlay_draw_seen(key, tx0, tx1, ty0, ty1);
+    }
+    if (!ov_in_mirror && count) {   /* a bar the bottom edge cuts: this draw down to its middle (above), the rest mirrored after */
+        extern int albw_overlay_mirror_bottom(uint32_t key, float x0, float x1, float y0, float y1, float *axis);
+        float axis;
+        if (albw_overlay_mirror_bottom(key, tx0, tx1, ty0, ty1, &axis)) {
+            ov_mirror_pending = 1; ov_mirror_axis = axis; ov_mirror_top = ty0;
+            { static int told; if (!told) { told = 1; fprintf(stderr, "pica: a bar the touch screen's bottom cuts (%08x, lines %.0f to %.0f): mirrored below line %.0f\n", key, ty0, ty1, axis); } }
+            const int px0 = (int)floorf(ov_x0 + (240.f - axis) * ov_sx);   /* (the buffer's x: up the touch screen) */
+            if (!(regs[0x065] & 3)) { write_reg(0x065, 3, 0xf); write_reg(0x066, 0, 0xf); write_reg(0x067, 0x3ff03ffu, 0xf); }
+            if ((int)(regs[0x066] & 0x3ff) < px0) write_reg(0x066, (regs[0x066] & ~0x3ffu) | ((uint32_t)px0 & 0x3ff), 0xf);
+        }
     }
     return albw_overlay_hidden_texture(key, tx0, tx1, ty0, ty1, ov_menu_seen);
 }
@@ -547,6 +564,31 @@ static void overlay_focus_ring(const float ring[3]) {
     }
 }
 static int target_reg(uint32_t id) { return id >= 0x110 && id <= 0x11F && (id < 0x112 || id > 0x115); }
+/* A replayed draw's scissor: the game's (its lists' 0x065-0x067), within the touch screen's own 240 x 320 (and a few lines
+   more below it where `below` says), placed as its draws are. The 3DS's touch screen ends at its edges: what the game
+   draws beyond them never shows there. Replayed onto the top screen without that edge, it did: the Items screen's
+   "Equip your items" strip below the touch screen's bottom, the wood frame's pieces left and right of it (2026-12-09,
+   the user: "remove the background popups ... the down-arrow equip your something down-arrow"). */
+static void overlay_scissor(uint32_t L065, uint32_t L066, uint32_t L067, int below) {
+    int ax = 0, ay = 0, bx = 239, by = 319;
+    const uint32_t mode = L065 & 3;
+    if (mode == 1) {   /* (outside the rectangle: as the game set it, placed) */
+        write_reg(0x065, L065, 0xf); write_reg(0x066, overlay_reg(0x066, L066), 0xf); write_reg(0x067, overlay_reg(0x067, L067), 0xf);
+        return;
+    }
+    if (mode) {
+        const int gx0 = (int)(L066 & 0x3ff), gy0 = (int)(L066 >> 16 & 0x3ff), gx1 = (int)(L067 & 0x3ff), gy1 = (int)(L067 >> 16 & 0x3ff);
+        if (gx0 > ax) ax = gx0; if (gy0 > ay) ay = gy0; if (gx1 < bx) bx = gx1; if (gy1 < by) by = gy1;
+    }
+    ax -= below;   /* (the buffer's x runs up the touch screen: lines below its bottom are x below 0) */
+    int px0 = (int)floorf(ov_x0 + (float)ax * ov_sx), py0 = (int)floorf(ov_y0 + (float)ay * ov_sy);
+    int px1 = (int)ceilf(ov_x0 + (float)(bx + 1) * ov_sx) - 1, py1 = (int)ceilf(ov_y0 + (float)(by + 1) * ov_sy) - 1;
+    if (px0 < 0) px0 = 0; if (py0 < 0) py0 = 0; if (px1 > 0x3ff) px1 = 0x3ff; if (py1 > 0x3ff) py1 = 0x3ff;
+    if (px1 < px0) px1 = px0 - 1;
+    write_reg(0x065, 3, 0xf);
+    write_reg(0x066, (uint32_t)py0 << 16 | (uint32_t)(px0 & 0x3ff), 0xf);
+    write_reg(0x067, (uint32_t)(py1 < 0 ? 0 : py1) << 16 | (uint32_t)(px1 < 0 ? 0 : px1 & 0x3ff), 0xf);
+}
 static void overlay_replay(void) {
     float place[4], dim, sx, sy;   /* where the touch screen goes in the top screen's buffer (x0, y0 across, along), scale */
     if (!albw_overlay_place(place, &dim)) return;
@@ -591,14 +633,34 @@ static void overlay_replay(void) {
             write_reg(0x041, overlay_reg(0x041, L041), 0xf);
             write_reg(0x043, overlay_reg(0x043, L043), 0xf);
             write_reg(0x068, overlay_reg(0x068, L068), 0xf);
-            write_reg(0x065, L065, 0xf);
-            write_reg(0x066, overlay_reg(0x066, L066), 0xf);
-            write_reg(0x067, overlay_reg(0x067, L067), 0xf);
+            overlay_scissor(L065, L066, L067, 0);
             {   int ox = (int)(L068 & 0x3ff), oy = (int)(L068 >> 16 & 0x3ff);
                 if (ox & 0x200) ox -= 0x400; if (oy & 0x200) oy -= 0x400;
                 ov_vp[0] = f24(L041); ov_vp[1] = f24(L043); ov_vp[2] = (float)ox; ov_vp[3] = (float)oy; }
         }
         write_reg(id, w->value, m);
+        if (ov_mirror_pending && (id == 0x22E || id == 0x22F)) {   /* the bar's lower half: its upper half mirrored */
+            ov_mirror_pending = 0;
+            const uint32_t s040 = regs[0x040], s065 = regs[0x065], s066 = regs[0x066], s067 = regs[0x067];
+            const float vw = f24(regs[0x041]);
+            int vx = (int)(regs[0x068] & 0x3ff); if (vx & 0x200) vx -= 0x400;
+            const float xm = ov_x0 + (240.f - ov_mirror_axis) * ov_sx;   /* the mirror line in the buffer */
+            if (vw > 0.f) {
+                g_overlay_mirror = 1; g_overlay_mirror_mox = 2.f * (xm - (float)vx - vw) / vw;
+                const float below = 2.f * ov_mirror_axis - ov_mirror_top;   /* (the bar's bottom, mirrored from its top) */
+                int px0 = (int)floorf(ov_x0 + (240.f - below) * ov_sx), px1 = (int)ceilf(xm) - 1;
+                if (px0 < 0) px0 = 0;
+                const int py0 = (int)floorf(ov_y0), py1 = (int)ceilf(ov_y0 + 320.f * ov_sy) - 1;
+                write_reg(0x040, s040 & ~3u, 0xf);   /* (no culling: the turn reverses the triangles' winding) */
+                write_reg(0x065, 3, 0xf);
+                write_reg(0x066, (uint32_t)(py0 < 0 ? 0 : py0) << 16 | ((uint32_t)px0 & 0x3ff), 0xf);
+                write_reg(0x067, (uint32_t)(py1 > 0x3ff ? 0x3ff : py1) << 16 | ((uint32_t)(px1 < 0 ? 0 : px1) & 0x3ff), 0xf);
+                ov_in_mirror = 1;
+                write_reg(id, w->value, m);
+                ov_in_mirror = 0; g_overlay_mirror = 0;
+                write_reg(0x040, s040, 0xf); write_reg(0x065, s065, 0xf); write_reg(0x066, s066, 0xf); write_reg(0x067, s067, 0xf);
+            }
+        }
     }
     pica_sw_imm_flush();
     if (ov_report) albw_overlay_frame_end();

@@ -577,7 +577,13 @@ extern "C" int albw_textures_add_pack(const char* dir) {
 
 extern "C" void albw_textures_start(void) {
     const char* settings = albw_settings_file();
-    if (settings && *settings && AlbwIni::File(settings).Bool("native", "dump_textures", false)) albw_textures_set_dump(1);
+    // Every texture the game draws is dumped, always (2026-12-09, the user: "like we did with federation force. make sure
+    // you're dumping all in-game textures out. the original textures"): the game's own, whatever a pack replaces them
+    // with, each once (PWR_ALBW_NO_DUMP=1: as the setting says, a test)
+    {
+        const char* no = std::getenv("PWR_ALBW_NO_DUMP");
+        if (!(no && *no == '1') || (settings && *settings && AlbwIni::File(settings).Bool("native", "dump_textures", false))) albw_textures_set_dump(1);
+    }
 #ifndef ALBW_HAVE_PNG
     if (!files.empty()) std::fprintf(stderr, "albw: texture packs need libpng, which this build lacks\n");
     return;
@@ -642,7 +648,7 @@ extern "C" void albw_textures_set_dump(int on) {
     if (const fs::path config = dump_dir / "pack.json"; !fs::exists(config, ec)) {
         std::ofstream file(config, std::ios::binary);
         file << "{\n    \"author\": \"aLinkBetweenScreens\",\n    \"version\": \"1.0.0\",\n"
-                "    \"description\": \"Textures dumped from Super Mario 3D Land\",\n    \"options\": {\n"
+                "    \"description\": \"Textures dumped from The Legend of Zelda: A Link Between Worlds\",\n    \"options\": {\n"
              << "        \"flip_png_files\": " << (flip_png ? "true" : "false") << ",\n"
              << "        \"use_new_hash\": " << (use_new_hash ? "true" : "false") << "\n    }\n}\n";
     }

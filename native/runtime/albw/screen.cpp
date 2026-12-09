@@ -339,9 +339,25 @@ bool FileList() {
     std::lock_guard<std::mutex> g(keys_lock);
     return HasKey(kDiamond) && HasKey(kNumbers[0]) && HasKey(kNumbers[1]) && HasKey(kNumbers[2]) && !HasKey(kSage);
 }
+// The Items and Gear screens (2026-12-09, the user's marked screenshots zelda1 and zelda2): only their panels and the
+// Close bar over the game's picture. Left out: the wood behind them (the frame's strips, e281d0be; the Gear screen's
+// wood grain, a9d6226e), the dark strip behind the Close bar (91b40f6b), and on the Items screen the rupee count (its
+// rupee and digits in the upper right). The strip below the Close bar ("Equip your items.", "View your gear.") lies
+// below the touch screen's bottom, which the replays now keep to (pica.c overlay_scissor). Told by their textures: the
+// Items screen's item plates (a98b17d5) with its X and Y slots' frames (2093a6f0); the Gear screen's wood grain.
+constexpr uint32_t kItemPlate = 0xa98b17d5, kXYFrame = 0x2093a6f0, kGearWood = 0xa9d6226e, kWoodFrame = 0xe281d0be,
+                   kCloseStrip = 0x91b40f6b, kRupee = 0xf897ddec;
+enum class Equip { None, Items, Gear };
+Equip EquipScreen() {
+    if (FrameKind() != FrameMenu) return Equip::None;
+    std::lock_guard<std::mutex> g(keys_lock);
+    if (HasKey(kGearWood)) return Equip::Gear;
+    if (HasKey(kItemPlate) && HasKey(kXYFrame)) return Equip::Items;
+    return Equip::None;
+}
 }  // namespace
 // Draws of the touch screen left out of it on the top screen (its box in touch-screen pixels): the file list's all but its
-// plates (above)
+// plates (above); the Items and Gear screens' wood
 extern "C" int albw_overlay_hidden_texture(uint32_t key, float x0, float x1, float y0, float y1, int) {
     static std::vector<uint32_t> test;
     static int read = 0;
@@ -362,19 +378,40 @@ extern "C" int albw_overlay_hidden_texture(uint32_t key, float x0, float x1, flo
         if (key == kMenuBackdrop || key == kBackButton || std::find(std::begin(kHeader), std::end(kHeader), key) != std::end(kHeader)) return 1;
         if ((y0 + y1) * .5f < kHeaderBottom || x1 <= 0.f || x0 >= 320.f) return 1;   // the header's text; anything out of sight
     }
+    if (const Equip e = EquipScreen(); e != Equip::None) {
+        if (key == kWoodFrame || key == kGearWood || key == kCloseStrip) return 1;
+        if (e == Equip::Items && (key == kRupee || key == kFont) && x0 > 250.f && y1 < 34.f) return 1;   // the rupee count
+    }
     return 0;
+}
+// pica.c overlay_replay: a bar the touch screen's bottom edge cuts, drawn down to its middle and mirrored below it (its
+// middle line in touch-screen lines): the Items and Gear screens' Close bar (a4258a8b, the touch screen's whole width,
+// from about line 212 to past the bottom, 240)
+extern "C" int albw_overlay_mirror_bottom(uint32_t key, float x0, float x1, float y0, float y1, float* axis) {
+    constexpr uint32_t kCloseBar = 0xa4258a8b;
+    if (key != kCloseBar || x1 - x0 < 250.f || !(y0 > 190.f && y0 < 236.f) || !(y1 > 240.f) || EquipScreen() == Equip::None) return 0;
+    *axis = (y0 + y1) * .5f;
+    return 1;
 }
 // pica.c: a draw across the whole touch screen kept, by its texture's key (none: the map's window is kept by its scissor)
 extern "C" int albw_overlay_whole_kept(uint32_t) { return 0; }
 // pica_sw.c pica_top_ui_scale: the top screen's 2D left out (its texture's key and box in clip units: x up the screen, y
 // from the right): the file select's ticker; albw_top_ui_hiding first says whether anything may be (the key is a hash of
 // the texture: not made for every draw)
-extern "C" int albw_top_ui_hiding(void) { return FileSelect() ? 1 : 0; }
+// ...and while the Items or Gear screen is up, the top screen's strip pointing down to it ("Equip your items.", "View
+// your gear.": its two bands, arrows and text, at the screen's bottom) and the frame round the whole screen
+// (2026-12-09, the user: "remove the background popups ... and the box that appears above it")
+namespace { constexpr uint32_t kEquipTop[4] = {0x0ad232ea, 0x8e9b045d, 0x0aaa61d5, 0xce6f327e}; }
+extern "C" int albw_top_ui_hiding(void) { return FileSelect() || EquipScreen() != Equip::None ? 1 : 0; }
 extern "C" int albw_top_ui_hidden(uint32_t key, float x0, float x1, float y0, float y1) {
-    (void)x1; (void)y0; (void)y1;
+    (void)y0; (void)y1;
     if (FileSelect()) {   // the ticker: its band and marks, and its text (the font's, in the band)
         if (key == kTicker[0] || key == kTicker[1]) return 1;
         if (key == kFont && x0 > .75f) return 1;
+    }
+    if (EquipScreen() != Equip::None) {
+        if (std::find(std::begin(kEquipTop), std::end(kEquipTop), key) != std::end(kEquipTop)) return 1;
+        if (key == kFont && x1 < -.7f) return 1;   // the strip's text
     }
     return 0;
 }
@@ -457,6 +494,12 @@ extern "C" int albw_course_hud_on_top(void) {
 // shows no HUD then), the top screen's 2D that goes to the view's sides is left out (pica_sw.c pica_top_ui_scale: the
 // hearts and the energy gauge at the left, the action prompt at the lower right, the counters at the upper right; a
 // dialog stays in the middle), and the rupees are not drawn there (albw_course_hud_on_top)
+// "HUD size" (the HUD tab): the scale pica_sw.c gives the top screen's 2D at the view's sides in play, and the rupees'
+// size (albw_hud_reference); 1 elsewhere
+extern "C" float albw_hud_size_now(void) {
+    if (P::original.load(std::memory_order_relaxed) || FrameKind() != FramePlay || Dimmed()) return 1.f;
+    return std::clamp(P::hud_size.load(std::memory_order_relaxed), .5f, 1.f);
+}
 extern "C" int albw_hud_hidden(void) {
     return !P::show_hud.load(std::memory_order_relaxed) && !P::original.load(std::memory_order_relaxed) &&
            FrameKind() == FramePlay && !Dimmed() ? 1 : 0;
@@ -464,7 +507,7 @@ extern "C" int albw_hud_hidden(void) {
 // pica.c hud_replay: its size (box[1] - box[0]: the groups' height in the top screen's clip units, up the screen)
 extern "C" int albw_hud_reference(float box[4]) {
     box[0] = 0.f;
-    box[1] = kHudPx / 120.f;
+    box[1] = kHudPx / 120.f * albw_hud_size_now();
     box[2] = box[3] = 0.f;
     return 1;
 }

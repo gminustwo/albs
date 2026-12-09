@@ -1692,6 +1692,8 @@ static void pica_gl_draw_(const Vtx *vcache, const uint32_t *vlist_index, const 
             }
         }
     }
+    { extern int g_overlay_mirror; extern float g_overlay_mirror_mox;   /* a bar mirrored below its middle (pica.c) */
+      if (g_overlay_mirror) { msx = -1.f; msy = 1.f; mox = g_overlay_mirror_mox; moy = 0.f; } }
     for (int attempt = 0; attempt < 2; attempt++) {
         if (ensure_pass()) return;
         GLuint tex[3]; int flush = 0;

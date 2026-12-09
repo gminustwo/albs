@@ -60,7 +60,7 @@ cat > "$appdir/usr/share/applications/alinkbetweenscreens.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=aLinkBetweenScreens
-Comment=aLinkBetweenScreens $version: Super Mario 3D Land's code built from your own dump, without an emulator
+Comment=aLinkBetweenScreens $version: A Link Between Worlds' code built from your own dump, on one screen, without an emulator
 Exec=alinkbetweenscreens
 Icon=alinkbetweenscreens
 Categories=Game;

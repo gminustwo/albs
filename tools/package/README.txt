@@ -1,4 +1,4 @@
-aLinkBetweenScreens - Super Mario 3D Land on PC, without an emulator
+aLinkBetweenScreens - The Legend of Zelda: A Link Between Worlds on PC, on one screen, without an emulator
 ==========================================================
 
 The game's code runs as native code that is built on your PC from your own copy of the
@@ -8,7 +8,7 @@ screen fills yours, and the touch screen's menus are drawn over it.
 
 You need
 --------
-- A decrypted dump of Super Mario 3D Land, the USA release, revision 1: a .3ds, .cci or .cxi
+- A decrypted dump of The Legend of Zelda: A Link Between Worlds, the USA release: a .3ds, .cci or .cxi
   file, or one compressed by Azahar (.zcci, .zcxi), which is read as it is.
 - A graphics card with Vulkan 1.3.
 - About 1 GB of free space and an internet connection for the first build (it downloads
@@ -89,4 +89,4 @@ system archives in sysdata/ (the Mii data, the bad word list, the font) are free
 replacements, described in sysdata/README.md; the font's license is
 sysdata/OFL-Montserrat.txt. The Linux AppImage also holds MHGU Recomp's second display code
 (MIT, LICENSE-MHGU-Recomp.txt).
-Super Mario 3D Land belongs to Nintendo; this program contains none of it.
+The Legend of Zelda: A Link Between Worlds belongs to Nintendo; this program contains none of it.

@@ -2,141 +2,126 @@
 
 [![release](https://img.shields.io/github/v/release/gminustwo/aLinkBetweenScreens?filter=v%2A&sort=semver&display_name=tag&label=release&color=orange)](https://github.com/gminustwo/aLinkBetweenScreens/releases/latest)
 [![downloads](https://img.shields.io/github/downloads/gminustwo/aLinkBetweenScreens/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/aLinkBetweenScreens/releases)
+[![Patreon](https://img.shields.io/badge/Patreon-support-F96854?logo=patreon&logoColor=white)](https://www.patreon.com/rengar1)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/rengar12707)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rengar)
 
-*Super Mario 3D Land* (Nintendo 3DS) on PC, without an emulator: the game's own code,
-recompiled from your copy into a native program, on one screen. The 3DS's top screen
-fills your display at its shape (16:9, 16:10, 21:9 or 32:9) and the touch screen is never
-shown: its menus are drawn over the game and its buttons are on your controller.
+*The Legend of Zelda: A Link Between Worlds* (Nintendo 3DS) on PC, made to play on a single
+screen, without an emulator: the game's own code, recompiled from your copy into a native
+program. The 3DS's top screen fills your display at its shape (16:9, 16:10, 21:9 or 32:9), and
+the touch screen is never shown as such: its menus are drawn over the game when they open, the
+rupees sit in a corner of the view, and the map comes up over the view on a button.
 
 aLinkBetweenScreens holds nothing from the game. You supply your own decrypted dump of
-*Super Mario 3D Land*; the launcher builds the native code from it once.
+*A Link Between Worlds*; the launcher builds the native code from it once.
+
+**Status: early.** The game plays from the title to Hyrule, on one screen, at up to 144 FPS
+and 4K. The widescreen views keep the picture's shape but don't yet show the game's full width
+at 21:9 and 32:9 (see Known issues), and there are no cheats for this game yet.
 
 ## Features
 
-- **One screen** in every view: the game's menus, notices and file select appear in the
-  middle of the picture (a pause menu as its buttons alone); the stocked item and the camera's
-  turns are buttons. **3DS mode** shows the game as the 3DS does instead: both screens, the top
-  one above the touch screen, at 5:3, the mouse (or a touch screen) as the stylus.
-- **Widescreen and ultrawide**: 16:9, 16:10 (Steam Deck, laptops), 21:9 and 32:9 show more
-  of the level, with the HUD kept at its shape in the corners (or within the middle 16:9). The
-  game's camera is widened to the whole view, so enemies, blocks and coins at the sides are there
-  instead of popping in ("Draw only the 3DS's view" turns this off), and the world maps fill the
-  view at the game's own framing.
-- **30 FPS as the game runs it, and 60, 90, 120 or 144 FPS** by frame interpolation (pictures
-  between the game's frames, one frame behind). Or the game itself draws 60 frames a second
-  with AlonBorodAHub's 60 FPS patch (a preview; the MODS tab installs it), its play still at 30.
+- **One screen**: the touch screen's menus (the file select, Items, Gear, its dialogs) are
+  drawn in the middle of the view while they're open; in play the rupee counter is drawn in the
+  view's lower right, across from the hearts. **LT** pulls the whole touch screen up over the
+  view (the map, its pins and zoom, Gear and Items) and **LT** or **B** puts it away. A pointer
+  moved by the right stick touches anything there (**RT** to touch; with the map up, either
+  stick and **A**), and so does the mouse: nothing the touch screen does is out of reach.
+  **3DS mode** shows the game as the 3DS does instead: both screens, the mouse as the stylus.
+- **60 FPS as the game runs it, and 90, 120 or 144 FPS** by frame interpolation (pictures
+  between the game's frames).
 - **Up to 4K internal resolution** (9x, 2160 lines) and beyond, FSR 1 upscaling, FXAA,
-  anisotropic filtering, video presets.
+  anisotropic filtering, video presets; Vulkan or OpenGL.
 - **HDR** (HDR10 or scRGB), with highlight and paper-white levels and a reset.
-- **Texture packs** in Azahar's format, and Henriko Magnifico's SM3DL 4K pack a click away:
-  the TEXTURES tab downloads it and puts it in place.
-- Stereoscopic 3D (side by side), V-Sync, an FPS counter.
-- A launcher, a settings menu styled for the game (F1, or Back + Start on a controller),
-  controller rebinding, save states (Select + R to save, Select + L to load: Back + RB and
-  Back + LB on an Xbox pad), fast-forward (held), cheats (infinite lives, stop the timer), a
-  log of every play session, in-game updates.
+- **Texture packs** in Azahar's format, and Henriko Magnifico's **ALBW 4K** pack a click away:
+  the TEXTURES tab downloads its 4K or its 1080p version and puts it in place.
+- Widescreen, 16:10 and ultrawide views with the HUD kept at its shape in the corners; a 4:3
+  mode; stereoscopic 3D (side by side), V-Sync, an FPS counter.
+- A launcher, a settings menu in the game's colors (F1, or Back + Start on a controller),
+  controller rebinding, save states (Back + RB to save, Back + LB to load), fast-forward (held),
+  a log of every play session, in-game updates, save sync with your own save server.
 
 ## Play
 
 1. Download the newest release for your system from
-   [Releases](https://github.com/gminustwo/aLinkBetweenScreens/releases/latest): the Windows zip, the
-   Linux AppImage (Steam Deck too), the macOS zip (Apple Silicon) or the Android APK.
+   [Releases](https://github.com/gminustwo/aLinkBetweenScreens/releases/latest): the Windows
+   zip, the Linux AppImage (Steam Deck too), the macOS zip (Apple Silicon) or the Android APK.
 2. Unpack it anywhere you can write to. Your saves, settings and logs go in a `user` folder
    beside the program (beside the AppImage on Linux; on a Mac in
    `~/Library/Application Support/alinkbetweenscreens`, or in a `user` folder you make beside
-   `alinkbetweenscreens.app`). The Mac app is not notarized: the first time, choose **Open Anyway** in
-   System Settings, Privacy & Security (or run `xattr -dr com.apple.quarantine alinkbetweenscreens.app`).
+   `alinkbetweenscreens.app`). The Mac app is not notarized: the first time, choose **Open
+   Anyway** in System Settings, Privacy & Security.
 3. Start `alinkbetweenscreens.exe` (or the AppImage). In the launcher's GAME tab, choose your
-   decrypted dump of **Super Mario 3D Land (USA, revision 1)**: a `.3ds`, `.cci`, `.cxi` or
-   `.zcci` file. The launcher checks it and builds the native code (a few minutes, once).
-4. Press **Play**. `alinkbetweenscreens-direct.exe`, which the launcher writes beside the program,
-   starts the game without the launcher; so does **Skip the launcher**.
+   decrypted dump of **The Legend of Zelda: A Link Between Worlds (USA)**: a `.3ds`, `.cci`,
+   `.cxi` or `.zcci` file. The launcher checks it and builds the native code (a few minutes,
+   once).
+4. Press **Play**. `alinkbetweenscreens-direct.exe`, which the launcher writes beside the
+   program, starts the game without the launcher; so does **Skip the launcher**.
 
-Other releases of the game (Europe, Japan, the first USA printing) are not supported yet:
-the launcher says so when it sees one.
+Other releases of the game (Europe, Japan) are not supported yet: the launcher says so when it
+sees one.
 
 ## Controls
 
 | Action | Controller | Keyboard |
 |---|---|---|
 | Move | Left stick (or the D-pad) | W A S D (or the arrows) |
-| Jump | A or B | Space (or F) |
-| Run, throw | X or Y (hold) | V (or R) |
-| Crouch; ground pound in the air | LB or RB, LT or RT | Q or E, Left Shift or C |
-| Turn the camera (it eases back) | Right stick left / right | 2 / 3, or drag with the right mouse button |
-| The game's 3D camera icons | Right stick up / down | 1 / 4 |
-| Use the stocked item | Back (View, Share, -) | Backspace |
-| The world map's touch screen (its worlds and courses): show, put away | Back; Back or B | Backspace; Backspace or Space |
+| Action (talk, lift, merge into walls) | A | F |
+| Sword | B | Space |
+| Items | X, Y | R, V |
+| L, R (as the game uses them) | LB, RB | Q, E |
+| Items menu | Back (View, Share, -) | Backspace |
 | Pause | Start | Tab |
+| The touch screen over the view (map, pins, Gear): show, put away | LT; LT or B | M; M or Space |
+| Its pointer; touch | Right stick (with the map up, either stick); RT (with the map up, A) | the mouse |
 | Settings | Back + Start | F1 |
-| Save state / load state | Back + RB / Back + LB (Select + R / Select + L) | F5 / F8 |
+| Save state / load state | Back + RB / Back + LB | F5 / F8 |
 | Fast-forward (held, up to 3x) | Right stick click | G |
 | Fullscreen | | F11 |
 
-In menus, an Xbox or PlayStation controller chooses with its bottom button (A, Cross) and
-goes back with its right one; in play its buttons keep the game's layout by position. The game's own
-Ⓐ Ⓑ Ⓧ Ⓨ in its text follow the device: Cross, Circle, Triangle and Square with a PlayStation
-controller, and the keys bound to them on the keyboard (Ⓕ, a space sign, Ⓡ, Ⓥ by default). A
-Nintendo layout for menus, rebinding every control, the right stick's role, the trigger press
-point and the stick's dead zone (5% by default) are on the settings' CONTROLS tab.
-
-On the 3DS the stocked item and the camera arrows are on the touch screen: here they are
-touches aLinkBetweenScreens makes for you while a course is on. On a world map, Back shows its touch screen
-(the worlds' tabs and their courses) over the game, and Back or B puts it away; there LB and RB
-choose the world, the stick or the D-pad moves a ring along the courses, and A takes Mario to
-the one it rings. On the file select,
-Left moves to a file's notebook and A opens it (Copy and Erase); there Left and Right choose and A
-picks.
+In menus, an Xbox or PlayStation controller chooses with its bottom button (A, Cross) and goes
+back with its right one; in play its buttons keep the game's layout by position. The game's own
+button symbols follow the device (a PlayStation controller's, the keyboard's keys). A Nintendo
+layout for menus, rebinding every control, the trigger press point and the stick's dead zone
+(5% by default) are on the settings' CONTROLS tab.
 
 ## Settings
 
 The settings menu (F1, Back + Start) has these tabs:
 
 - **GAME**: volume, 3DS mode (from the next start), quick save and load, restart, quit. In the
-  launcher: the game file, the native code, the language (English, French, Spanish), saves
-  import, updates.
-- **DISPLAY**: video presets, fullscreen, widescreen, ultrawide, fill 16:10, 4:3 mode (a quarter
-  more of the level above and below), HDR, stereoscopic 3D, FXAA, smooth texture packs,
-  brightness, contrast and saturation, internal resolution, anisotropic filtering, upscaling,
-  frame rate (30, 60, 90, 120, 144), V-Sync, the FPS counter, the menu's size; for slower
-  computers, power-saving waits, drawing only the 3DS's view, the texture packs' size and the
-  graphics API (Vulkan or OpenGL).
+  launcher: the game file, the native code, the language, saves import, updates.
+- **DISPLAY**: video presets, fullscreen, widescreen, ultrawide, fill 16:10, 4:3 mode, HDR,
+  stereoscopic 3D, FXAA, smooth texture packs, brightness, contrast and saturation, internal
+  resolution, anisotropic filtering, upscaling, frame rate (60, 90, 120, 144), V-Sync, the FPS
+  counter, the menu's size; for slower computers, power-saving waits and the graphics API
+  (Vulkan or OpenGL).
 - **HUD**: the HUD within the middle 16:9 on ultrawide screens; the size of the touch-screen
-  menus drawn over the game and how much the game behind them is darkened. In a course, the
-  touch screen's HUD is drawn on the top screen too, by the game itself: the stocked item's
-  ring at the top, the course's number, the medals and the lives along the bottom.
-- **CHEATS**: Infinite lives (no life is lost) and Stop the timer (a course's timer stays at
-  its full time and never runs down).
-- **TEXTURES**: texture packs (in `user/mods/textures/`, the first listed wins), a button that
-  downloads Henriko Magnifico's SM3DL 4K pack (175 MB) into that folder, and the dumping of the
-  game's textures.
-- **CONTROLS**, **MODS** and **REPORT** (your session logs, and the bug report form). MODS lists
-  the game mods (in `user/mods/game/`) and installs AlonBorodAHub's 60 FPS patch as one: it
-  downloads the patch (3 KB) from its author's GitHub, checks it, and makes the executable
-  header it needs from your game file. Turn the mod off in the list for the game's own 30.
+  menus drawn over the game and how much the game behind them is darkened.
+- **TEXTURES**: texture packs (in `user/mods/textures/`, the first listed wins), the ALBW 4K
+  download (4K, 526 MB, or 1080p, 192 MB) into that folder, and the dumping of the game's
+  textures.
+- **CONTROLS**, **MODS**, **CHEATS** (none for this game yet) and **REPORT** (your session logs,
+  and the bug report form).
 
 ## Saves
 
-Saves are in `user/native-save/savedata/GameData.bin` (the game's own file: its three files
-and its settings). **Import saves...** in the launcher brings them from a 3DS backup
-(Checkpoint, JKSM) or a 3DS emulator's folder (Azahar, Citra, Lime3DS); the saves it replaces
-go to `user/albw/save-backups/` first. Save states are in `user/states/` and load only into the
-build that made them, with the same game mods (a state made with the 60 FPS patch on loads only
-with it on).
+Saves are in `user/native-save/savedata/` (the game's own files: `SaveCommon.bin` and
+`Save_0.bin` to `Save_2.bin`). **Import saves...** in the launcher brings them from a 3DS
+backup (Checkpoint, JKSM) or a 3DS emulator's folder (Azahar, Citra, Lime3DS); the saves it
+replaces go to `user/albw/save-backups/` first. Save states are in `user/states/` and load only
+into the build that made them.
 
 ## Known issues
 
-- The game decides what to draw for the 3DS's own view, but it sends much beyond it (in World
-  1-1, a quarter to a third of its draws lie wholly outside), so 21:9 and 32:9 show the level
-  around it. Something that still appears late at the far left or right is worth a report.
-- The title screen's "Press A to Start!" and the HOME Menu line are on the touch screen and
-  are not shown: press A or Start on the title.
-- The save import is built in (from msr2ds) but has not been tried with this game yet. Game
-  mods (files in place of the game's, in `user/mods/game/<mod>/romfs/`) and texture packs (the
-  TEXTURES tab dumps the game's textures with Azahar's names, and loads packs made from them)
-  work.
-- Only the USA release, revision 1, can be built.
+- At 21:9 and 32:9 the game draws the world only as far as its own 3DS view reaches, so the
+  far left and right of an area can end early or show things late; the camera's widening for
+  this game is being worked on. 16:9 and 16:10 show the world whole.
+- The title screen's "Press A" is on the touch screen and is not shown: press A or Start on
+  the title.
+- No cheats yet; the save import, the Items and Gear menus with items in them, and the name
+  entry (Rename) have not been tried yet.
+- Only the USA release can be built.
 
 ## Reporting a problem
 
@@ -148,8 +133,8 @@ settings lists your session logs by date and time and opens the form. What to ha
 - **aLinkBetweenScreens's version**: at the bottom of the launcher's GAME tab and on the log's first
   line, e.g. "aLinkBetweenScreens 0.1.0". Newer versions may already fix it: the launcher offers
   updates.
-- **What happened and where**: the world and course (or menu, cutscene, the launcher) and
-  the moment, whether it happens every time, and how to get there.
+- **What happened and where**: Hyrule or Lorule, the area or dungeon and its floor (or a menu,
+  a cutscene, the launcher) and the moment, whether it happens every time, and how to get there.
 - **The session log (required)**: a bug report needs the log of the play session where the
   problem happened. Every start writes a new one, named by the date and time it started
   (`alinkbetweenscreens_2026-12-05_09-43-50.log`), and the newest 10 are kept, so a later start never
@@ -227,15 +212,15 @@ It needs Python 3 with capstone, and a C++ compiler. The library goes into
 
 ## Credits
 
-aLinkBetweenScreens is built on [msr2ds](https://github.com/gminustwo/msr2ds), the native
-*Metroid: Samus Returns* port: its recompiler, 3DS runtime, renderer, launcher and menus.
-The SM3DL 4K texture pack the TEXTURES tab downloads is Henriko Magnifico's; it comes from
-their server and is not part of aLinkBetweenScreens. The 60 FPS patch the MODS tab installs is
-AlonBorodAHub's ([mario-3d-land-60fps](https://github.com/AlonBorodAHub/mario-3d-land-60fps));
-it is downloaded from its author's GitHub and is not part of aLinkBetweenScreens either.
+aLinkBetweenScreens is built on [3DNewLand](https://github.com/gminustwo/3DNewLand) and
+[msr2ds](https://github.com/gminustwo/msr2ds), the native *Super Mario 3D Land* and *Metroid:
+Samus Returns* ports: their recompiler, 3DS runtime, renderer, launcher and menus. The ALBW 4K
+texture pack the TEXTURES tab downloads is Henriko Magnifico's; it comes from their server and is
+not part of aLinkBetweenScreens.
 
 ## License
 
 `native/` is GPL-3.0-or-later (`native/LICENSE`); `src/` and `tools/` are GPL-2.0-or-later
-(`license.txt`). Dear ImGui and AMD FidelityFX FSR 1 are MIT. *Super Mario 3D Land* belongs to
-Nintendo; this project contains none of it and is not affiliated with Nintendo.
+(`license.txt`). Dear ImGui and AMD FidelityFX FSR 1 are MIT. *The Legend of Zelda: A Link
+Between Worlds* belongs to Nintendo; this project contains none of it and is not affiliated with
+Nintendo.

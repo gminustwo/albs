@@ -668,6 +668,19 @@ static void gx_exec(const uint32_t *w_in, uint8_t *snap, int irqs[2]) {
         case 0x02: wr[1] = fi_remap_va(wr[1]); wr[3] = fi_remap_va(wr[3]); wr[4] = fi_remap_va(wr[4]); wr[6] = fi_remap_va(wr[6]); break;
         }
         w = wr;
+        /* A run again never writes the game's own memory: only VRAM moves to the shadow copies, and a copy into main
+           memory (A Link Between Worlds' 128x128 RGBA4 texture, made in VRAM and transferred to 0x1402DB50 every frame)
+           was made again by each picture between, over the one the game had made and was drawing from: now and then a
+           picture drew its energy gauge without its frame, a bare bar (2026-12-09). The game's own copy stands.
+           (PWR_FI_WRITE_GAME_MEM=1: written, as before) */
+        static int wgm = -1; if (wgm < 0) wgm = getenv("PWR_FI_WRITE_GAME_MEM") != NULL;
+        const uint32_t op = wr[0] & 0xff;
+        if (!wgm && (((op == 0x00 || op == 0x03 || op == 0x04) && wr[2] < 0x1F000000u) ||
+                     (op == 0x02 && ((wr[1] && wr[1] < 0x1F000000u) || (wr[4] && wr[4] < 0x1F000000u))))) {
+            static unsigned skipped; if (!skipped++) fprintf(stderr, "fi: the pictures between leave the game's memory alone (a GX %02x to %08x not made again)\n", op, op == 0x02 ? wr[1] : wr[2]);
+            irqs[0] = irqs[1] = -1;
+            return;
+        }
     }
     g_gsp_gx_cmds++;
     GXT("start %02x %08x %x\n", w[0] & 0xff, w[1], w[2]);
@@ -733,9 +746,19 @@ static void gx_exec(const uint32_t *w_in, uint8_t *snap, int irqs[2]) {
         extern int video_bottom_shown(void);
         if (!gpu_scan && (w[4] & 0xffff) == 240 && (w[4] >> 16) == 320 && !video_bottom_shown()) gpu_scan = 1;
         if (!gpu_scan) {
+            extern uint64_t prof_ns(void);
+            static int tl = -1; if (tl < 0) tl = getenv("PWR_GX_XFERLOG") != NULL;   /* PWR_GX_XFERLOG=1 (a test): each distinct transfer made by the CPU, once */
+            const uint64_t x0 = tl ? prof_ns() : 0;
             pica_vk_sync_range(w[1], in_end); pica_vk_sync_range(w[2], out_end);
             display_transfer(w[1], w[2], w[3], w[4], w[5]);
             rt_mem_written(w[2], out_end);
+            if (tl) {
+                static uint32_t seen[32][3]; static int ns; int known = 0;
+                for (int i = 0; i < ns; i++) known |= seen[i][0] == w[1] && seen[i][1] == w[2] && seen[i][2] == w[4];
+                if (!known && ns < 32) { seen[ns][0] = w[1]; seen[ns][1] = w[2]; seen[ns][2] = w[4]; ns++;
+                    fprintf(stderr, "gx: DisplayTransfer by the CPU %08x -> %08x in %ux%u out %ux%u flags %08x: %.2f ms\n", w[1], w[2], w[3] & 0xffff, w[3] >> 16,
+                            w[4] & 0xffff, w[4] >> 16, w[5], (prof_ns() - x0) / 1e6); }
+            }
         }
         irq = GSP_IRQ_PPF;
         break;

@@ -63,6 +63,7 @@ int g_fi_replaying;                              /* gsp.c is running frame N aga
 static double fi_t;
 static int replay_draw;                          /* the draw of the run again (index into N's) */
 static V4 saved_cf[96]; static int overridden;
+static unsigned st_shifted;   /* runs held as tables that moved along (fi_stats) */
 static unsigned st_pictures, st_draws, st_blended, st_jumps, st_batches; static double st_ms, st_t, st_begin;   /* fi_stats */
 static unsigned st_frames, st_repeats;   /* the game's frames, those that drew the one before again (fi_stats) */
 static unsigned st_vcopy, st_vcopies, st_vfull;   /* bytes of buffers copied, draws, frames whose area filled (fi_stats) */
@@ -193,6 +194,21 @@ static float cf_distance(const V4 *a, const V4 *b) {
     for (int r = 0; r < 96; r++) s += fabsf(a[r].x - b[r].x) + fabsf(a[r].y - b[r].y) + fabsf(a[r].z - b[r].z) + fabsf(a[r].w - b[r].w);
     return s;
 }
+/* how far apart two draws are by the vectors either sets for itself (FiDraw.own): the ones left by the draws before
+   (a table of the sparkles' matrices, changing every frame) are the same for both and hid the ones that tell two alike
+   apart, and A Link Between Worlds' hearts, one quad each with the same texture, were paired the wrong way round when
+   N-1 had a draw more before them: each was drawn halfway to the other in the pictures between (2026-12-09). The whole
+   when neither sets any. (PWR_FI_MATCH_ALL=1: the whole, as before) */
+static float cf_distance_own(const FiDraw *a, const FiDraw *b) {
+    static int all = -1; if (all < 0) all = getenv("PWR_FI_MATCH_ALL") != NULL;
+    float s = 0.f; int any = 0;
+    for (int r = 0; r < 96 && !all; r++) {
+        if (!((a->own[r >> 5] | b->own[r >> 5]) >> (r & 31) & 1)) continue;
+        any = 1;
+        s += fabsf(a->cf[r].x - b->cf[r].x) + fabsf(a->cf[r].y - b->cf[r].y) + fabsf(a->cf[r].z - b->cf[r].z) + fabsf(a->cf[r].w - b->cf[r].w);
+    }
+    return any ? s : cf_distance(a->cf, b->cf);
+}
 /* the draws of frame N matched with those of N-1: the same key, near the same place in the order (32 back, 64 ahead),
    each of N-1's once; among several alike (two birds, two eyes), the nearest uniforms pair first, over the whole frame
    (the first ahead was taken before: alike draws in another order were blended into each other; then each draw in
@@ -221,7 +237,7 @@ static void match_frames(FiFrame *n, const FiFrame *p) {
         int best = -1; float best_d = 0.f;
         for (int k = j > 32 ? j - 32 : 0; k < p->ndraw && k < j + 64; k++) {
             if (memcmp(n->draws[i].key, p->draws[k].key, sizeof n->draws[i].key)) continue;
-            const float d = cf_distance(n->draws[i].cf, p->draws[k].cf);
+            const float d = cf_distance_own(&n->draws[i], &p->draws[k]);
             if (nc == capc) {
                 size_t cap = capc ? capc * 2 : 4096;
                 FiCand *c = realloc(cand, cap * sizeof *c); if (!c) return;
@@ -512,6 +528,9 @@ void fi_draw_pre(int indexed) {
         static int hk = -1; static uint32_t hkeys[8]; static int nhk;
         if (hk < 0) { hk = 0; const char *e = getenv("PWR_FI_HOLD_TEX"); while (e && *e && nhk < 8) { hkeys[nhk++] = (uint32_t)strtoul(e, (char **)&e, 16); if (*e == ',') e++; else break; } hk = nhk > 0; }
         if (hk && i < n->ndraw) for (int k = 0; k < nhk; k++) if (n->draws[i].key[4] == hkeys[k]) return;
+        static int hs = -1; static uint32_t hsh[8]; static int nhs;   /* PWR_FI_HOLD_SHADER=<hex>,...: by shader (a test) */
+        if (hs < 0) { hs = 0; const char *e = getenv("PWR_FI_HOLD_SHADER"); while (e && *e && nhs < 8) { hsh[nhs++] = (uint32_t)strtoul(e, (char **)&e, 16); if (*e == ',') e++; else break; } hs = nhs > 0; }
+        if (hs && i < n->ndraw) for (int k = 0; k < nhs; k++) if (n->draws[i].key[0] == hsh[k]) return;
     }
     if (i >= n->ndraw || n->match[i] < 0 || n->match[i] >= p->ndraw) {
         if (i < n->ndraw && !rp_unmatched++) memcpy(rp_key, n->draws[i].key, sizeof rp_key);   /* (PWR_FI_TRACE) */
@@ -550,6 +569,46 @@ void fi_draw_pre(int indexed) {
             st_draws++; st_jumps++; st_batches++; rp_draws++; rp_jumped++;
             return;
         }
+    }
+    {   /* Effects drawn as quads, two or more in one draw, without depth writes, with many vectors changed since N-1 (a
+           matrix a quad): A Link Between Worlds' sparkles, whose table of matrices moves along as they come and go and
+           whose sheet frames step. Blended, the pictures between drew sparkles where neither frame had one, a picture each
+           (the flicker over Lorule Castle's crystals at 120 FPS, 2026-12-09). As in N: the game's 60 a second, as on the
+           3DS. Characters write depth and are blended as before. (PWR_FI_BLEND_EFFECTS=1: blended) */
+        static int eff_blend = -1; if (eff_blend < 0) eff_blend = getenv("PWR_FI_BLEND_EFFECTS") != NULL;
+        extern uint32_t pica_regs[];
+        const uint32_t cnt = n->draws[i].key[3], quads = cnt % 6 == 0 ? cnt / 6 : 0;
+        if (!eff_blend && quads >= 2 && quads <= 64 && !(pica_regs[0x107] & (1u << 12))) {
+            const V4 *a0 = p->draws[n->match[i]].cf;
+            uint32_t changed = 0;
+            for (int r = 0; r < 96; r++) changed += memcmp(&a0[r], &pica_vs_cf[r], sizeof a0[r]) != 0;
+            if (changed >= 3 * quads + 8) {   /* (a table of them: a surface of a few quads, water, its camera and scroll changed, is blended) */
+                static int bl = -1, cnt_l; if (bl < 0) bl = getenv("PWR_FI_BATCHLOG") != NULL;
+                if (bl && fi_trace(&cnt_l, 3000)) fprintf(stderr, "fi effect: draw %d (%u quads, %u vectors changed), key %x %x %x %x %x\n", i, quads, changed,
+                                                          n->draws[i].key[0], n->draws[i].key[1], n->draws[i].key[2], n->draws[i].key[3], n->draws[i].key[4]);
+                st_draws++; st_jumps++; st_batches++; rp_draws++; rp_jumped++;
+                return;
+            }
+        }
+    }
+    {   /* The interface (no depth test: the HUD, the dialogs, the menus, full-view passes) as in N, the game's 60 a
+           second as on the 3DS, the world and its camera blended: blended, A Link Between Worlds' interface drew a piece
+           as in neither frame now and then (its energy gauge as a bare bar without its frame, a heart off its place,
+           about one picture a second at 120 FPS at Lorule Castle, 2026-12-09; held, none in its pictures).
+           (PWR_FI_BLEND_2D=1: blended, as before) */
+        static int b2d = -1; if (b2d < 0) b2d = getenv("PWR_FI_BLEND_2D") != NULL;
+        extern uint32_t pica_regs[];
+        static int l2d = -1, n2d; if (l2d < 0) l2d = getenv("PWR_FI_LOG_2D") != NULL;   /* (a test: 2D draws blended, what changes) */
+        if (l2d && !(pica_regs[0x107] & 1) && fi_trace(&n2d, 3000)) {
+            const V4 *a0 = p->draws[n->match[i]].cf; int any = 0;
+            for (int r = 0; r < 96; r++) if (memcmp(&a0[r], &pica_vs_cf[r], sizeof a0[r])) {
+                if (!any++) fprintf(stderr, "fi 2d: picture %u draw %d <- %d key %x %x %x %x %x t %.2f:", g_fi_pictures, i, n->match[i], n->draws[i].key[0], n->draws[i].key[1],
+                                    n->draws[i].key[2], n->draws[i].key[3], n->draws[i].key[4], fi_t);
+                fprintf(stderr, " c%d (%g %g %g %g)->(%g %g %g %g)", r, a0[r].x, a0[r].y, a0[r].z, a0[r].w, pica_vs_cf[r].x, pica_vs_cf[r].y, pica_vs_cf[r].z, pica_vs_cf[r].w);
+            }
+            if (any) fputc('\n', stderr);
+        }
+        if (!b2d && !(pica_regs[0x107] & 1)) { st_draws++; st_jumps++; rp_draws++; rp_jumped++; return; }
     }
     {   /* The circle closing on Mario as he loses a life and the black round it (pica_sw.c pica_iris_draw): as in N, both.
            Blended, the circle and the black's square hole about it parted in the pictures between, a rounded square of
@@ -598,7 +657,21 @@ void fi_draw_pre(int indexed) {
            that change whole with a character (the world map's star medal slots: a ring to a medal, blended, was an
            empty slot for three pictures) */
         extern uint32_t pica_regs[];
-        const int jump = broken || ((pica_regs[0x107] & 1) ? jumps * 2 > r1 - r0 : jumps > 0);
+        int jump = broken || ((pica_regs[0x107] & 1) ? jumps * 2 > r1 - r0 : jumps > 0);
+        /* A table that moved along (a run of six or more changed vectors that matches N-1 far better a few vectors over):
+           A Link Between Worlds' sparkles keep a matrix per sparkle, three vectors each, and as one goes the others move
+           up; blended in place, each was drawn halfway to its neighbor, a sparkle where there is none for a picture (the
+           flicker at Lorule Castle's crystals, 2026-12-09). Kept as in N, as a batch. (PWR_FI_BLEND_SHIFTED=1: blended) */
+        if (!jump && r1 - r0 >= 6) {
+            static int sh_blend = -1; if (sh_blend < 0) sh_blend = getenv("PWR_FI_BLEND_SHIFTED") != NULL;
+            float din = 0.f; for (int r = r0; r < r1; r++) for (int c = 0; c < 4; c++) din += fabsf((&a[r].x)[c] - (&b[r].x)[c]);
+            for (int sft = -12; sft <= 12 && !sh_blend && !jump; sft++) {
+                if (!sft || r0 + sft < 0 || r1 + sft > 96) continue;
+                float dd = 0.f;
+                for (int r = r0; r < r1 && dd < din * 0.25f; r++) for (int c = 0; c < 4; c++) dd += fabsf((&a[r + sft].x)[c] - (&b[r].x)[c]);
+                if (dd < din * 0.25f) { jump = 1; st_shifted++; }
+            }
+        }
         {   static int rl = -1, n; if (rl < 0) rl = getenv("PWR_FI_RUNLOG") != NULL;   /* PWR_FI_RUNLOG=1 (with PWR_FI_TRACE): the runs with a jump */
             if (rl && jumps && fi_trace(&n, 3000)) {
                 fprintf(stderr, "fi run: draw %d c%d-%d: %d changed, %d jump, depth %d, kept %d:", i, r0, r1 - 1, r1 - r0, jumps, (int)(pica_regs[0x107] & 1), jump);
@@ -619,6 +692,18 @@ void fi_draw_pre(int indexed) {
         if (jump) jumped += r1 - r0;
         else for (int r = r0; r < r1; r++) {
             const float *x = &a[r].x, *y = &b[r].x; float *o = &pica_vs_cf[r].x;
+            /* A vector of steps (each value an exact 64th, under 16, in both frames: a sprite sheet's frame offset, an
+               index) is never blended: A Link Between Worlds' sparkles step through their sheet by quarters (c3 0.25 ->
+               0.5), and blended, the picture between drew 0.375, half of one frame and half of the next, a sparkle that is
+               in neither: one picture each, a flicker over the scene at 120 FPS (2026-12-09, Lorule Castle's crystals).
+               Motion and colors almost never land on such values in two frames running. (PWR_FI_BLEND_STEPS=1: blended) */
+            static int steps_blend = -1; if (steps_blend < 0) steps_blend = getenv("PWR_FI_BLEND_STEPS") != NULL;
+            int steps = !steps_blend;
+            for (int c = 0; c < 4 && steps; c++) {
+                const float p = x[c] * 64.f, q = y[c] * 64.f;
+                steps = fabsf(x[c]) < 16.f && fabsf(y[c]) < 16.f && p == rintf(p) && q == rintf(q);
+            }
+            if (steps) { jumped++; continue; }
             for (int c = 0; c < 4; c++) o[c] = y[c] + (x[c] - y[c]) * k;
             blended++;
         }
@@ -733,15 +818,15 @@ void fi_stats(unsigned requests, unsigned missed, unsigned missed_begun, unsigne
     if (!on) return;
     pthread_mutex_lock(&L);
     if (st_pictures)
-        fprintf(stderr, "[perf] frame interpolation: %u pictures (%u asked, %u not in time: %u begun by half the tick, %u behind the picture before), %.1f%% of their matched draws blended (%u jumps, %u batches of objects as in N), "
+        fprintf(stderr, "[perf] frame interpolation: %u pictures (%u asked, %u not in time: %u begun by half the tick, %u behind the picture before), %.1f%% of their matched draws blended (%u jumps, %u batches of objects as in N, %u tables moved along), "
                         "%.2f ms each on the GX thread, moments %.2f on average; %u of the game's %u frames drew the one before again\n", st_pictures, requests, missed, missed_begun, missed_behind,
-                st_draws ? 100.0 * st_blended / st_draws : 0.0, st_jumps, st_batches, st_ms / st_pictures, st_t / st_pictures, st_repeats, st_frames);
+                st_draws ? 100.0 * st_blended / st_draws : 0.0, st_jumps, st_batches, st_shifted, st_ms / st_pictures, st_t / st_pictures, st_repeats, st_frames);
     else fprintf(stderr, "[perf] frame interpolation: no pictures (%u asked)\n", requests);
     if (st_vcopies) fprintf(stderr, "[perf] frame interpolation: %u draws' buffers copied for the runs again, %.0f KB a frame%s\n", st_vcopies,
                             st_frames ? st_vcopy / 1024.0 / st_frames : 0.0, st_vfull ? " (the area filled in some)" : "");
     if (st_jruns) fprintf(stderr, "[perf] frame interpolation: %u jumps to other command buffers run again from their copies, %u of them changed by the game by then\n",
                           st_jruns, st_jdiff);
     st_jruns = st_jdiff = 0;
-    st_pictures = st_draws = st_blended = st_jumps = st_batches = st_frames = st_repeats = 0; st_vcopy = st_vcopies = st_vfull = 0; st_ms = st_t = 0;
+    st_pictures = st_draws = st_blended = st_jumps = st_batches = st_frames = st_repeats = st_shifted = 0; st_vcopy = st_vcopies = st_vfull = 0; st_ms = st_t = 0;
     pthread_mutex_unlock(&L);
 }

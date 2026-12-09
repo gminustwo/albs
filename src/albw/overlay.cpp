@@ -2134,8 +2134,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                     player_changed = true;
                 }
                 Note("With widescreen or ultrawide, the game draws only what the 3DS's own screen would show, so "
-                     "enemies, coins and blocks at the sides appear as they come within it: fewer draws. A taller view "
-                     "(4:3 mode, Fill 16:10) then keeps the 3DS's framing.");
+                     "the ground, enemies and objects at the sides appear as they come within it: fewer draws.");
                 row("Texture pack size");
                 static constexpr std::array<const char*, 3> sizes{"Full", "Half (a quarter of the memory)",
                                                                   "Quarter (a sixteenth)"};

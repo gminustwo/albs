@@ -717,6 +717,7 @@ static void gx_exec(const uint32_t *w_in, uint8_t *snap, int irqs[2]) {
         break;
     case 0x03: {
         { void pica_order_transfer(uint32_t in, uint32_t out, uint32_t in_dim, uint32_t out_dim); pica_order_transfer(w[1], w[2], w[3], w[4]); }
+        { void pica_seq_transfer(uint32_t in, uint32_t out, uint32_t in_dim, uint32_t out_dim); pica_seq_transfer(w[1], w[2], w[3], w[4]); }   /* (PWR_ALBW_SEQLOG) */
         { void pica_overlay_transfer(uint32_t in, uint32_t in_dim, uint32_t out_dim); pica_overlay_transfer(w[1], w[3], w[4]); }   /* the touch screen's menu on the top screen (pica.c) */
         uint32_t in_end = w[1] + (w[3] & 0xffff) * (w[3] >> 16) * 4, out_end = w[2] + (w[4] & 0xffff) * (w[4] >> 16) * 4;
         pica_vk_gx_reads(w[1], in_end);

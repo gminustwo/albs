@@ -28,3 +28,5 @@ evtrace.txt
 # resume notes for the next session (never published)
 /NOTES.local.md
 /Play/
+# save states and anything else a test run leaves at the root
+/states/

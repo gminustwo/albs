@@ -191,6 +191,7 @@ void albw_trigger(int which);
    ring, the D-pad's Left and Right tap the camera's turn arrows, while the touch screen shows the course's HUD and no
    menu. *buttons loses the Select it took (the game pauses on Select too); 1 while a tap lasts, at *x, *y. */
 int  albw_injected_touch(uint32_t *buttons, int *x, int *y);
+int  albw_pointer_stick(void);   /* the right stick moves the touch screen's pointer (1), both sticks do (2), neither (0) */
 /* The menus' touch buttons on the D-pad (compositor.cpp: the file select's Copy and Delete, the pause menu's toolbar
    and map pins): input.c's buttons and circle pad, which it may keep from the game, the D-pad as the menus mean it
    (its bits or the circle pad's digital directions), *take |= 1 to keep that D-pad from the game (|= 2: the analog

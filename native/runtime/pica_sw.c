@@ -1436,6 +1436,18 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
     *msy = sy; *msx = sx;
     *moy = cy < -1.f / 3 ? sy - ey : cy > 1.f / 3 ? ey - sy : 0.f;
     *mox = ux < -1.f / 3 ? sx - ex : ux > 1.f / 3 ? ex - sx : 0.f;
+    {   /* "HUD size" below 1 (albw/screen.cpp albw_hud_size_now: in play): what goes to the view's sides smaller, toward
+           its corner: across toward the view's edge it keeps to, up or down toward the top or bottom edge (or its middle,
+           in the middle third) */
+        extern float albw_hud_size_now(void);
+        const float k = albw_hud_size_now();
+        if (k < .999f && (cy < -1.f / 3 || cy > 1.f / 3)) {
+            const float ay = cy < -1.f / 3 ? -ey : ey;
+            const float ax = ux < -1.f / 3 ? -ex : ux > 1.f / 3 ? ex : ux * sx;
+            *msy *= k; *moy = *moy * k + ay * (1.f - k);
+            *msx *= k; *mox = *mox * k + ax * (1.f - k);
+        }
+    }
     {   /* the HUD's upper right (a course's timer): its box as placed, this frame's (pica_top_hud_timer) */
         extern int g_fi_replaying;
         if (!g_fi_replaying && cx > 1.f / 3 && cy < -1.f / 3) {

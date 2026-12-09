@@ -21,8 +21,9 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
 ## Features
 
 - **One screen**: the touch screen's menus (Items, Gear, its dialogs) are drawn in the middle
-  of the view while they're open, and the file select's three files over the game's picture,
-  above the panel of the chosen file; in play the rupee counter is drawn in the
+  of the view while they're open (Items and Gear as their panels alone, over the game, with a
+  rounded Close bar), and the file select's three files over the game's picture, above the panel
+  of the chosen file; in play the rupee counter is drawn in the
   view's upper left (the game's own prompts keep the lower right). **Back** pulls the whole touch screen up over the
   view (the map, its pins and zoom, Gear and Items) and **Back** or **B** puts it away; **RT** opens Items and
   **LT** Gear. A pointer moved by the right stick touches anything there (**L3** to touch; with the map up, either
@@ -102,13 +103,13 @@ The settings menu (F1, Back + Start) has these tabs:
   resolution, anisotropic filtering, upscaling, frame rate (60, 90, 120, 144), V-Sync, the FPS
   counter, the menu's size; for slower computers, power-saving waits, drawing only the 3DS's
   view and the graphics API (Vulkan or OpenGL).
-- **HUD**: the HUD shown or hidden; the HUD within the middle 16:9 on ultrawide screens; the
+- **HUD**: the HUD shown or hidden, and its size; the HUD within the middle 16:9 on ultrawide screens; the
   size of the touch-screen menus drawn over the game and how much the game behind them is
   darkened.
 - **TEXTURES**: texture packs (in `user/mods/textures/`, the first listed wins), the ALBW 4K
   download (4K, 526 MB, or 1080p, 192 MB) into that folder, preloading (every pack texture loaded
-  from the start, so none pops in; about 2 GB of memory for ALBW 4K) and the dumping of the game's
-  textures.
+  from the start, so none pops in; about 2 GB of memory for ALBW 4K). Every texture the game draws
+  is saved as you play (the game's own, for making packs) in `user/dump/textures/`.
 - **CHEATS**: Invincible (Link takes no damage), Infinite energy (the purple gauge stays full),
   Max rupees (kept at 9999).
 - **CONTROLS**, **MODS** and **REPORT** (your session logs, and the bug report form).

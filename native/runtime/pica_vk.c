@@ -2507,6 +2507,8 @@ static void pica_vk_draw_(const Vtx *vcache, const uint32_t *vlist_index, const 
     }
     { extern int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count);
       if (pica_overlay_skip(vcache, vlist_slot, nvlist)) return; }   /* the touch screen's backdrop (pica.c) */
+    { extern int g_overlay_mirror; extern float g_overlay_mirror_mox;   /* a bar mirrored below its middle (pica.c) */
+      if (g_overlay_mirror) { msx = -1.f; msy = 1.f; mox = g_overlay_mirror_mox; moy = 0.f; } }
     for (int attempt = 0; attempt < 2; attempt++) {
         if (ensure_pass()) return;
         /* indices: lists, strips (alternate winding like pica_sw.c) and fans -> triangle list over the distinct vertices */

@@ -251,6 +251,37 @@ static void match_frames(FiFrame *n, const FiFrame *p) {
     qsort(cand, nc, sizeof *cand, cand_order);
     for (size_t c = 0; c < nc; c++)
         if (n->match[cand[c].i] < 0 && !used[cand[c].k]) { n->match[cand[c].i] = cand[c].k; used[cand[c].k] = 1; }
+    /* A pair far out of line with the other pairs of its kind is none: A Link Between Worlds' castle braziers throw up
+       flakes of fire, each its own draw alike to the rest, and one new at one brazier was paired with one gone at the
+       other, the last left: drawn halfway between the two in the pictures between, a flame flitting across the wall
+       between them (2026-12-09, the user's clip at 1:18). Its distance more than 4 times the median of the others
+       alike (and over 1): drawn as in N. (PWR_FI_MATCH_FAR=1: kept, as before) */
+    {
+        static int keep_far = -1; if (keep_far < 0) keep_far = getenv("PWR_FI_MATCH_FAR") != NULL;
+        static float *dist; static int capd2;
+        if (!keep_far && n->ndraw > 1) {
+            if (capd2 < n->ndraw) { float *d2 = realloc(dist, (size_t)n->ndraw * sizeof *d2); if (d2) { dist = d2; capd2 = n->ndraw; } }
+            if (capd2 >= n->ndraw) {
+                for (int i = 0; i < n->ndraw; i++) dist[i] = n->match[i] >= 0 ? cf_distance_own(&n->draws[i], &p->draws[n->match[i]]) : -1.f;
+                float others[64];
+                for (int i = 0; i < n->ndraw; i++) {
+                    if (n->match[i] < 0 || !(dist[i] > 1.f)) continue;
+                    int no = 0;
+                    for (int k = 0; k < n->ndraw && no < 64; k++)
+                        if (k != i && dist[k] >= 0.f && !memcmp(n->draws[i].key, n->draws[k].key, sizeof n->draws[i].key)) others[no++] = dist[k];
+                    if (!no) continue;
+                    for (int a = 1; a < no; a++) { const float v = others[a]; int b = a - 1; while (b >= 0 && others[b] > v) { others[b + 1] = others[b]; b--; } others[b + 1] = v; }
+                    const float median = others[(no - 1) / 2];
+                    if (dist[i] > 4.f * median) {
+                        static int told; static unsigned far_n;
+                        far_n++;
+                        if (told < 3) { told++; fprintf(stderr, "fi: a draw paired far out of line with %d alike (%.3g against %.3g): drawn as in N\n", no, dist[i], median); }
+                        used[n->match[i]] = 0; n->match[i] = -1;
+                    }
+                }
+            }
+        }
+    }
     for (int i = 0; i < n->ndraw; i++) {   /* each draw's change since its match (the next frame's jumps are judged by it) */
         FiDraw *d = &n->draws[i];
         d->has_d = n->match[i] >= 0;

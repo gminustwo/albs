@@ -1188,11 +1188,14 @@ int main(int argc, char **argv) {
                 static unsigned last_presented, last_kept;
                 const unsigned np = g_vid_presented - last_presented, kept = g_vid_gx_kept - last_kept; last_presented = g_vid_presented; last_kept = g_vid_gx_kept;
                 /* (and the pictures' spacing, #73: one per game frame, 33 ms apart at 30 FPS, where each frame went out twice) */
+                extern double g_vid_gpu_ms, g_vid_gpu_max; extern unsigned g_vid_gpu_n;
                 if (np) fprintf(stderr, "native: presenting waits per frame: last frame's fence %.2f ms, next image %.2f ms, present %.2f ms; "
                                 "the GX thread's wait for the queue %.2f ms (its submissions kept while the queue was in use: %.1f); "
-                                "%u pictures in %.1f s, %.1f to %.1f ms apart\n",
+                                "%u pictures in %.1f s, %.1f to %.1f ms apart; the GPU on each picture's own work (scaling, HUD, menus, HDR) %.2f ms, longest %.2f\n",
                                 g_vid_wait_fence * 1e3 / np, g_vid_wait_acquire * 1e3 / np, g_vid_wait_present * 1e3 / np,
-                                g_vid_wait_queue_gx * 1e3 / np, (double)kept / np, np, span, g_vid_gap_min * 1e3, g_vid_gap_max * 1e3);
+                                g_vid_wait_queue_gx * 1e3 / np, (double)kept / np, np, span, g_vid_gap_min * 1e3, g_vid_gap_max * 1e3,
+                                g_vid_gpu_n ? g_vid_gpu_ms / g_vid_gpu_n : 0.0, g_vid_gpu_max);
+                g_vid_gpu_ms = g_vid_gpu_max = 0; g_vid_gpu_n = 0;
                 g_vid_wait_fence = g_vid_wait_acquire = g_vid_wait_present = g_vid_wait_queue_gx = 0;
                 g_vid_gap_min = g_vid_gap_max = 0;
             }

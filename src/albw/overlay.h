@@ -43,6 +43,7 @@ struct PlayerSettings {
     bool show_counters = true;
     bool show_abilities = true;
     bool hud_within_16_9 = false; ///< Ultrawide: the HUD at the corners of the view's middle 16:9
+    bool show_hud = true; ///< The HUD in play (hearts, energy, rupees, the action prompt, counters); off: left out
     float panel_scale = 1.f;
     bool fit_pause = true;  ///< The pause screen laid out over the whole window, its pieces keeping their shape
     float menu_backdrop = .5f; ///< How dark the game behind the touch-screen menus is (albw_overlay_place)

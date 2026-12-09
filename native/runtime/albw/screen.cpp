@@ -442,7 +442,16 @@ extern "C" int albw_course_shown(void) { return 0; }   // (msr2ds's and 3DNewLan
 extern "C" int albw_map_shown(void) { return 0; }      // (3DNewLand's world maps: none here)
 extern "C" int albw_course_hud_on_top(void) {
     static const int off = [] { const char* e = std::getenv("PWR_ALBW_HUD_ON_TOP"); return e && *e == '0'; }();
-    return !off && !P::original.load(std::memory_order_relaxed) && FrameKind() == FramePlay && !Dimmed() ? 1 : 0;
+    return !off && P::show_hud.load(std::memory_order_relaxed) && !P::original.load(std::memory_order_relaxed) &&
+           FrameKind() == FramePlay && !Dimmed() ? 1 : 0;
+}
+// "Show the HUD" off (the HUD tab): in play, with no dialog or cutscene (the game dims its touch screen for those, and
+// shows no HUD then), the top screen's 2D that goes to the view's sides is left out (pica_sw.c pica_top_ui_scale: the
+// hearts and the energy gauge at the left, the action prompt at the lower right, the counters at the upper right; a
+// dialog stays in the middle), and the rupees are not drawn there (albw_course_hud_on_top)
+extern "C" int albw_hud_hidden(void) {
+    return !P::show_hud.load(std::memory_order_relaxed) && !P::original.load(std::memory_order_relaxed) &&
+           FrameKind() == FramePlay && !Dimmed() ? 1 : 0;
 }
 // pica.c hud_replay: its size (box[1] - box[0]: the groups' height in the top screen's clip units, up the screen)
 extern "C" int albw_hud_reference(float box[4]) {

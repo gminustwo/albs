@@ -90,6 +90,8 @@ inline std::atomic<bool> show_counters{true};
 inline std::atomic<bool> show_abilities{true};
 /// On a view wider than 16:9 (ultrawide), the HUD's corners are those of its middle 16:9.
 inline std::atomic<bool> hud_within_16_9{false};
+/// The HUD in play: the hearts, the energy gauge, the rupees, the action prompt and the counters (off: left out).
+inline std::atomic<bool> show_hud{true};
 
 /// Height of the bottom-screen panel (pause menu, file select...) relative to the game view.
 inline std::atomic<float> panel_scale{1.f};

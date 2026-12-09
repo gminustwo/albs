@@ -119,8 +119,10 @@ into the build that made them.
   this game is being worked on. 16:9 and 16:10 show the world whole.
 - The title screen's "Press A" is on the touch screen and is not shown: press A or Start on
   the title.
-- No cheats yet; the save import, the Items and Gear menus with items in them, and the name
-  entry (Rename) have not been tried yet.
+- **Rename** on a new file does nothing yet: it opens the 3DS's keyboard, which isn't here, so
+  the file keeps the name Link.
+- No cheats yet; the save import and the Items and Gear menus with items in them have not been
+  tried yet.
 - Only the USA release can be built.
 
 ## Reporting a problem

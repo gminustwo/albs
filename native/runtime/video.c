@@ -139,6 +139,10 @@ static int use_gl;   /* presenting with OpenGL (video_gl.c), not Vulkan */
 unsigned g_vid_acquire_fail, g_vid_present_fail, g_vid_presented; int g_vid_last_err;
 /* the main thread's waits in presenting (main.c's 2 s line): the last frame's fence, the next image, the present */
 double g_vid_wait_fence, g_vid_wait_acquire, g_vid_wait_present;
+/* the GPU's time on each presented frame's own work (the screens' scaling, the HUD, the menus, HDR, FXAA): two
+   timestamps around its command buffer, read once its fence is done (main.c's 2 s line: the average and the longest) */
+double g_vid_gpu_ms, g_vid_gpu_max; unsigned g_vid_gpu_n;
+static VkQueryPool vid_qp; static float vid_ts_period; static int vid_qp_written;
 /* the shortest and longest time between two pictures since main.c's last 2 s line took them (present_wanted; 0: none) */
 double g_vid_gap_min, g_vid_gap_max;
 static double wait_clock(void) { return (double)SDL_GetPerformanceCounter() / (double)SDL_GetPerformanceFrequency(); }
@@ -2095,6 +2099,25 @@ static int dump_record(void) {   /* the copies, into this frame's command buffer
     }
     return 1;
 }
+/* (SDR: the picture alone, target already in transfer-source layout after its copy to the swapchain image) */
+static int dump_record_sdr(void) {
+    const VkDeviceSize one = (VkDeviceSize)target.w * target.h * 4;
+    if (dump_size < 2 * one) {
+        if (dump_buf) { vkUnmapMemory(dev, dump_mem); vkDestroyBuffer(dev, dump_buf, NULL); vkFreeMemory(dev, dump_mem, NULL); dump_buf = VK_NULL_HANDLE; dump_size = 0; }
+        VkBufferCreateInfo bi = { .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = 2 * one, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT };
+        if (vkCreateBuffer(dev, &bi, NULL, &dump_buf) != VK_SUCCESS) return 0;
+        VkMemoryRequirements mr; vkGetBufferMemoryRequirements(dev, dump_buf, &mr);
+        VkMemoryAllocateInfo ai = { .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size,
+            .memoryTypeIndex = mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) };
+        if (vkAllocateMemory(dev, &ai, NULL, &dump_mem) != VK_SUCCESS) { vkDestroyBuffer(dev, dump_buf, NULL); dump_buf = VK_NULL_HANDLE; return 0; }
+        vkBindBufferMemory(dev, dump_buf, dump_mem, 0);
+        if (vkMapMemory(dev, dump_mem, 0, 2 * one, 0, (void **)&dump_ptr) != VK_SUCCESS) return 0;
+        dump_size = 2 * one;
+    }
+    VkBufferImageCopy c = { .bufferOffset = 0, .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { target.w, target.h, 1 } };
+    vkCmdCopyImageToBuffer(cmdbuf, target.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dump_buf, 1, &c);
+    return 1;
+}
 static void dump_write(float paper, float peak, float knee, float desat) {   /* after the frame's fence */
     static int n;
     if (vk_wait_fences(dev, 1, &fence) != VK_SUCCESS) return;
@@ -2105,6 +2128,7 @@ static void dump_write(float paper, float peak, float knee, float desat) {   /* 
         if (hold == -2) { const char *e = getenv("PWR_HDR_DUMP_HOLD"); hold = e ? atol(e) : 0; }
         if (hold > 0) {
             if (!kept) { kw = target.w; kh = target.h; kept = malloc(one * (size_t)hold); if (!kept) { hold = 0; return; } }
+            if (nk == 0) { extern volatile unsigned g_fi_pictures; fprintf(stderr, "video: PWR_HDR_DUMP_HOLD: the first picture kept follows interpolated picture %u\n", g_fi_pictures); }
             if (nk < hold && target.w == kw && target.h == kh) memcpy(kept + one * (size_t)nk++, dump_ptr, one);
             if (nk == hold) {
                 for (int i = 0; i < nk; i++) {
@@ -2647,6 +2671,14 @@ int video_frame(void) {
        buffer below would be reused under the GPU; the device lost: no picture from now on (the log says so) */
     if (vk_wait_fences(dev, 1, &fence) != VK_SUCCESS) { stage_set(STAGE_MAIN, stage_was); return 1; }
     double w1 = wait_clock(); g_vid_wait_fence += w1 - w0;
+    if (vid_qp && vid_qp_written) {   /* (the last frame's GPU time: its fence is done) */
+        uint64_t ts[2];
+        if (vkGetQueryPoolResults(dev, vid_qp, 0, 2, sizeof ts, ts, sizeof ts[0], VK_QUERY_RESULT_64_BIT) == VK_SUCCESS && ts[1] >= ts[0]) {
+            const double ms = (double)(ts[1] - ts[0]) * vid_ts_period * 1e-6;
+            g_vid_gpu_ms += ms; g_vid_gpu_n++; if (ms > g_vid_gpu_max) g_vid_gpu_max = ms;
+        }
+        vid_qp_written = 0;
+    }
     vk_push_reset(&push_arena);   /* the last frame's sets are done with */
     uint32_t idx;
     stage_set(STAGE_MAIN, "waiting for the next swapchain image");
@@ -2685,6 +2717,16 @@ int video_frame(void) {
 
     VkCommandBufferBeginInfo bi = { .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
     vkResetCommandBuffer(cmdbuf, 0); vkBeginCommandBuffer(cmdbuf, &bi);
+    {   /* (the GPU's time on this frame's work: g_vid_gpu_ms) */
+        static int tried;
+        if (!tried) {
+            tried = 1;
+            VkPhysicalDeviceProperties pp; vkGetPhysicalDeviceProperties(phys, &pp); vid_ts_period = pp.limits.timestampPeriod;
+            VkQueryPoolCreateInfo qi = { .sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 };
+            if (!pp.limits.timestampComputeAndGraphics || vkCreateQueryPool(dev, &qi, NULL, &vid_qp) != VK_SUCCESS) vid_qp = VK_NULL_HANDLE;
+        }
+        if (vid_qp) { vkCmdResetQueryPool(cmdbuf, vid_qp, 0, 2); vkCmdWriteTimestamp(cmdbuf, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, vid_qp, 0); }
+    }
     static uint32_t frame_mark; frame_mark++;
     vk_mark(cmdbuf, VKM_FRAME, frame_mark);   /* (vk_diag.h: where the GPU was, if it is lost) */
     if (gpu_ok && vk_hw) pica_vk_scan_lock(1);   /* until submitted: a 3D resolution change must not free a scan-out image in use */
@@ -2802,6 +2844,7 @@ int video_frame(void) {
             VkImageCopy ic = { .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
                                .extent = { sc_extent.width, sc_extent.height, 1 } };
             vkCmdCopyImage(cmdbuf, target.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sc_images[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &ic);
+            if (dump_wanted() && dump_record_sdr()) { dump_paper = 0; dump_peak = 0; dump_knee = 0; dump_desat = 0; }   /* (PWR_HDR_DUMP in SDR: the picture) */
         }
 #ifdef __ANDROID__
         if (bottom_out) bottom_draw(sb, bidx);
@@ -2815,6 +2858,7 @@ int video_frame(void) {
     }
     barrier_img(sc_images[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT, 0);
     vk_mark(cmdbuf, VKM_FRAME_END, frame_mark);
+    if (vid_qp) { vkCmdWriteTimestamp(cmdbuf, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, vid_qp, 1); vid_qp_written = 1; }
     vkEndCommandBuffer(cmdbuf);
     VkPipelineStageFlags ws = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
     VkSemaphore waits[2] = { sem_acquire }, signals[2] = { sem_done[idx] };

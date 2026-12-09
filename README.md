@@ -16,8 +16,7 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
 *A Link Between Worlds*; the launcher builds the native code from it once.
 
 **Status: early.** The game plays from the title to Lorule Castle, on one screen, at up to
-144 FPS and 4K. The widescreen views keep the picture's shape but don't yet show the game's full
-width at 21:9 and 32:9 (see Known issues).
+144 FPS and 4K, in 16:9, 16:10, 21:9 and 32:9.
 
 ## Features
 
@@ -118,9 +117,9 @@ into the build that made them.
 
 ## Known issues
 
-- At 21:9 and 32:9 the game draws the world only as far as its own 3DS view reaches, so the
-  far left and right of an area can end early or show things late; the camera's widening for
-  this game is being worked on. 16:9 and 16:10 show the world whole.
+- In 21:9 and 32:9 the view shows everything the game draws beyond the 3DS's own view: in the
+  places tried the land goes on to the edges. Something that appears late, or a gap, at the far
+  left or right is worth a report.
 - The title screen's "Press A" is on the touch screen and is not shown: press A or Start on
   the title.
 - The save import and the Items and Gear menus with items in them have not been tried yet.

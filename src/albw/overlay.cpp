@@ -1215,8 +1215,8 @@ void Overlay::DrawControls(float scale, float label_width,
     if (native) {
         reference = {
             ButtonGlyphs::Keys("Move: {Stick}        Action, merge: {A}        Sword: {B}        Items: {X} {Y}"),
-            ButtonGlyphs::Keys("Items menu: {Select}        Pause: {Start}        {L}, {R}: as the game uses them"),
-            ButtonGlyphs::Keys("The touch screen (map, pins, Gear) over the view: {ZL}; {ZL} or {B} puts it away"),
+            ButtonGlyphs::Keys("Items: {Select}        Gear: {Gear}        Pause: {Start}        {L}, {R}: as the game uses them"),
+            ButtonGlyphs::Keys("The touch screen (the map, its pins) over the view: {ZL}; {ZL} or {B} puts it away"),
             ButtonGlyphs::Keys("Its pointer: the right stick (with the map up, either stick); touch: {ZR} (with the map up, {A})"),
             ButtonGlyphs::Keys("Settings: {Close}        Fullscreen: F11"),
             "Fast-forward, held: the right stick's click, or G",
@@ -1235,7 +1235,7 @@ void Overlay::DrawControls(float scale, float label_width,
         }
     } else {
         reference = {
-            "Action: A        Sword: B        Items: X, Y        Items menu: Select        The map: ZL",
+            "Action: A        Sword: B        Items: X, Y        Items menu: Select        The map: ZL        Gear: LT",
             "Settings: F1 or Back + Start        Fullscreen: F11",
         };
     }
@@ -1504,6 +1504,8 @@ void Overlay::DrawTexturePacks(float label_width, const std::function<void()>& d
     ImGui::BeginDisabled(!snapshot.texture_options);
     toggle("Preload textures", "##preload", snapshot.preload, OverlayAction::Kind::PreloadTextures,
            &ModsSnapshot::preload);
+    Note("Loads every texture of the packs in the background from the start and keeps them in memory (about 2 GB for "
+         "ALBW 4K), so none shows the game's own texture first. Off: each loads the first time it's drawn.");
     ImGui::EndDisabled();
     ImGui::BeginDisabled(!snapshot.dump_option);
     toggle("Dump game textures", "##dump", snapshot.dump, OverlayAction::Kind::DumpTextures,
@@ -1980,6 +1982,10 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                      "screen, with bars at the sides of a wider one. Widescreen, ultrawide and Fill 16:10 wait while "
                      "it's on.");
             }
+            row("Camera zoom");
+            player_changed |= ImGui::SliderFloat("##zoom", &p.camera_zoom, CameraZoomMin, CameraZoomMax, "%.2f");
+            Note("In play, below 1 the camera pulls back and shows more of the world around Link; above 1 it comes "
+                 "closer. 1 is the 3DS's own view. Menus, the title and the file select keep the game's framing.");
             ImGui::EndDisabled();
             if (e.hdr_option) {
                 row("HDR");

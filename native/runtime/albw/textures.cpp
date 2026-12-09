@@ -264,6 +264,15 @@ bool sync_find = false;                    // PWR_TEXPACK_SYNC=1: legacy hashes 
 std::list<u64> kept;                       // uploaded images still in memory, oldest first
 std::size_t kept_bytes = 0;
 constexpr std::size_t KeptBudget = 512u << 20;
+// "Preload textures" (the TEXTURES tab, settings.ini [native] preload_textures; off by default): every pack texture
+// decoded from the start on the workers, whenever no texture the game draws waits for one, and kept in memory (ALBW 4K
+// 2.0b: 538 PNGs, 1.9 GB decoded), so a texture drawn the first time is the pack's at once. Without it each one loads
+// the first time the game draws it, the game's own texture showing for the moments that takes: a texture popping in as
+// the view moves on (2026-12-09, the user's clip: the title's flyover, the field).
+std::deque<u64> prefetch;                  // pack textures still to decode ahead
+bool preloading = false;
+double preload_t0 = 0;
+std::size_t preload_total = 0;
 std::vector<std::thread> workers;
 std::atomic<unsigned> loaded{0}, failed{0}, shrunk{0};
 // The menu's "Texture pack size" (settings.ini [native] texture_detail: 1 full, 2 half, 4 quarter), read when the packs
@@ -420,7 +429,7 @@ void Worker() {
     k_background_thread();
     std::unique_lock<std::mutex> guard(lock);
     for (;;) {
-        wake.wait(guard, [] { return !queue.empty() || !hash_jobs.empty() || !dump_jobs.empty(); });
+        wake.wait(guard, [] { return !queue.empty() || !hash_jobs.empty() || !prefetch.empty() || !dump_jobs.empty(); });
         if (!hash_jobs.empty()) {   // a texture's legacy hash (albw_texture_find): its pack hash, then its PNG
             HashJob job = std::move(hash_jobs.front());
             hash_jobs.pop_front();
@@ -431,6 +440,17 @@ void Worker() {
             Trace(job.w, job.h, job.fmt, hash, key);
             memo[job.seen] = {key, false};
             if (key) Request(key);
+            continue;
+        }
+        if (queue.empty() && !prefetch.empty()) {   // a texture ahead (Preload textures), when none the game draws waits
+            const u64 key = prefetch.front();
+            prefetch.pop_front();
+            if (preloading) Request(key);
+            if (prefetch.empty() && preloading) {
+                using namespace std::chrono;
+                const double s = duration<double>(steady_clock::now().time_since_epoch()).count() - preload_t0;
+                std::fprintf(stderr, "albw: texture packs: the last of %zu textures queued ahead %.1f s after the start\n", preload_total, s);
+            }
             continue;
         }
         if (queue.empty()) {   // a texture to dump, when no pack needs anything
@@ -571,6 +591,30 @@ extern "C" void albw_textures_start(void) {
     }
     StartWorkers();
     active = true;
+    if (settings && *settings && AlbwIni::File(settings).Bool("native", "preload_textures", false)) albw_textures_set_preload(1);
+}
+
+extern "C" void albw_textures_set_preload(int on) {
+    std::lock_guard<std::mutex> guard(lock);
+    if ((on != 0) == preloading) return;
+    preloading = on != 0;
+    if (!preloading) {
+        prefetch.clear();
+        std::fprintf(stderr, "albw: texture packs: preloading off (each texture loads as it is first drawn)\n");
+        return;
+    }
+    std::vector<std::pair<std::string, u64>> order;   // (in the packs' file order: steady from one start to the next)
+    order.reserve(files.size());
+    for (const auto& [key, path] : files) if (images[key].state == State::Idle) order.push_back({Utf8(path), key});
+    std::sort(order.begin(), order.end());
+    for (const auto& [path, key] : order) prefetch.push_back(key);
+    preload_total = order.size();
+    {
+        using namespace std::chrono;
+        preload_t0 = duration<double>(steady_clock::now().time_since_epoch()).count();
+    }
+    std::fprintf(stderr, "albw: texture packs: preloading %zu textures in the background (kept in memory)\n", preload_total);
+    wake.notify_all();
 }
 
 extern "C" void albw_textures_set_dump(int on) {
@@ -723,7 +767,7 @@ extern "C" void albw_texture_done(uint64_t key) {
     it->second.uploaded = true;
     kept.push_back(key);
     kept_bytes += it->second.rgba.size();
-    while (kept_bytes > KeptBudget && kept.size() > 1) {   // the oldest uploads go; a later use loads them again
+    while (!preloading && kept_bytes > KeptBudget && kept.size() > 1) {   // the oldest uploads go; a later use loads them again
         Image& old = images[kept.front()];
         if (old.busy) break;   // a worker prepares its upload: later
         if (old.staged) { stage_drop(old.staged); old.staged = nullptr; staged_bytes -= old.rgba.size(); }

@@ -31,6 +31,7 @@ namespace P = ALBW::Presentation;
 namespace {
 
 void ApplyCheats();   // (the CHEATS tab's, below: each presented frame)
+bool Dimmed();       // (the touch screen dimmed by the game: its dialogs and cutscenes; below)
 
 double Seconds() {
     using namespace std::chrono;
@@ -193,8 +194,9 @@ extern "C" void albw_compose(const uint8_t* bottom, double now_s, unsigned butto
     P::view_aspect.store(view_aspect, std::memory_order_relaxed);
     P::world_zoom.store(1.f, std::memory_order_relaxed);
     // the pad's layout: an Xbox or PlayStation pad chooses with its bottom face button where the game waits for a
-    // choice (the title, the files, the menus on the touch screen), and plays with the game's layout in play
-    const int menu = kind != FramePlay || OverlayShown();
+    // choice (the title, the files, the menus on the touch screen, its dialogs and cutscenes in play: the game dims its
+    // touch screen for them), and plays with the game's layout in play
+    const int menu = kind != FramePlay || OverlayShown() || Dimmed();
     albw_buttons_state(menu, menu);
     float top[4];
     Layout(ww, wh, top);

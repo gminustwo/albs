@@ -409,8 +409,9 @@ extern "C" void albw_font_glyphs_frame(void) {
         if (c.drawn) Restore(c);
         if (want) {
             Draw(c, want);
-            if (dbg > 0) std::fprintf(stderr, "fontglyphs: U+%04X drawn as %s%c\n", 0xE000 + c.glyph, want == 1 ? "the PlayStation symbol" : "the key ",
-                                      want == 1 ? ' ' : static_cast<char>(want - 0x100));
+            if (dbg > 0) std::fprintf(stderr, "fontglyphs: U+%04X drawn as %s%c\n", 0xE000 + c.glyph,
+                                      want == 1 ? "the PlayStation symbol" : want >= 0x200 ? "the game's glyph of U+E00" : "the key ",
+                                      want == 1 ? ' ' : want >= 0x200 ? static_cast<char>('0' + want - 0x200) : static_cast<char>(want - 0x100));
         }
     }
 }

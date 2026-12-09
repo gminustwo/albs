@@ -447,6 +447,7 @@ extern "C" int albw_pointer_stick(void) {
 // ---- the game's cheats and fixes (main.c): none yet for this game ----
 extern "C" void albw_sm3dl_cheats_reset(void) {}
 extern "C" void albw_sm3dl_cheats_install(void) {}
-extern "C" void albw_sm3dl_fixes_install(void) {}
+extern "C" void albw_sm3dl_fixes_install(void) {}   // (the world's camera is not widened yet: see the status notes)
+
 // gsp.c, at a memory fill: the top screen's clear color (3DNewLand's world maps changed theirs; this game's is kept)
 extern "C" uint32_t albw_top_clear(uint32_t value) { return value; }

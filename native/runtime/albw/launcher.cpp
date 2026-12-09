@@ -1558,19 +1558,19 @@ void OpenFolder(const fs::path& dir) {
 }
 
 // ---- saves: brought from a 3DS backup or another emulator ----
-// Super Mario 3D Land keeps its files in one save archive: GameData.bin (its three files and the game's own settings),
-// the game's own file, kept as it is everywhere: Azahar, Citra and Lime3DS in
-// sdmc/Nintendo 3DS/<0...>/<0...>/title/00040000/00054000/data/00000001/ (beside a 00000001.metadata, the archive's
+// A Link Between Worlds keeps its files in one save archive: SaveCommon.bin (the game's own settings) and Save_0.bin,
+// Save_1.bin, Save_2.bin (its three files), kept as they are everywhere: Azahar, Citra and Lime3DS in
+// sdmc/Nintendo 3DS/<0...>/<0...>/title/00040000/000ec300/data/00000001/ (beside a 00000001.metadata, the archive's
 // format, which is not needed here), Checkpoint and JKSM in their backups' folders, and the game here in
 // <user>/native-save/savedata/ (fs.c, $PWR_SAVE_DIR). Import saves... looks under the folder the player chooses for one
-// holding GameData.bin, 12 folders deep at most (a worker thread), and offers the first: this game's title folder
+// holding those files, 12 folders deep at most (a worker thread), and offers the first: this game's title folder
 // first, then an installation's saves before its save-backups, then the newest; when there are none there, the user
 // folder it is in is searched. Once the player confirms, a copy of that folder takes the place of the saves here,
 // which go to <user>/albw/save-backups/<date-time>/ first. Only before the game starts (the launcher is hidden while it
 // runs).
 struct FoundSave {
     fs::path folder;                 // holds the profileN folders
-    int files = 0;                   // the game's save files there (GameData.bin: 1)
+    int files = 0;                   // the game's save files there (SaveCommon.bin, Save_0.bin...: up to 4)
     fs::file_time_type modified = fs::file_time_type::min();   // the newest file (libstdc++'s file_clock starts in
                                                                // 2174: today is negative, below a zero time_point)
     bool this_game = false;          // under the game's title folder (an emulator's 000ec300, Checkpoint's 0x00EC3; Europe 000ec400, 0x00EC4; Japan 000ec200, 0x00EC2)
@@ -1616,21 +1616,23 @@ std::time_t TimeOf(fs::file_time_type t) {   // file_clock to the system's (file
                                    duration_cast<system_clock::duration>(t - fs::file_time_type::clock::now()));
 }
 
-// The save in `folder`: the game's GameData.bin there (files 0: none)
+// The save in `folder`: the game's save files there (files 0: none)
 FoundSave SaveAt(const fs::path& folder) {
     FoundSave save{folder};
     constexpr auto skip = fs::directory_options::skip_permission_denied;
     std::error_code e;
     for (fs::directory_iterator it(folder, skip, e), end; !e && it != end; it.increment(e)) {
         std::error_code r;
-        if (Lower(Utf8(it->path().filename())) != "gamedata.bin" || !it->is_regular_file(r)) continue;
-        save.files = 1;
+        const std::string name = Lower(Utf8(it->path().filename()));
+        if ((name != "savecommon.bin" && name != "save_0.bin" && name != "save_1.bin" && name != "save_2.bin") ||
+            !it->is_regular_file(r)) continue;
+        save.files++;
         save.modified = std::max(save.modified, it->last_write_time(r));
     }
     return save;
 }
 
-// Super Mario 3D Land saves under `start`, at any depth up to 12 folders (20000 folders at most, so choosing a whole drive
+// A Link Between Worlds saves under `start`, at any depth up to 12 folders (20000 folders at most, so choosing a whole drive
 // cannot take long): this game's title first, then saves in use before backups, then the newest. Never the saves here.
 std::vector<FoundSave> FindSaves(const fs::path& start) {
     constexpr int MaxFolders = 20000, MaxDepth = 12;
@@ -1778,7 +1780,7 @@ void ChooseSaves() {
         if (S.playing || S.saves == Snapshot::Saves::Searching) return;
     }
     const std::string chosen =
-        SavesFromUserFolder ? Utf8(S.user) : BrowseFolder("Select the folder with your Super Mario 3D Land saves");
+        SavesFromUserFolder ? Utf8(S.user) : BrowseFolder("Select the folder with your A Link Between Worlds saves");
     if (chosen.empty()) return;
     std::fprintf(stderr, "launcher: saves: looking in %s\n", chosen.c_str());
     {
@@ -1805,10 +1807,10 @@ void ChooseSaves() {
             std::fprintf(stderr, "launcher: saves: none found\n");
             S.saves = Snapshot::Saves::Failed;
             S.saves_note = SavesFromUserFolder
-                ? "No Super Mario 3D Land saves were found in the user folder. Copy the save folder of a Checkpoint or JKSM "
+                ? "No A Link Between Worlds saves were found in the user folder. Copy the save folder of a Checkpoint or JKSM "
                   "backup, or of a 3DS emulator (Azahar, Citra, Lime3DS) that has played the game, anywhere into "
                   "Android/data/io.github.gminustwo.albw/files/user, then Find saves again."
-                : "No Super Mario 3D Land saves were found in " + chosen + ". Choose a Checkpoint or JKSM backup "
+                : "No A Link Between Worlds saves were found in " + chosen + ". Choose a Checkpoint or JKSM backup "
                   "of the game, or the folder of a 3DS emulator (Citra, Lime3DS, Azahar) that has played it.";
             return;
         }
@@ -2408,16 +2410,21 @@ void OpenPage(const std::string& url) {
 #endif
 }
 
-// ---- Henriko Magnifico's SM3DL 4K texture pack, downloaded from the Textures tab (the launcher's and the game's) ----
-// 2026-12-05, the user: "add a texture pack install link in the launcher/menu". Its zip holds ReShade files and an
-// emulator's user/load/textures/<title ID>/ folder: only the USA game's title folder is unpacked (zlib, each file's
-// CRC checked), beside the download, and becomes mods/textures/SM3DL 4K/ once it is whole. A folder of that name the
-// player put there is never replaced: only one this made (its marker file). Where this can't download (Android, a
-// build without zlib), the button opens the download in the browser instead.
-constexpr const char* PackUrl = "https://download.henrikomagnifico.dev/SM3DL_4K/SM3DL%204K%201.2.0b%20(4K).zip";
-constexpr std::uint64_t PackSize = 183771391;   // (1.2.0b's, for the progress when the server does not say)
-constexpr const char* PackName = "SM3DL 4K";
-constexpr const char* PackTitle = "/textures/0004000000054000/";   // the USA game's, the one alinkbetweenscreens plays
+// ---- Henriko Magnifico's ALBW 4K texture pack, downloaded from the Textures tab (the launcher's and the game's) ----
+// 2026-12-08, the user: its 4K and 1080p downloads (2.0b), both offered. Each zip holds ReShade files and an emulator's
+// user/load/textures/<title ID>/ folders: only the USA game's title folder is unpacked (zlib, each file's CRC checked),
+// beside the download, and becomes mods/textures/ALBW 4K/ once it is whole (either size: the other replaces it). A
+// folder of that name the player put there is never replaced: only one this made (its marker file, which names the
+// download). Where this can't download (Android, a build without zlib), the button opens the download in the browser.
+struct PackVariant { const char* url; std::uint64_t size; const char* name; };
+constexpr PackVariant Packs[2] = {
+    {"https://download.henrikomagnifico.dev/ALBW_4K/ALBW%204K%202.0b%20(4K).zip", 526066444, "ALBW 4K (4K)"},
+    {"https://download.henrikomagnifico.dev/ALBW_4K/ALBW%204K%202.0b%20(1080p).zip", 191955611, "ALBW 4K (1080p)"},
+};   // (their sizes, 2.0b's: the progress when the server does not say)
+std::atomic<int> pack_variant{0};   // the one being downloaded
+const PackVariant& Pack() { return Packs[pack_variant.load() == 1 ? 1 : 0]; }
+constexpr const char* PackName = "ALBW 4K";
+constexpr const char* PackTitle = "/textures/00040000000EC300/";   // the USA game's, the one alinkbetweenscreens plays
 constexpr const char* PackMarker = ".alinkbetweenscreens-download";
 
 struct PackJob {
@@ -2530,7 +2537,7 @@ std::string UnpackPack(const fs::path& zip, const fs::path& to) {
             s = e + 1;
         }
         if (!safe) {
-            std::fprintf(stderr, "[textures] SM3DL 4K: left out of the pack: %s\n", name.c_str());
+            std::fprintf(stderr, "[textures] %s: left out of the pack: %s\n", Pack().name, name.c_str());
             continue;
         }
         if (method != 0 && method != 8) return "The download's zip uses a compression this can't unpack.";
@@ -2596,16 +2603,17 @@ std::string UnpackPack(const fs::path& zip, const fs::path& to) {
         PackStatus(1, "Unpacking: " + std::to_string(n + 1) + " of " + std::to_string(files.size()) + " files",
                    total ? static_cast<float>(static_cast<double>(done) / static_cast<double>(total)) : 0.f);
     }
-    std::ofstream(to / PackMarker, std::ios::binary) << PackUrl << "\n";
+    std::ofstream(to / PackMarker, std::ios::binary) << Pack().url << "\n";
     return {};
 }
 #endif
 
-void StartPackDownload() {
+void StartPackDownload(int variant) {
     PackJob& job = PJ();
     {
         std::scoped_lock lock{job.lock};
         if (job.state == 1) return;
+        pack_variant = variant;
         job.state = 1;
         job.note = "Starting the download";
         job.progress = 0.f;
@@ -2614,7 +2622,8 @@ void StartPackDownload() {
     if (job.worker.joinable()) job.worker.join();
     job.worker = std::thread([] {
         const auto started = std::chrono::steady_clock::now();
-        const fs::path dir = PackDownloads(), zip = dir / "sm3dl-4k.zip", unpacked = dir / "sm3dl-4k";
+        const fs::path dir = PackDownloads(), zip = dir / "albw-4k.zip", unpacked = dir / "albw-4k";
+        const PackVariant& pack = Pack();
         std::error_code e;
         const std::string error = [&]() -> std::string {
 #ifndef ALBW_HAVE_ZLIB
@@ -2628,9 +2637,9 @@ void StartPackDownload() {
             fs::create_directories(dir, e);
             fs::remove(zip, e);
             fs::remove_all(unpacked, e);
-            std::uint64_t total = PackSize;   // the server's size, the last one after any redirect
+            std::uint64_t total = pack.size;   // the server's size, the last one after any redirect
             std::string head;
-            if (PackTool({curl, "-sSIL", "--connect-timeout", "15", "--max-time", "30", PackUrl}, {}, 0, &head)) {
+            if (PackTool({curl, "-sSIL", "--connect-timeout", "15", "--max-time", "30", pack.url}, {}, 0, &head)) {
                 std::size_t at = 0;
                 while ((at = Lower(head).find("content-length:", at)) != std::string::npos) {
                     at += 15;
@@ -2638,12 +2647,12 @@ void StartPackDownload() {
                     if (n) total = n;
                 }
             }
-            std::fprintf(stderr, "[textures] SM3DL 4K: downloading %s from download.henrikomagnifico.dev\n",
+            std::fprintf(stderr, "[textures] %s: downloading %s from download.henrikomagnifico.dev\n", pack.name,
                          Megabytes(total).c_str());
-            if (!PackTool({curl, "-sSfL", "--retry", "2", "--connect-timeout", "30", "-o", Utf8(zip), PackUrl}, zip, total)) {
+            if (!PackTool({curl, "-sSfL", "--retry", "2", "--connect-timeout", "30", "-o", Utf8(zip), pack.url}, zip, total)) {
                 return PackCanceled() ? "Canceled." : "The download failed. Check the internet connection.";
             }
-            std::fprintf(stderr, "[textures] SM3DL 4K: downloaded %s, unpacking\n",
+            std::fprintf(stderr, "[textures] %s: downloaded %s, unpacking\n", pack.name,
                          Megabytes(fs::file_size(zip, e)).c_str());
             PackStatus(1, "Unpacking", 0.f);
             if (const std::string why = UnpackPack(zip, unpacked); !why.empty()) return why;
@@ -2658,13 +2667,13 @@ void StartPackDownload() {
         const long seconds = static_cast<long>(
             std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - started).count());
         if (error == "Canceled.") {
-            std::fprintf(stderr, "[textures] SM3DL 4K: canceled after %ld s\n", seconds);
+            std::fprintf(stderr, "[textures] %s: canceled after %ld s\n", Pack().name, seconds);
             PackStatus(0, "");
         } else if (!error.empty()) {
-            std::fprintf(stderr, "[textures] SM3DL 4K: not installed (%ld s): %s\n", seconds, error.c_str());
+            std::fprintf(stderr, "[textures] %s: not installed (%ld s): %s\n", Pack().name, seconds, error.c_str());
             PackStatus(3, error);
         } else {
-            std::fprintf(stderr, "[textures] SM3DL 4K: installed in mods/textures/%s/ (%ld s)\n", PackName, seconds);
+            std::fprintf(stderr, "[textures] %s: installed in mods/textures/%s/ (%ld s)\n", Pack().name, PackName, seconds);
             PackStatus(2, "Installed: it's in the list above.");
         }
     });
@@ -2683,130 +2692,7 @@ void StopPackDownload() {
     if (PJ().worker.joinable()) PJ().worker.join();
 }
 
-// ---- AlonBorodAHub's 60 FPS patch (github.com/AlonBorodAHub/mario-3d-land-60fps), made a game mod from the Mods tab ----
-// 2026-12-06, the user (asked whether to use it, as Okxmir's port does: "sure"). For the USA game, revision 1, the one
-// alinkbetweenscreens plays: its code.ips from the commit that added it, checked by SHA-256, and the executable header from the
-// player's own game file with the larger .bss the patch's added state needs (0x3C: 0x7e684), checked before and after
-// against the hashes its own installer uses (patch/manifest.json). Written as mods/game/60 FPS (AlonBorodAHub)/: the
-// mod list switches it on and off, and the game runs the patch's code on its interpreter. Nothing of it is in the
-// port's package: it is only ever downloaded from its author. A folder of that name the player made is never replaced
-// (only one this made: its marker file).
-constexpr const char* Fps60Url =
-    "https://raw.githubusercontent.com/AlonBorodAHub/mario-3d-land-60fps/eab11f6cc03c9df6ba06cd56af1ac28e7cf64a09/patch/code.ips";
-constexpr const char* Fps60Sha256 = "6cdc315748eb2eb1461ed5447bb9fdb65b195d49f4237bd760bbf5166bd2004f";
-constexpr const char* Fps60HeaderSha256 = "01f86be6de4921dfda7aa74c390ab3243ba981482140bc8efb0c62fc51697b70";
-constexpr const char* Fps60PatchedHeaderSha256 = "eb5b98f4e27c7370d2d20513580cf77220ef173f7fcda59ab76d27cf6be10b2d";
-constexpr const char* Fps60Name = "60 FPS (AlonBorodAHub)";
-constexpr const char* Fps60Marker = ".alinkbetweenscreens-download";
-
-struct Fps60Job {
-    std::mutex lock;
-    std::thread worker;
-    int state = 0;   // 0 none, 1 under way, 2 installed, 3 failed
-    std::string note;
-};
-Fps60Job& FJ() {
-    static Fps60Job* job = new Fps60Job;   // (never freed: no static destructor meets a running worker at exit)
-    return *job;
-}
-fs::path Fps60Folder() { return FromUtf8(NativeMods::GameModFolder()) / FromUtf8(Fps60Name); }
-void Fps60Status(int state, const std::string& note) {
-    std::scoped_lock lock{FJ().lock};
-    FJ().state = state;
-    FJ().note = note;
-}
-std::string HexOf(const std::uint8_t* d, std::size_t n) {
-    static const char* const digits = "0123456789abcdef";
-    std::string s;
-    for (std::size_t i = 0; i < n; ++i) { s += digits[d[i] >> 4]; s += digits[d[i] & 15]; }
-    return s;
-}
-
-// The game's executable header with the patch's .bss: "" when made, else what went wrong
-std::string Fps60Header(const std::string& game, std::vector<std::uint8_t>& ex) {
-    DumpFile* d = dump_open(game.c_str());
-    if (!d) return "The game file could not be opened.";
-    std::uint8_t h[0x200];
-    std::uint64_t ncch = 0;
-    int plain = 0;
-    ex.assign(0x800, 0);
-    const bool read = dump_ncch(d, h, &ncch, &plain) == 0 && plain && dump_read(d, ncch + 0x200, ex.data(), ex.size()) == 0;
-    dump_close(d);
-    if (!read) return "The game file's executable header could not be read.";
-    std::uint8_t sum[32];
-    dump_sha256(ex.data(), ex.size(), sum);
-    if (HexOf(sum, 32) != Fps60HeaderSha256) return "The patch is for the USA game, revision 1: this game file is another.";
-    ex[0x3C] = 0x84; ex[0x3D] = 0xe6; ex[0x3E] = 0x07; ex[0x3F] = 0x00;   // .bss 0x7e684
-    dump_sha256(ex.data(), ex.size(), sum);
-    if (HexOf(sum, 32) != Fps60PatchedHeaderSha256) return "The patched executable header came out wrong.";
-    return {};
-}
-
-void StartFps60Install() {
-    {
-        std::scoped_lock lock{FJ().lock};
-        if (FJ().state == 1) return;
-        FJ().state = 1;
-        FJ().note = "Downloading the patch";
-    }
-    if (FJ().worker.joinable()) FJ().worker.join();
-    std::string game;
-    {
-        std::scoped_lock lock{S.lock};
-        game = S.game;
-    }
-    FJ().worker = std::thread([game] {
-        const fs::path dir = PackDownloads(), ips = dir / "60fps-code.ips";
-        std::error_code e;
-        const std::string error = [&]() -> std::string {
-            if (game.empty()) return "Set up the game first: the patch needs your game file.";
-            if (fs::exists(Fps60Folder(), e) && !fs::exists(Fps60Folder() / Fps60Marker, e)) {
-                return "A folder named \"" + std::string(Fps60Name) + "\" is already in the game mods folder.";
-            }
-            std::vector<std::uint8_t> ex;
-            if (const std::string why = Fps60Header(game, ex); !why.empty()) return why;
-            const std::string curl = SystemTool("curl");
-            if (curl.empty()) return "Downloading needs curl, which this system does not have.";
-            fs::create_directories(dir, e);
-            fs::remove(ips, e);
-            Child c;
-            if (!Spawn({curl, "-sSfL", "--retry", "2", "--connect-timeout", "30", "--max-time", "120", "-o", Utf8(ips), Fps60Url},
-                       {}, false, {}, true, c)) {
-                return "The download could not start.";
-            }
-            int code;
-            while ((code = Poll(c, false)) == -1) std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            Close(c);
-            if (code != 0) return "The download failed. Check the internet connection.";
-            if (Sha256(ips) != Fps60Sha256) return "The downloaded patch is not the one tested (its SHA-256 differs).";
-            const fs::path folder = Fps60Folder();
-            fs::remove_all(folder, e);   // this button's earlier copy (its marker: checked above)
-            fs::create_directories(folder / "exefs", e);
-            fs::copy_file(ips, folder / "exefs" / "code.ips", fs::copy_options::overwrite_existing, e);
-            if (e) return "The patch could not be put in the game mods folder.";
-            {
-                std::ofstream o(folder / "exheader.bin", std::ios::binary | std::ios::trunc);
-                o.write(reinterpret_cast<const char*>(ex.data()), static_cast<std::streamsize>(ex.size()));
-                if (!o) return "The executable header could not be written.";
-            }
-            std::ofstream(folder / Fps60Marker, std::ios::binary) << Fps60Url << "\n";
-            return {};
-        }();
-        fs::remove(ips, e);
-        if (!error.empty()) {
-            std::fprintf(stderr, "[mods] 60 FPS patch: not installed: %s\n", error.c_str());
-            Fps60Status(3, error);
-        } else {
-            std::fprintf(stderr, "[mods] 60 FPS patch: installed in mods/game/%s/ (from github.com/AlonBorodAHub, %s)\n", Fps60Name,
-                         std::string(Fps60Sha256).substr(0, 16).c_str());
-            Fps60Status(2, "Installed: it's in the list above, on. Turn it off there for the game's own 30 frames.");
-        }
-    });
-}
-void StopFps60Install() {
-    if (FJ().worker.joinable()) FJ().worker.join();
-}
-
+// ---- (3DNewLand's 60 FPS patch installer is not here: A Link Between Worlds runs at 60 itself) ----
 // ---- bug reports: the REPORT tab, sent to the repository's GitHub Issues with a play session's log ----
 // The player chooses the log of the session where the problem happened (user/logs: one for each start of the game, the
 // newest 10 kept, runtime/log.c), writes what happened and where, and ticks the two checks the repository's bug report
@@ -3666,7 +3552,6 @@ extern "C" void albw_report_tick(void) {
 // worker left running would end the program there (a joinable std::thread); the others leave with _exit.
 extern "C" void albw_report_stop(void) {
     StopPackDownload();   // (the 4K texture pack's download, if the game's menu started one)
-    StopFps60Install();
     {
         std::scoped_lock lock{S.lock};
         if (!S.in_game) return;
@@ -3689,9 +3574,12 @@ extern "C" int albw_pack_download_option(void) {
     return 1;
 #endif
 }
+/// 0: not installed by this; 1 the 4K one, 2 the 1080p one (its marker names the download)
 extern "C" int albw_pack_download_installed(void) {
-    std::error_code e;
-    return fs::exists(PackFolder() / PackMarker, e) ? 1 : 0;
+    std::ifstream marker(PackFolder() / PackMarker, std::ios::binary);
+    std::string url;
+    if (!marker || !std::getline(marker, url)) return 0;
+    return url.find("(1080p)") != std::string::npos ? 2 : 1;
 }
 /// 0 none, 1 under way, 2 installed, 3 failed; its note and progress (0..1, or -1)
 extern "C" int albw_pack_download_state(char* note, int size, float* progress) {
@@ -3700,33 +3588,25 @@ extern "C" int albw_pack_download_state(char* note, int size, float* progress) {
     if (progress) *progress = PJ().progress;
     return PJ().state;
 }
+/// start: 0 stop it, 1 the 4K download, 2 the 1080p one
 extern "C" void albw_pack_download(int start) {
     if (!start) { CancelPackDownload(); return; }
+    const int variant = start == 2 ? 1 : 0;
     if (albw_pack_download_option() == 2) {
-        std::fprintf(stderr, "[textures] SM3DL 4K: its download opened in the browser\n");
-        OpenPage(PackUrl);
+        std::fprintf(stderr, "[textures] %s: its download opened in the browser\n", Packs[variant].name);
+        OpenPage(Packs[variant].url);
         return;
     }
-    StartPackDownload();
+    StartPackDownload(variant);
 }
-/// AlonBorodAHub's 60 FPS patch as a game mod (StartFps60Install): offered where curl is, as the pack's download
-extern "C" int albw_fps60_option(void) {
-#ifdef __ANDROID__
-    return 0;
-#else
-    return SystemTool("curl").empty() ? 0 : 1;
-#endif
-}
-extern "C" int albw_fps60_installed(void) {
-    std::error_code e;
-    return fs::exists(Fps60Folder() / Fps60Marker, e) ? 1 : 0;
-}
+/// 3DNewLand's 60 FPS patch as a game mod: never offered here (the menu's row stays hidden)
+extern "C" int albw_fps60_option(void) { return 0; }
+extern "C" int albw_fps60_installed(void) { return 0; }
 extern "C" int albw_fps60_state(char* note, int size) {
-    std::scoped_lock lock{FJ().lock};
-    if (note && size > 0) std::snprintf(note, static_cast<std::size_t>(size), "%s", FJ().note.c_str());
-    return FJ().state;
+    if (note && size > 0) *note = 0;
+    return 0;
 }
-extern "C" void albw_fps60_install(void) { StartFps60Install(); }
+extern "C" void albw_fps60_install(void) {}
 
 // The overlay's launcher actions (overlay_host.cpp)
 extern "C" void albw_launcher_action(int kind, const char* text) {
@@ -3971,7 +3851,6 @@ int Launcher() {
                       static_cast<int>(file.Number("native", "aniso", 1)), file.String("native", "filter", "fsr") != "linear",
                       file.Bool("native", "power_saving", ALBW::PowerSavingDefault()));
     ReadGame();
-    if (std::getenv("PWR_ALBW_FPS60_INSTALL")) StartFps60Install();   // (a test: the Mods tab's 60 FPS patch button)
     CheckCode();
     S.report_logs = ScanLogs();   // (the REPORT tab's, there when it first shows; looked at again each time it does)
 #ifdef __ANDROID__
@@ -4235,7 +4114,7 @@ extern "C" int albw_launcher_prepare(const char* game, const char* done) {
     };
     const std::string path = Trim(game && *game ? std::string(game) : ReadText(S.user / "albw" / "game-path.txt"));
     if (path.empty()) {
-        say("wrong-input game Choose your decrypted dump of Super Mario 3D Land (USA, revision 1).");
+        say("wrong-input game Choose your decrypted dump of The Legend of Zelda: A Link Between Worlds (USA).");
         return 1;
     }
     Status("Checking your game file");

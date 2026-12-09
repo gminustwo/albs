@@ -2411,6 +2411,16 @@ static void pica_vk_draw_(const Vtx *vcache, const uint32_t *vlist_index, const 
                 if (now - last > 2.0 && total) { last = now; fprintf(stderr, "cullcheck: %u world draws, %u wholly beside the game's view, %u partly\n", total, beside, partly); total = beside = partly = 0; }
             }
             if (depth && !shadow) {
+                {   /* PWR_ALBW_CFDUMP=<n> (a test): the float uniforms of n world draws, a second apart */
+                    static int left = -1; static double last;
+                    if (left < 0) { const char *e = getenv("PWR_ALBW_CFDUMP"); left = e ? atoi(e) : 0; }
+                    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); const double now = (double)ts.tv_sec + ts.tv_nsec * 1e-9;
+                    if (left > 0 && n > 200 && now - last > 1.0) {
+                        last = now; left--;
+                        fprintf(stderr, "cfdump: shader %x entry %x, %u vertices\n", R(0x2BA) & 0xffff, R(0x2BA) & 0xffff, n);
+                        for (int k = 0; k < 96; k++) { const V4 c = pica_vs_cf[k]; if (c.x != 0.f || c.y != 0.f || c.z != 0.f || c.w != 0.f) fprintf(stderr, "cfdump: c%d %g %g %g %g\n", k, c.x, c.y, c.z, c.w); }
+                    }
+                }
                 albw_world_scale(&msx, &msy);
                 float lens_g = 0.f;   /* (its shake kept at the game's own: pica_world_lens, after the scale) */
                 {   /* the game's camera made G times wider (albw/camera_fov.cpp, G its aspect over the 3DS's): back to its framing */

@@ -2442,6 +2442,7 @@ PackJob& PJ() {
 }
 
 fs::path PackDownloads() { return FromUtf8(NativeMods::UserFolder()) / "albw" / "download"; }
+std::atomic<bool> pack_pending{false};   // (the worker: the download waits for the next start)
 fs::path PackFolder() { return FromUtf8(NativeMods::TexturePackFolder()) / FromUtf8(PackName); }
 
 void PackStatus(int state, const std::string& note, float progress = -1.f) {
@@ -2656,9 +2657,30 @@ void StartPackDownload(int variant) {
                          Megabytes(fs::file_size(zip, e)).c_str());
             PackStatus(1, "Unpacking", 0.f);
             if (const std::string why = UnpackPack(zip, unpacked); !why.empty()) return why;
-            fs::remove_all(PackFolder(), e);   // this button's earlier copy (its marker: checked above)
+            // this button's earlier copy (its marker: checked above) moved aside whole, or not at all: while the game
+            // has its files open (a player's 2026-12-08: the game running, the folder could not go, and the pack "could
+            // not be put in the texture packs folder"), the new one waits beside the downloads and takes its place at
+            // the next start (NativeMods::Boot)
+            std::error_code e2;
+            if (fs::exists(PackFolder(), e2)) {
+                const fs::path old = dir / "previous-pack";
+                fs::remove_all(old, e2);
+                fs::rename(PackFolder(), old, e);
+                if (e) {
+                    const fs::path pending = dir / "pending-pack";
+                    fs::remove_all(pending, e2);
+                    e.clear();
+                    fs::rename(unpacked, pending, e);
+                    if (e) return "The pack could not be put in the texture packs folder: " + e.message();
+                    std::ofstream(pending / ".target", std::ios::binary) << PackName;
+                    pack_pending = true;
+                    return {};
+                }
+                fs::remove_all(old, e2);
+            }
+            e.clear();
             fs::rename(unpacked, PackFolder(), e);
-            if (e) return "The pack could not be put in the texture packs folder.";
+            if (e) return "The pack could not be put in the texture packs folder: " + e.message();
             return {};
 #endif
         }();
@@ -2674,7 +2696,9 @@ void StartPackDownload(int variant) {
             PackStatus(3, error);
         } else {
             std::fprintf(stderr, "[textures] %s: installed in mods/textures/%s/ (%ld s)\n", Pack().name, PackName, seconds);
-            PackStatus(2, "Installed: it's in the list above.");
+            if (pack_pending) std::fprintf(stderr, "[textures] %s: the pack in use: the new one takes its place at the next start\n", Pack().name);
+            PackStatus(2, pack_pending ? "Downloaded: it takes the old one's place the next time the game starts." : "Installed: it's in the list above.");
+            pack_pending = false;
         }
     });
 }

@@ -416,7 +416,31 @@ std::string Pending() {
     return lines;
 }
 
+// A texture pack downloaded while the game had the old one open (launcher.cpp StartPackDownload): it waits in
+// user/albw/download/pending-pack (.target: its folder's name) and takes the old one's place here, before any pack is read
+static void FinishPendingPack() {
+    const fs::path dir = P(UserFolder()) / "albw" / "download", pending = dir / "pending-pack";
+    std::error_code e;
+    if (!fs::exists(pending / ".target", e)) return;
+    std::string name;
+    if (FILE* f = std::fopen((pending / ".target").string().c_str(), "rb")) {
+        char buf[256] = {}; const size_t n = std::fread(buf, 1, sizeof buf - 1, f); std::fclose(f); name.assign(buf, n);
+    }
+    while (!name.empty() && (name.back() == '\n' || name.back() == '\r')) name.pop_back();
+    if (name.empty() || name.find_first_of("/\\:") != std::string::npos || name == "." || name == "..") return;
+    const fs::path to = P(TexturePackFolder()) / P(name), old = dir / "previous-pack";
+    fs::remove_all(old, e);
+    if (fs::exists(to, e)) { e.clear(); fs::rename(to, old, e); }
+    if (e) { std::fprintf(stderr, "[textures] the pack downloaded last time could not take %s's place yet: %s\n", name.c_str(), e.message().c_str()); return; }
+    fs::remove(pending / ".target", e);
+    fs::rename(pending, to, e);
+    if (e) { std::fprintf(stderr, "[textures] the pack downloaded last time could not be put in place: %s\n", e.message().c_str()); fs::rename(old, to, e); return; }
+    fs::remove_all(old, e);
+    std::fprintf(stderr, "[textures] the pack downloaded last time is in place: mods/textures/%s/\n", name.c_str());
+}
+
 void Boot(bool packs_given) {
+    FinishPendingPack();
     bool randomizer = false;
     booted_mods.clear();
     for (const auto& mod : GameMods()) {

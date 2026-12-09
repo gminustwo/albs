@@ -2368,7 +2368,14 @@ static void pica_vk_draw_(const Vtx *vcache, const uint32_t *vlist_index, const 
                   const uint32_t *slots, uint32_t n, int topo);
 void pica_vk_draw(const Vtx *vcache, const uint32_t *vlist_index, const uint32_t *vlist_slot, uint32_t nvlist,
                   const uint32_t *slots, uint32_t n, int topo) {
-    GL_FWD_VOID(pica_gl_draw(vcache, vlist_index, vlist_slot, nvlist, slots, n, topo));
+#ifdef ALBW_OPENGL
+    if (pica_gl_on()) {   /* (OpenGL: the touch screen's replays looked at here too, as below: its HUD's groups come from them) */
+        extern int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count);
+        if (pica_overlay_skip(vcache, vlist_slot, nvlist)) return;
+        pica_gl_draw(vcache, vlist_index, vlist_slot, nvlist, slots, n, topo);
+        return;
+    }
+#endif
     uint64_t t0 = prof_ns(); pica_vk_draw_(vcache, vlist_index, vlist_slot, nvlist, slots, n, topo); g_prof_draw_ns += prof_ns() - t0;
 }
 static void pica_vk_draw_(const Vtx *vcache, const uint32_t *vlist_index, const uint32_t *vlist_slot, uint32_t nvlist,

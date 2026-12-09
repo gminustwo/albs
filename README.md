@@ -15,9 +15,9 @@ rupees sit in a corner of the view, and the map comes up over the view on a butt
 aLinkBetweenScreens holds nothing from the game. You supply your own decrypted dump of
 *A Link Between Worlds*; the launcher builds the native code from it once.
 
-**Status: early.** The game plays from the title to Hyrule, on one screen, at up to 144 FPS
-and 4K. The widescreen views keep the picture's shape but don't yet show the game's full width
-at 21:9 and 32:9 (see Known issues), and there are no cheats for this game yet.
+**Status: early.** The game plays from the title to Lorule Castle, on one screen, at up to
+144 FPS and 4K. The widescreen views keep the picture's shape but don't yet show the game's full
+width at 21:9 and 32:9 (see Known issues).
 
 ## Features
 
@@ -39,7 +39,8 @@ at 21:9 and 32:9 (see Known issues), and there are no cheats for this game yet.
   mode; stereoscopic 3D (side by side), V-Sync, an FPS counter.
 - A launcher, a settings menu in the game's colors (F1, or Back + Start on a controller),
   controller rebinding, save states (Back + RB to save, Back + LB to load), fast-forward (held),
-  a log of every play session, in-game updates, save sync with your own save server.
+  cheats (invincible, infinite energy, max rupees), a log of every play session, in-game updates,
+  save sync with your own save server.
 
 ## Play
 
@@ -101,8 +102,9 @@ The settings menu (F1, Back + Start) has these tabs:
 - **TEXTURES**: texture packs (in `user/mods/textures/`, the first listed wins), the ALBW 4K
   download (4K, 526 MB, or 1080p, 192 MB) into that folder, and the dumping of the game's
   textures.
-- **CONTROLS**, **MODS**, **CHEATS** (none for this game yet) and **REPORT** (your session logs,
-  and the bug report form).
+- **CHEATS**: Invincible (Link takes no damage), Infinite energy (the purple gauge stays full),
+  Max rupees (kept at 9999).
+- **CONTROLS**, **MODS** and **REPORT** (your session logs, and the bug report form).
 
 ## Saves
 
@@ -121,8 +123,7 @@ into the build that made them.
   the title.
 - **Rename** on a new file does nothing yet: it opens the 3DS's keyboard, which isn't here, so
   the file keeps the name Link.
-- No cheats yet; the save import and the Items and Gear menus with items in them have not been
-  tried yet.
+- The save import and the Items and Gear menus with items in them have not been tried yet.
 - Only the USA release can be built.
 
 ## Reporting a problem

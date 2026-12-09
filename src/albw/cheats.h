@@ -35,6 +35,8 @@ enum Flag : u32 {
     HardMode = 1 << 6,   ///< The difficulty list (Normal, Hard) for a new file and every New Game
     StopTimer = 1 << 7,  ///< aLinkBetweenScreens: a course's timer stands still (albw/screen.cpp's hook on the game's time step)
     InfiniteLives = 1 << 8,   ///< aLinkBetweenScreens: no life is lost (albw/screen.cpp's hook on the game's life step)
+    Invincible = 1 << 9,      ///< A Link Between Worlds: Link takes no damage (albw/screen.cpp's code patches)
+    MaxRupees = 1 << 10,      ///< A Link Between Worlds: the rupees kept at 9999 (albw/screen.cpp)
 };
 
 /// The flags chosen by the player.

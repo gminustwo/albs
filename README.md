@@ -76,6 +76,7 @@ sees one.
 | Pause | Start | Tab |
 | The touch screen over the view (map, pins, Gear): show, put away | LT; LT or B | M; M or Space |
 | Its pointer; touch | Right stick (with the map up, either stick); RT (with the map up, A) | the mouse |
+| With the touch screen up: Gear, Items | LB, RB | Q, E |
 | Settings | Back + Start | F1 |
 | Save state / load state | Back + RB / Back + LB | F5 / F8 |
 | Fast-forward (held, up to 3x) | Right stick click | G |

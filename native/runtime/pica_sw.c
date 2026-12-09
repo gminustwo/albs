@@ -1237,6 +1237,12 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
         if (v->pos.w < w0) w0 = v->pos.w; if (v->pos.w > w1) w1 = v->pos.w;
     }
     if (!count || w1 > w0 * 1.15f) return 0;
+    {   /* left out as albw/screen.cpp says, by its texture and box (the file select's ticker; the HUD with "Show the HUD"
+           off): asked only while it may leave something out (the texture's key is a hash of it) */
+        extern int albw_top_ui_hiding(void); extern int albw_top_ui_hidden(uint32_t key, float x0, float x1, float y0, float y1);
+        extern uint32_t pica_tex_key(void);
+        if (albw_top_ui_hiding() && albw_top_ui_hidden((R(0x080) & 1) ? pica_tex_key() : 0, x0, x1, y0, y1)) return 3;
+    }
     {   /* The stereoscopic 3D's mode badge (two "3D" plates in the screen's lower left: a dark box, the plate, its mark,
            each one quad) the game shows for two seconds at each course's start, for the 3DS's 3D slider: never shown
            (2026-12-06, the user: "remove the 3D effect thing on the bottom left. We never need that"). Told by their
@@ -1280,6 +1286,11 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
        copy of the screen (240 x 400 of its texture, over the whole screen) is the view's. Nothing of a panel is cut at the
        HUD's edges. */
     const int across = y1 - y0 >= 1.96f, down = x1 - x0 >= 1.96f;
+    /* A frame across the screen, not down it, drawn in pieces (a dialog's: A Link Between Worlds' talk window, its
+       translucent frame round the text box, four quads): stretched across the view as a panel, its rounded ends went to
+       the view's edges while the text box inside kept its shape in the middle (2026-12-09, at 21:9). It is placed as
+       the text box is (below: its group's middle). */
+    const int frame_across = across && !down && count >= 18 && x1 - x0 < 1.5f;
     {   /* The circle closing on Mario as he loses a life (and opening, a course's start): one quad far past the screen
            with a 128x128 A4 circle, centered where Mario is on the 3DS's screen. It belongs to the world's picture: placed
            as the world's draws are (squeezed about the middle to the view's shape, nothing moved to an edge), it stays
@@ -1307,7 +1318,7 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
             }
         }
     }
-    if (across || down) {
+    if ((across || down) && !frame_across) {
         int picture = 0;
         float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
         const uint32_t dim = R(0x082), tw = dim >> 16 & 0x7ff, th = dim & 0x7ff;
@@ -1390,9 +1401,22 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
         extern int g_fi_replaying;
         if (ui_frame_seen != g_pica_ui_frame) { ui_frame_seen = g_pica_ui_frame; ui_frame_end(); }
         const float own_y = cy;
+        float group_w = y1 - y0;
         for (int i = 0; i < ui_ngroups; i++) {
             const UiBox *g = &ui_groups[i];
-            if (cx >= g->x0 && cx <= g->x1 && own_y >= g->y0 && own_y <= g->y1) { cy = (g->y0 + g->y1) * .5f; break; }
+            if (cx >= g->x0 && cx <= g->x1 && own_y >= g->y0 && own_y <= g->y1) { cy = (g->y0 + g->y1) * .5f; group_w = g->y1 - g->y0; break; }
+        }
+        {   /* ...or, lying over a wider stack in the middle (the stacks below), that stack's: a dialog's name tag sits on
+               its window's corner, above the text (not on its line), and went to the view's edge while the window stayed
+               in the middle (2026-12-09, at 21:9) */
+            float best_w = group_w, mid = cy;
+            for (int i = 0; i < ui_nstacks; i++) {
+                const UiBox *st = &ui_stacks[i];
+                if (cx >= st->x0 && cx <= st->x1 && own_y >= st->y0 && own_y <= st->y1 && st->y1 - st->y0 > best_w + 1e-3f) {
+                    best_w = st->y1 - st->y0; mid = (st->y0 + st->y1) * .5f;
+                }
+            }
+            if (best_w > group_w && fabsf(mid) <= 1.f / 3) cy = mid;
         }
         /* up and down by its stack's middle (the smallest one round its middle) */
         static int own_up = -1;   /* PWR_ALBW_UI_OWN_UP=1: up and down by its own middle, as before (a test) */
@@ -1404,6 +1428,10 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
             if (cx >= s->x0 && cx <= s->x1 && own_y >= s->y0 && own_y <= s->y1 && area < best) { best = area; ux = (s->x0 + s->x1) * .5f; }
         }
         if (!g_fi_replaying && ui_nnow < UI_BOXES) ui_now[ui_nnow++] = (UiBox){ x0, x1, y0, y1 };
+    }
+    {   /* "Show the HUD" off (albw/screen.cpp albw_hud_hidden: in play, no dialog): what goes to the view's sides, left out */
+        extern int albw_hud_hidden(void);
+        if ((cy < -1.f / 3 || cy > 1.f / 3) && albw_hud_hidden()) return 3;
     }
     *msy = sy; *msx = sx;
     *moy = cy < -1.f / 3 ? sy - ey : cy > 1.f / 3 ? ey - sy : 0.f;

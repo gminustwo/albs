@@ -20,8 +20,9 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
 
 ## Features
 
-- **One screen**: the touch screen's menus (the file select, Items, Gear, its dialogs) are
-  drawn in the middle of the view while they're open; in play the rupee counter is drawn in the
+- **One screen**: the touch screen's menus (Items, Gear, its dialogs) are drawn in the middle
+  of the view while they're open, and the file select's three files over the game's picture,
+  above the panel of the chosen file; in play the rupee counter is drawn in the
   view's upper left (the game's own prompts keep the lower right). **LT** pulls the whole touch screen up over the
   view (the map, its pins and zoom, Gear and Items) and **LT** or **B** puts it away. A pointer
   moved by the right stick touches anything there (**RT** to touch; with the map up, either
@@ -35,8 +36,9 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
 - **HDR** (HDR10 or scRGB), with highlight and paper-white levels and a reset.
 - **Texture packs** in Azahar's format, and Henriko Magnifico's **ALBW 4K** pack a click away:
   the TEXTURES tab downloads its 4K or its 1080p version and puts it in place.
-- Widescreen, 16:10 and ultrawide views with the HUD kept at its shape in the corners; a 4:3
-  mode; stereoscopic 3D (side by side), V-Sync, an FPS counter.
+- Widescreen, 16:10 and ultrawide views, the whole view drawn (the game culls for it: no
+  pop-in at the sides), the HUD kept at its shape in the corners or hidden; a 4:3 mode;
+  stereoscopic 3D (side by side), V-Sync, an FPS counter.
 - A launcher, a settings menu in the game's colors (F1, or Back + Start on a controller),
   controller rebinding, save states (Back + RB to save, Back + LB to load), fast-forward (held),
   cheats (invincible, infinite energy, max rupees), a log of every play session, in-game updates,
@@ -96,10 +98,11 @@ The settings menu (F1, Back + Start) has these tabs:
 - **DISPLAY**: video presets, fullscreen, widescreen, ultrawide, fill 16:10, 4:3 mode, HDR,
   stereoscopic 3D, FXAA, smooth texture packs, brightness, contrast and saturation, internal
   resolution, anisotropic filtering, upscaling, frame rate (60, 90, 120, 144), V-Sync, the FPS
-  counter, the menu's size; for slower computers, power-saving waits and the graphics API
-  (Vulkan or OpenGL).
-- **HUD**: the HUD within the middle 16:9 on ultrawide screens; the size of the touch-screen
-  menus drawn over the game and how much the game behind them is darkened.
+  counter, the menu's size; for slower computers, power-saving waits, drawing only the 3DS's
+  view and the graphics API (Vulkan or OpenGL).
+- **HUD**: the HUD shown or hidden; the HUD within the middle 16:9 on ultrawide screens; the
+  size of the touch-screen menus drawn over the game and how much the game behind them is
+  darkened.
 - **TEXTURES**: texture packs (in `user/mods/textures/`, the first listed wins), the ALBW 4K
   download (4K, 526 MB, or 1080p, 192 MB) into that folder, and the dumping of the game's
   textures.

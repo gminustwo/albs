@@ -25,6 +25,7 @@
 extern "C" int albw_overlay_visible(void);   // overlay_host.cpp
 extern "C" void input_sticks(int* lx, int* ly, int* rx, int* ry);   // input.c: the pad's sticks (-32768..32767, up +)
 extern "C" unsigned albw_state_loads(void);   // state.c: the save states loaded so far
+extern "C" uint32_t k_region_state(uint32_t addr);   // kernel.c: 0 outside the game's memory
 
 namespace P = ALBW::Presentation;
 
@@ -299,8 +300,41 @@ extern "C" int albw_overlay_wanted(void) {
     }
 }
 extern "C" int albw_overlay_menu_texture(uint32_t) { return 0; }
-// Draws of the touch screen left out of it on the top screen: none (its backdrop, a draw across all of it, pica.c)
-extern "C" int albw_overlay_hidden_texture(uint32_t key, float, float, float, float, int) {
+// ---- the file select ----
+// Its list ("Select a file": the three files' plates, each with its number, the name and the hearts) is shown over the
+// game's picture without the rest of the touch screen: no header, no frame or backdrop, the picture not darkened, the
+// plates above the top screen's own panel of the file chosen (where it is, its items, its rupees: the game's, at the top
+// screen's bottom), so both show at once (2026-12-09, the user). The other screens of the file select (Start with this
+// file?, Copy, Delete, a new file's) stay whole over the darkened picture, as every menu of the touch screen. The list is
+// the file select's frame (the plates' numbered diamond among its textures) with all three files' numbers, no file chosen
+// (its seven paintings of the sages not shown), and the back button out of sight (left of the touch screen: it slides in
+// with the other screens). The top screen's ticker over the file select ("You can select Hero Mode if you select a new
+// file.") is left out (pica_sw.c pica_top_ui_scale: albw_top_ui_hidden).
+namespace {
+constexpr uint32_t kDiamond = 0xe165542a, kBackButton = 0x91896374, kSage = 0x4de14689, kMenuBackdrop = 0xe23c07a2;
+constexpr uint32_t kNumbers[3] = {0xfe093e56, 0x66759ec7, 0xec450e20};
+constexpr uint32_t kHeader[3] = {0x47eb78e4, 0x2f055f70, 0x2c0fa6d4};   // the header's plate, its ends and its line
+constexpr uint32_t kTicker[2] = {0xbec71f06, 0x4f417f91};               // the top screen's ticker: its band, its marks
+constexpr float kHeaderBottom = 28.f;   // the header's text and plate: above this (touch-screen pixels)
+bool HasKey(uint32_t k) {   // (keys_lock held)
+    for (int i = 0; i < frame_key_count; i++) if (frame_keys[i] == k) return true;
+    return false;
+}
+bool FileSelect() {
+    if (FrameKind() != FrameMenu) return false;
+    std::lock_guard<std::mutex> g(keys_lock);
+    return HasKey(kDiamond);
+}
+std::atomic<bool> back_seen{true}, back_seen_now{false};   // the back button on the touch screen (the last frame's draws)
+bool FileList() {
+    if (FrameKind() != FrameMenu || back_seen.load(std::memory_order_relaxed)) return false;
+    std::lock_guard<std::mutex> g(keys_lock);
+    return HasKey(kDiamond) && HasKey(kNumbers[0]) && HasKey(kNumbers[1]) && HasKey(kNumbers[2]) && !HasKey(kSage);
+}
+}  // namespace
+// Draws of the touch screen left out of it on the top screen (its box in touch-screen pixels): the file list's all but its
+// plates (above)
+extern "C" int albw_overlay_hidden_texture(uint32_t key, float x0, float x1, float y0, float y1, int) {
     static std::vector<uint32_t> test;
     static int read = 0;
     if (!read) {
@@ -315,28 +349,70 @@ extern "C" int albw_overlay_hidden_texture(uint32_t key, float, float, float, fl
             }
         }
     }
-    return std::find(test.begin(), test.end(), key) != test.end() ? 1 : 0;
+    if (std::find(test.begin(), test.end(), key) != test.end()) return 1;
+    if (FileList()) {
+        if (key == kMenuBackdrop || key == kBackButton || std::find(std::begin(kHeader), std::end(kHeader), key) != std::end(kHeader)) return 1;
+        if ((y0 + y1) * .5f < kHeaderBottom || x1 <= 0.f || x0 >= 320.f) return 1;   // the header's text; anything out of sight
+    }
+    return 0;
 }
 // pica.c: a draw across the whole touch screen kept, by its texture's key (none: the map's window is kept by its scissor)
 extern "C" int albw_overlay_whole_kept(uint32_t) { return 0; }
+// pica_sw.c pica_top_ui_scale: the top screen's 2D left out (its texture's key and box in clip units: x up the screen, y
+// from the right): the file select's ticker; albw_top_ui_hiding first says whether anything may be (the key is a hash of
+// the texture: not made for every draw)
+extern "C" int albw_top_ui_hiding(void) { return FileSelect() ? 1 : 0; }
+extern "C" int albw_top_ui_hidden(uint32_t key, float x0, float x1, float y0, float y1) {
+    (void)x1; (void)y0; (void)y1;
+    if (FileSelect()) {   // the ticker: its band and marks, and its text (the font's, in the band)
+        if (key == kTicker[0] || key == kTicker[1]) return 1;
+        if (key == kFont && x0 > .75f) return 1;
+    }
+    return 0;
+}
 
 // Placed in the middle of the top screen's buffer (240 across, 400 along), 90% of its height at the HUD tab's size 1
 // ("Touch-screen menus' size": PlayerSettings::panel_scale), at its own shape in the view (the squeeze the top screen's
-// 2D takes: albw_ui_scale), over the game's picture darkened as "Behind the menus" says (menu_backdrop).
+// 2D takes: albw_ui_scale), over the game's picture darkened as "Behind the menus" says (menu_backdrop). The file list
+// (above): its plates (touch-screen lines 16 to 232) from 8 pixels below the top screen's top to just above the game's
+// panel of the file chosen (from line 178), the picture as it is; the darkening eased in and out (0.2 s) as it comes and
+// goes.
 extern "C" int albw_overlay_place(float place[4], float* dim) {
     float sx = 1.f, sy = 1.f;
     albw_ui_scale(&sx, &sy);
-    const float k = 0.9f * std::clamp(P::panel_scale.load(std::memory_order_relaxed), .5f, 1.f);
+    const float size = std::clamp(P::panel_scale.load(std::memory_order_relaxed), .5f, 1.f);
+    const bool list = FileList();
+    const float k = (list ? 0.75f : 0.9f) * size;
     place[2] = k * sx;                  // across: 240 -> 240 * k
     place[3] = k * sy;                  // along: the touch screen's 320 at the top screen's scale, squeezed to its shape
-    place[0] = (240.f - 240.f * place[2]) * .5f;
+    place[0] = list ? 232.f - 224.f * place[2] : (240.f - 240.f * place[2]) * .5f;
     place[1] = (400.f - 320.f * place[3]) * .5f;
-    *dim = std::clamp(P::menu_backdrop.load(std::memory_order_relaxed), 0.f, 1.f);
+    {
+        static float shown = -1.f;
+        static double last;
+        const double now = Seconds();
+        const float want = list ? 0.f : std::clamp(P::menu_backdrop.load(std::memory_order_relaxed), 0.f, 1.f);
+        if (shown < 0.f || now - last > .5) shown = want;
+        else {
+            const float step = static_cast<float>((now - last) / .2);
+            shown = shown < want ? std::min(want, shown + step) : std::max(want, shown - step);
+        }
+        last = now;
+        *dim = shown;
+    }
     return 1;
 }
-extern "C" void albw_overlay_frame_begin(void) {}
-extern "C" void albw_overlay_draw_seen(uint32_t, float, float, float, float) {}
-extern "C" void albw_overlay_frame_end(void) {}
+extern "C" void albw_overlay_frame_begin(void) { back_seen_now = false; }
+extern "C" void albw_overlay_draw_seen(uint32_t key, float x0, float x1, float, float) {
+    if (key == kBackButton && x1 > 0.f && x0 < 320.f) back_seen_now = true;
+}
+extern "C" void albw_overlay_frame_end(void) {
+    back_seen = back_seen_now.load();
+    static int was = -1;
+    const int list = FileList() ? 1 : 0;
+    if (list != was && (list || was == 1)) std::fprintf(stderr, "[state] %s\n", list ? "the file select's list of files (its plates alone over the picture)" : "the file select's list left");
+    was = list;
+}
 extern "C" int albw_overlay_focus_box(float[4]) { return 0; }
 // pica.c: the pointer, a ring on the touch screen's menu or map (touch-screen pixels: its middle and radius)
 extern "C" int albw_overlay_focus_ring(float ring[3]) {
@@ -366,7 +442,16 @@ extern "C" int albw_course_shown(void) { return 0; }   // (msr2ds's and 3DNewLan
 extern "C" int albw_map_shown(void) { return 0; }      // (3DNewLand's world maps: none here)
 extern "C" int albw_course_hud_on_top(void) {
     static const int off = [] { const char* e = std::getenv("PWR_ALBW_HUD_ON_TOP"); return e && *e == '0'; }();
-    return !off && !P::original.load(std::memory_order_relaxed) && FrameKind() == FramePlay && !Dimmed() ? 1 : 0;
+    return !off && P::show_hud.load(std::memory_order_relaxed) && !P::original.load(std::memory_order_relaxed) &&
+           FrameKind() == FramePlay && !Dimmed() ? 1 : 0;
+}
+// "Show the HUD" off (the HUD tab): in play, with no dialog or cutscene (the game dims its touch screen for those, and
+// shows no HUD then), the top screen's 2D that goes to the view's sides is left out (pica_sw.c pica_top_ui_scale: the
+// hearts and the energy gauge at the left, the action prompt at the lower right, the counters at the upper right; a
+// dialog stays in the middle), and the rupees are not drawn there (albw_course_hud_on_top)
+extern "C" int albw_hud_hidden(void) {
+    return !P::show_hud.load(std::memory_order_relaxed) && !P::original.load(std::memory_order_relaxed) &&
+           FrameKind() == FramePlay && !Dimmed() ? 1 : 0;
 }
 // pica.c hud_replay: its size (box[1] - box[0]: the groups' height in the top screen's clip units, up the screen)
 extern "C" int albw_hud_reference(float box[4]) {
@@ -578,47 +663,85 @@ extern "C" void albw_sm3dl_cheats_install(void) {
     rt_code_patchable(words, static_cast<uint32_t>(n));
     cheats_ok = true;
 }
-// ---- the world's camera set up for the whole view ----
-// Each frame the game gives its world camera (0x1630B6A0 in play: near 0.2, far 5000) its frustum at the near plane as
-// arguments, s0-s3 = top, bottom, left, right: to 0x494EAC, which keeps them, and to 0x57EFC0, which builds the
-// projection the world's shaders get (c86-c89: 20 degrees up the screen at 5:3). With widescreen (and "Draw only the
-// 3DS's view" off) a 5:3 frustum's left and right are moved out on entry to both by the view's aspect over the 3DS's, so
-// the game draws, and culls, for the whole view; the renderer keeps the picture's shape (pica_sw.c pica_world_gain: the
-// aspect the projection was made for, across alone). Other frusta (its menus' cameras, a 4:3 one) are left alone.
-// OFF by default (PWR_ALBW_WIDE_CAMERA=1 turns it on, a test): checked 2026-12-08 at 32:9 by Link's house and at Lorule
-// Castle, the game already sends its terrain well past the 3DS's view (the renderer's squeeze shows it all, out to the
-// river), and widened, a full-screen light pass sized to the game's own view left the sides darker (~170 against ~200).
+// ---- the whole view drawn: the game's culling set up for it ----
+// The game draws only what lies within its culling volume (the field's ground in pieces, its actors): four planes it
+// builds each frame at 0x3FB1D0 from the corners of its cameras' frusta (r1 and r2: the two eyes' projections for the
+// stereoscopic 3D, turned for the top screen as the shaders get them: (0, cot, z, 0), (-cot / aspect, 0, z, 0), ...),
+// put back into the world through the view (0x421398 makes a plane of three corners). The projection the picture is
+// drawn with is another, and widening it (below) left this volume at the 3DS's 5:3: at 21:9 the field's pieces beyond
+// it stayed out, black wedges at the view's sides coming and going as Link walked (2026-12-09, the user's clip). With
+// widescreen (and "Draw only the 3DS's view" off) the planes are built from copies of the two projections made G times
+// wider across (G: the view's aspect over the 3DS's, and 4% more so a piece is in before it shows), so the game culls
+// for the whole view; the picture keeps the game's own projection (the renderer's squeeze shows the rest). The copies
+// go below the stack pointer (the function and those it calls use less than 0x200 bytes of stack). Its other volumes
+// (a 4:3 camera's, any not at 5:3) are left alone. PWR_ALBW_WIDE_CULLING=0: off (a test).
 namespace {
-constexpr uint32_t kSetFrustum = 0x494EAC, kBuildProjection = 0x57EFC0;
+constexpr uint32_t kBuildCulling = 0x3FB1D0;
 float Fs(uint32_t w) { float f; std::memcpy(&f, &w, 4); return f; }
 uint32_t Ws(float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; }
-void WidenFrustum(CPU* c) {
+float WideGain() {   // G: how many times wider than the 3DS's the view is (1: not wider, or the 3DS's view kept)
     if (!P::enabled.load(std::memory_order_relaxed) || P::original.load(std::memory_order_relaxed) ||
-        !P::wide_culling.load(std::memory_order_relaxed)) return;
+        !P::wide_culling.load(std::memory_order_relaxed)) return 1.f;
     const float native = 400.f / 240.f, view = P::view_aspect.load(std::memory_order_relaxed);
-    if (!(view > native + .01f)) return;
+    return view > native + .01f ? view / native : 1.f;
+}
+bool TurnedProjection(uint32_t a) {   // a world camera's projection at the 3DS's 5:3, turned for the top screen
+    if (a < 0x00100000u || !k_region_state(a) || !k_region_state(a + 63)) return false;
+    const float p01 = Fs(rd32(a + 4)), p10 = Fs(rd32(a + 0x10));
+    return Fs(rd32(a)) == 0.f && Fs(rd32(a + 0x14)) == 0.f && p01 > 0.f && p10 < 0.f && std::fabs(p01 / -p10 - 400.f / 240.f) < .01f;
+}
+std::atomic<uint32_t> culling_widened{0};
+void WidenCulling(CPU* c) {
+    const float g = WideGain();
+    if (!(g > 1.f) || !TurnedProjection(c->r[1]) || !TurnedProjection(c->r[2])) return;
+    const float k = 1.f / (g * 1.04f);
+    uint32_t copy = (c->r[13] - 0x400u) & ~15u;
+    for (int m = 1; m <= 2; m++, copy += 64) {
+        for (uint32_t i = 0; i < 64; i += 4) wr32(copy + i, rd32(c->r[m] + i));
+        wr32(copy + 0x10, Ws(Fs(rd32(copy + 0x10)) * k));   // -cot / aspect: the half width G times wider
+        wr32(copy + 0x18, Ws(Fs(rd32(copy + 0x18)) * k));   // its shift (an eye's): the middle where it was
+        c->r[m] = copy;
+    }
+    if (!culling_widened.fetch_add(1)) std::fprintf(stderr, "albw: the game culls for the whole view (%.2f times the 3DS's width)\n", g);
+}
+// (a test, PWR_ALBW_WIDE_CAMERA=1) the picture's projection widened too: each frame the game gives its world camera
+// (0x1630B6A0 in play: near 0.2, far 5000) its frustum at the near plane as arguments, s0-s3 = top, bottom, left, right:
+// to 0x494EAC, which keeps them, and to 0x57EFC0, which builds the projection the world's shaders get (c86-c89: 20
+// degrees up the screen at 5:3). A 5:3 frustum's left and right are moved out by G on entry to both; the renderer keeps
+// the picture's shape (pica_sw.c pica_world_gain: the aspect the projection was made for, across alone). Not needed for
+// the culling (above), and a full-screen light pass sized to the game's own view then left the sides darker (~170
+// against ~200, 2026-12-08).
+constexpr uint32_t kSetFrustum = 0x494EAC, kBuildProjection = 0x57EFC0;
+void WidenFrustum(CPU* c) {
+    const float g = WideGain(), native = 400.f / 240.f;
+    if (!(g > 1.f)) return;
     const float t = Fs(c->s[0]), b = Fs(c->s[1]), l = Fs(c->s[2]), r = Fs(c->s[3]);
     if (!(t - b > 0.f) || !(r - l > 0.f) || std::fabs((r - l) / (t - b) - native) > .01f) return;
-    const float g = view / native, mid = (l + r) * .5f, half = (r - l) * .5f * g;
+    const float mid = (l + r) * .5f, half = (r - l) * .5f * g;
     c->s[2] = Ws(mid - half);
     c->s[3] = Ws(mid + half);
 }
 }  // namespace
 extern "C" void albw_sm3dl_fixes_install(void) {
-    const char* on = std::getenv("PWR_ALBW_WIDE_CAMERA");
-    if (!on || *on != '1') { std::fprintf(stderr, "albw: the world's camera at the 3DS's view (its draws beyond it shown; PWR_ALBW_WIDE_CAMERA=1 widens it)\n"); return; }
-    // (both functions' first instructions as this game has them: add r2, r0, #0x9c (the frustum's place); vldr s0, [r0, #0xa8])
-    if (rd32(kSetFrustum) != 0xE280209Cu) {
-        std::fprintf(stderr, "albw: the camera's frustum is not set where this game sets it: the world's camera is the 3DS's\n");
-        return;
+    // (the function's first instructions as this game has them: push {r4-r7, lr}; mov r4, r0)
+    const char* cull = std::getenv("PWR_ALBW_WIDE_CULLING");
+    if (cull && *cull == '0') std::fprintf(stderr, "albw: the game culls for the 3DS's view (PWR_ALBW_WIDE_CULLING=0)\n");
+    else if (rd32(kBuildCulling) != 0xE92D40F0u || rd32(kBuildCulling + 4) != 0xE1A04000u)
+        std::fprintf(stderr, "albw: the game's culling is not built where this game builds it: it culls for the 3DS's view\n");
+    else {
+        rt_add_call_hook(kBuildCulling, WidenCulling);
+        std::fprintf(stderr, "albw: the game's culling set up for the view as it is (0x%06X)\n", kBuildCulling);
     }
-    if (rd32(kBuildProjection) != 0xED900A2Au) {
-        std::fprintf(stderr, "albw: the camera's projection is not built where this game builds it: the world's camera is the 3DS's\n");
+    const char* on = std::getenv("PWR_ALBW_WIDE_CAMERA");
+    if (!on || *on != '1') return;
+    // (both functions' first instructions as this game has them: add r2, r0, #0x9c (the frustum's place); vldr s0, [r0, #0xa8])
+    if (rd32(kSetFrustum) != 0xE280209Cu || rd32(kBuildProjection) != 0xED900A2Au) {
+        std::fprintf(stderr, "albw: the camera's frustum is not set where this game sets it: the picture's camera is the 3DS's\n");
         return;
     }
     rt_add_call_hook(kSetFrustum, WidenFrustum);
     rt_add_call_hook(kBuildProjection, WidenFrustum);
-    std::fprintf(stderr, "albw: the world's camera is set up for the whole view (0x%06X, 0x%06X)\n", kSetFrustum, kBuildProjection);
+    std::fprintf(stderr, "albw: the picture's camera widened too (PWR_ALBW_WIDE_CAMERA=1: 0x%06X, 0x%06X)\n", kSetFrustum, kBuildProjection);
 }
 
 

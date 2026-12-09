@@ -416,6 +416,7 @@ void PlayerSettings::Load(const QString& path) {
     show_counters = file.value(QStringLiteral("show_counters"), show_counters).toBool();
     show_abilities = file.value(QStringLiteral("show_abilities"), show_abilities).toBool();
     hud_within_16_9 = file.value(QStringLiteral("hud_within_16_9"), hud_within_16_9).toBool();
+    show_hud = file.value(QStringLiteral("show_hud"), show_hud).toBool();
     panel_scale = file.value(QStringLiteral("panel_scale"), panel_scale).toFloat();
     fit_pause = file.value(QStringLiteral("fit_pause"), fit_pause).toBool();
     menu_backdrop = file.value(QStringLiteral("menu_backdrop"), menu_backdrop).toFloat();
@@ -467,6 +468,7 @@ void PlayerSettings::Save(const QString& path) const {
     file.setValue(QStringLiteral("show_counters"), show_counters);
     file.setValue(QStringLiteral("show_abilities"), show_abilities);
     file.setValue(QStringLiteral("hud_within_16_9"), hud_within_16_9);
+    file.setValue(QStringLiteral("show_hud"), show_hud);
     file.setValue(QStringLiteral("panel_scale"), panel_scale);
     file.setValue(QStringLiteral("fit_pause"), fit_pause);
     file.setValue(QStringLiteral("menu_backdrop"), menu_backdrop);
@@ -532,6 +534,7 @@ void PlayerSettings::Publish() const {
     P::show_counters = s.show_counters;
     P::show_abilities = s.show_abilities;
     P::hud_within_16_9 = s.hud_within_16_9;
+    P::show_hud = s.show_hud;
     P::panel_scale = s.panel_scale;
     P::fit_pause = s.fit_pause;
     P::menu_backdrop = s.menu_backdrop;
@@ -2134,8 +2137,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                     player_changed = true;
                 }
                 Note("With widescreen or ultrawide, the game draws only what the 3DS's own screen would show, so "
-                     "enemies, coins and blocks at the sides appear as they come within it: fewer draws. A taller view "
-                     "(4:3 mode, Fill 16:10) then keeps the 3DS's framing.");
+                     "the ground, enemies and objects at the sides appear as they come within it: fewer draws.");
                 row("Texture pack size");
                 static constexpr std::array<const char*, 3> sizes{"Full", "Half (a quarter of the memory)",
                                                                   "Quarter (a sixteenth)"};
@@ -2183,12 +2185,17 @@ void Overlay::DrawMenu(float scale, bool appearing) {
             original_note("The HUD and the menus are the game's own, on the touch screen: these rows are for the single "
                           "screen, and wait until it's off.");
             ImGui::BeginDisabled(original);
+            row("Show the HUD");
+            player_changed |= OnOff("##showhud", &p.show_hud);
+            if (!original) default_focus();
+            Note("The hearts, the energy gauge, the rupees, the action prompt (A: Pick up, Throw...) and the counters "
+                 "that come up in play. Off: the picture alone; dialogs and the game's messages still show.");
             if (e.ultrawide_option) {
                 row("HUD within 16:9");
                 player_changed |= OnOff("##hud169", &p.hud_within_16_9);
-                if (!original) default_focus();
-                Note("In a view wider than 16:9 (21:9, 32:9), the coins, the time and the rest of the game's HUD keep to "
-                     "the edges of its middle 16:9 instead of the window's. Off by default.");
+                Note("In a view wider than 16:9 (21:9, 32:9), the hearts, the energy gauge, the rupees and the rest of "
+                     "the HUD keep to the corners of its middle 16:9 instead of the window's. Off by default: they "
+                     "spread out to the window's corners.");
             }
             row("Touch-screen menus' size");
             player_changed |= ImGui::SliderFloat("##panel", &p.panel_scale, .5f, 1.f, "%.2f");

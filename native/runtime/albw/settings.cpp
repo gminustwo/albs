@@ -40,6 +40,7 @@ void PlayerSettings::Load(const std::string& path) {
     flag("show_counters", show_counters);
     flag("show_abilities", show_abilities);
     flag("hud_within_16_9", hud_within_16_9);
+    flag("show_hud", show_hud);
     number("panel_scale", panel_scale);
     flag("fit_pause", fit_pause);
     number("menu_backdrop", menu_backdrop);
@@ -121,6 +122,7 @@ void PlayerSettings::Save(const std::string& path) const {
     flag("show_counters", show_counters);
     flag("show_abilities", show_abilities);
     flag("hud_within_16_9", hud_within_16_9);
+    flag("show_hud", show_hud);
     number("panel_scale", panel_scale);
     flag("fit_pause", fit_pause);
     number("menu_backdrop", menu_backdrop);

@@ -14,6 +14,11 @@
 // The fonts are found in the game's memory by their CFNT headers (a scan on a worker thread every 2 s), read as the
 // game relocated them (absolute pointers), and their cells changed on the main thread (albw_font_glyphs_frame), the
 // renderer told of the writes (rt_mem_written). PWR_ALBW_FONTDBG=1 logs what is found.
+//
+// A cell is written only while it holds the game's glyph or ours: the game frees its sheets' copies and uses the memory
+// for other things (seen within seconds of play), where our glyph, drawn again each frame as if the game had loaded its
+// font there again, overwrote whatever the game kept there. So a cell holding anything else is left alone for good, and
+// a copy found by the scan is one only if its cell holds the font's glyph too.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -50,9 +55,13 @@ struct Cell {
     int glyph = 0;                      // 0..3: A, B, X, Y
     std::vector<uint8_t> original;      // the cell's pixels as the game had them (each a nibble or a byte)
     std::vector<uint8_t> mine;          // and as drawn here
+    std::vector<uint8_t> ref;           // the game's glyph: what the cell must hold (or mine) to be written
+    uint32_t src = 0;                   // a copy: its font's own sheet
     bool drawn = false;                 // something of ours is in it
+    bool dead = false;                  // it held something else: not the glyph's any more, never written
     int kind = 0;                       // what: 1 the PlayStation symbol, 0x100 + a key's character
 };
+std::vector<uint8_t> ReadCell(const Cell& c);
 
 std::mutex lock;
 extern std::vector<Cell> cells;   // (defined with Draw, below)
@@ -200,7 +209,7 @@ void Scan() {
                 if (!Used(chunk)) continue;
                 for (uint32_t a = chunk; a < chunk + 0x10000u; a += 0x80u) {   // (sheets are 128-byte aligned at least)
                     if (a == sheet || std::memcmp(g_mem + a, want, 64) || !InRam(a, probe) || std::memcmp(g_mem + a, want, probe)) continue;
-                    for (const auto& c : got) if (c.sheet == sheet) { Cell k = c; k.sheet = a; copies.push_back(std::move(k)); }
+                    for (const auto& c : got) if (c.sheet == sheet) { Cell k = c; k.sheet = a; k.src = sheet; copies.push_back(std::move(k)); }
                     if (dbg > 0) std::fprintf(stderr, "fontglyphs: a copy of sheet %08x at %08x\n", sheet, a);
                 }
             }
@@ -208,12 +217,28 @@ void Scan() {
         for (auto& k : copies) got.push_back(std::move(k));
     }
     std::lock_guard<std::mutex> g(lock);
-    // keep the fonts already handled (their originals) when the same cells are found again
+    // keep the cells already handled (what they held and hold) when they are found again; a font's own sheet seen first
+    // holds the game's glyph; a copy found first is one only if its cell holds its font's (the game's glyph, or ours)
+    std::vector<Cell> keep;
     for (auto& c : got) {
-        for (auto& old : cells)
-            if (old.font == c.font && old.sheet == c.sheet && old.x0 == c.x0 && old.y0 == c.y0) { c.original = old.original; c.mine = old.mine; c.drawn = old.drawn; c.kind = old.kind; }
+        const Cell* old = nullptr;
+        for (const auto& o : cells)
+            if (!o.dead && o.font == c.font && o.sheet == c.sheet && o.x0 == c.x0 && o.y0 == c.y0) old = &o;
+        if (old) { c.ref = old->ref; c.original = old->original; c.mine = old->mine; c.drawn = old->drawn; c.kind = old->kind; }
+        else if (!c.src) c.ref = ReadCell(c);
+        else {
+            const Cell* o = nullptr;
+            for (const auto& k : keep) if (!k.src && k.font == c.font && k.sheet == c.src && k.glyph == c.glyph) o = &k;
+            if (!o) continue;
+            const std::vector<uint8_t> now = ReadCell(c);
+            c.ref = o->ref;
+            if (now == o->ref) {}
+            else if (o->drawn && now == o->mine) { c.original = o->ref; c.mine = o->mine; c.drawn = true; c.kind = o->kind; }
+            else continue;
+        }
+        keep.push_back(std::move(c));
     }
-    cells = std::move(got);
+    cells = std::move(keep);
     fonts = found;
 }
 
@@ -303,7 +328,7 @@ void Draw(Cell& c, int kind) {
     if (kind >= 0x200) {   // another of the font's button glyphs as the game draws it (an Xbox pad's X and Y: swapped)
         const Cell* other = nullptr;
         for (const auto& k : cells)
-            if (k.font == c.font && k.sheet == c.sheet && k.glyph == kind - 0x200 && k.w == c.w && k.h == c.h) other = &k;
+            if (!k.dead && k.font == c.font && k.sheet == c.sheet && k.glyph == kind - 0x200 && k.w == c.w && k.h == c.h) other = &k;
         if (!other) return;
         c.mine = other->drawn ? other->original : ReadCell(*other);
         WriteCell(c, c.mine);
@@ -396,8 +421,21 @@ extern "C" void albw_font_glyphs_frame(void) {
     const int* keys = input_key_binds();
     std::lock_guard<std::mutex> g(lock);
     for (auto& c : cells) {
+        if (c.dead) continue;
         if (std::memcmp(g_mem + c.font, "CFN", 3) && std::memcmp(g_mem + c.font, "FFNT", 4)) continue;   // (gone)
-        if (c.drawn && ReadCell(c) != c.mine) { c.drawn = false; c.kind = 0; }   // (the game loaded its font there again)
+        {
+            const std::vector<uint8_t> now = ReadCell(c);
+            if (c.drawn && now == c.mine) {}
+            else if (now == c.ref) { c.drawn = false; c.kind = 0; }   // the game's glyph (not drawn yet, or the game's copy again)
+            else {   // something else: the game freed the sheet and uses the memory for another thing
+                c.dead = true;
+                static int told;
+                if (told < 4 && ++told)
+                    std::fprintf(stderr, "fontglyphs: the game uses a button cell's memory (%08x) for something else now: left alone%s\n",
+                                 c.sheet, told == 4 ? " (no more of these)" : "");
+                continue;
+            }
+        }
         int want = 0;
         if (ps) want = 1;
         else if (xbox && (c.glyph == 2 || c.glyph == 3)) want = 0x200 + (c.glyph == 2 ? 3 : 2);

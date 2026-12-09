@@ -190,7 +190,7 @@ set(ALBW_NATIVE_SOURCES
   runtime/dsp.c runtime/pica_sw.c runtime/input.c runtime/pica_vk.c runtime/pica_vsgen.c runtime/runtime.c
   runtime/stubs.c runtime/interp.c runtime/interp_full.c runtime/dispatch.cpp runtime/state.c runtime/state_saves.cpp runtime/vk_push.c runtime/vk_rp.c runtime/vk_diag.c
   runtime/log.c runtime/release.c runtime/soc.c
-  runtime/albw/settings.cpp runtime/albw/patches.cpp runtime/albw/gx_trace.cpp runtime/albw/screen.cpp runtime/albw/font_glyphs.cpp runtime/albw/cheats.cpp runtime/albw/camera_fov.cpp runtime/albw/draw_lists.cpp runtime/albw/glyphs.cpp
+  runtime/albw/settings.cpp runtime/albw/patches.cpp runtime/albw/gx_trace.cpp runtime/albw/sound_fixes.cpp runtime/albw/screen.cpp runtime/albw/font_glyphs.cpp runtime/albw/cheats.cpp runtime/albw/camera_fov.cpp runtime/albw/draw_lists.cpp runtime/albw/glyphs.cpp
   runtime/albw/textures.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../src/common/cityhash.cpp
   runtime/albw/ini.cpp runtime/albw/user_move.cpp runtime/albw/mods.cpp runtime/albw/patch.cpp runtime/albw/layered_fs.cpp runtime/albw/overlay_host.cpp
   runtime/albw/music.cpp runtime/albw/music_decoders.c

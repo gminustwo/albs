@@ -87,3 +87,98 @@ extern "C" void albw_vsync_test_install(void) {
         wr32(obj + 0x5c, want);
     });
 }
+
+// PWR_ALBW_SNDTRACE=1 (a test): the sound library's wave-buffer queues (a voice's list at +0x30, its lock at +0x70; a
+// buffer's next at +0x14, status byte at +0x11: 0 new, 1 queued, 2 playing, 3 done; its id at +0x12). Each append of a
+// buffer that is already in its voice's list is logged with the list, and the voice's last DSP status updates.
+namespace {
+struct SndHist { uint32_t voice; uint32_t ev[8][4]; int n; };
+SndHist g_snd[64];
+SndHist* SndFor(uint32_t voice) {
+    for (auto& h : g_snd) if (h.voice == voice) return &h;
+    for (auto& h : g_snd) if (!h.voice) { h.voice = voice; return &h; }
+    return &g_snd[voice % 64];
+}
+void SndNote(uint32_t voice, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    SndHist* h = SndFor(voice);
+    uint32_t* e = h->ev[h->n++ & 7]; e[0] = a; e[1] = b; e[2] = c; e[3] = d;
+}
+void SndList(const char* tag, uint32_t voice) {
+    std::fprintf(stderr, "snd: %s voice %08x next-id %u sent %d:", tag, voice, rd32(voice + 4) & 0xFFFF, (int16_t)(rd32(voice + 0x34) & 0xFFFF));
+    uint32_t n = rd32(voice + 0x30);
+    for (int i = 0; i < 10 && n; i++) {
+        std::fprintf(stderr, " %08x(id %u st %u)", n, rd32(n + 0x10) >> 16, (rd32(n + 0x10) >> 8) & 0xFF);
+        const uint32_t nx = rd32(n + 0x14);
+        if (nx == n) { std::fprintf(stderr, " ->itself"); break; }
+        n = nx;
+    }
+    std::fprintf(stderr, "\n");
+}
+}
+extern "C" void albw_snd_trace_install(void) {
+    if (!std::getenv("PWR_ALBW_SNDTRACE")) return;
+    rt_add_call_hook(0x3e14a0, [](CPU* c) {   // append: r0 the voice's holder (the voice at +0x68), r1 buffer
+        const uint32_t voice = rd32(c->r[0] + 0x68), buf = c->r[1];
+        SndNote(voice, 1, buf, (rd32(buf + 0x10) >> 8) & 0xFF, 0);
+        static unsigned calls; if (++calls == 200) std::fprintf(stderr, "snd: 200 appends seen\n");
+        bool in = false;
+        uint32_t n = rd32(voice + 0x30);
+        for (int i = 0; i < 64 && n; i++) { if (n == buf) { in = true; break; } const uint32_t nx = rd32(n + 0x14); if (nx == n) break; n = nx; }
+        static int told;
+        if (!in || told >= 8) return;
+        told++;
+        std::fprintf(stderr, "snd: buffer %08x appended again while in its voice's list (status %u, lr %08x)\n", buf,
+                     (rd32(buf + 0x10) >> 8) & 0xFF, c->r[14]);
+        SndList("before", voice);
+        const SndHist* h = SndFor(voice);
+        for (int i = 0; i < 8; i++) {
+            const uint32_t* e = h->ev[(h->n + i) & 7];
+            if (e[0] == 1) std::fprintf(stderr, "snd:   append %08x (status %u)\n", e[1], e[2]);
+            else if (e[0] == 2) std::fprintf(stderr, "snd:   DSP status: sync %d (voice %d) playing id %u, last id %u\n",
+                                             (int16_t)(e[1] >> 16), (int16_t)(e[1] & 0xFFFF), e[2], e[3]);
+        }
+    });
+    rt_add_call_hook(0x3e1068, [](CPU* c) {   // the DSP's status for a voice: r0 the table, r1 its index, r2 status
+        const uint32_t voice = rd32(rd32(c->r[0] + c->r[1] * 4 + 0x15dc) + 0x68), st = c->r[2];
+        static unsigned calls; if (++calls == 200) std::fprintf(stderr, "snd: 200 DSP status updates seen\n");
+        SndNote(voice, 2, ((rd32(st) & 0xFFFF0000u)) | (rd32(voice + 4) & 0xFFFF), rd32(st + 8) & 0xFFFF, rd32(st + 8) >> 16);
+    });
+    rt_add_call_hook(0x3de244, [](CPU* c) {   // a buffer cleared for reuse (r0): still in a voice's list?
+        const uint32_t buf = c->r[0];
+        static int told;
+        if (told >= 8) return;
+        for (const auto& h : g_snd) {
+            if (!h.voice) continue;
+            uint32_t n = rd32(h.voice + 0x30);
+            bool in = false;
+            for (int i = 0; i < 64 && n; i++) { if (n == buf) { in = true; break; } const uint32_t nx = rd32(n + 0x14); if (nx == n) break; n = nx; }
+            if (!in) continue;
+            told++;
+            std::fprintf(stderr, "snd: buffer %08x cleared for reuse while in voice %08x's list (lr %08x)\n", buf, h.voice, c->r[14]);
+            SndList("then", h.voice);
+            for (int i = 0; i < 8; i++) {
+                const uint32_t* e = h.ev[(h.n + i) & 7];
+                if (e[0] == 1) std::fprintf(stderr, "snd:   append %08x (status %u)\n", e[1], e[2]);
+                else if (e[0] == 2) std::fprintf(stderr, "snd:   DSP status: sync %d (voice %d) playing id %u, last id %u\n",
+                                                 (int16_t)(e[1] >> 16), (int16_t)(e[1] & 0xFFFF), e[2], e[3]);
+            }
+        }
+    });
+    rt_add_call_hook(0x41a57c, [](CPU* c) {   // a stream's block loaded into slot r2 of each channel: r0 the stream player
+        const uint32_t p = c->r[0], slot = c->r[2], nch = rd32(p + 0xfc);
+        static int told;
+        if (told >= 400 || nch > 8) return;
+        told++;
+        std::fprintf(stderr, "snd: stream %08x loads slot %u (%u channels):", p, slot, nch);
+        for (uint32_t ch = 0; ch < nch && ch < 2; ch++) {
+            std::fprintf(stderr, " ch%u [", ch);
+            for (uint32_t k = 0; k < 6; k++) {
+                const uint32_t b = p + ch * 0x340 + 0x138 + k * 0x18;
+                std::fprintf(stderr, "%s%u:%u", k ? " " : "", rd32(b + 0x10) >> 16, (rd32(b + 0x10) >> 8) & 0xFF);
+            }
+            std::fprintf(stderr, "]");
+        }
+        std::fprintf(stderr, "\n");
+    });
+    std::fprintf(stderr, "snd: tracing wave-buffer queues\n");
+}

@@ -32,6 +32,7 @@
 #define DSPCFG_OFF 0x2860u               /* dsp_configuration (master volume at +4, aux return volumes +8/+0xC, aux bus enables +0x28/+0x2A) */
 #define IMIX_OFF 0x2924u                 /* intermediate_mix_samples: aux A then aux B, s32 [4 channels][160] each (plain little endian) */
 extern int g_mute;
+extern double albw_test_clock(double t0);   /* input.c (tests) */
 
 #include "state.h"
 static pthread_mutex_t D = PTHREAD_MUTEX_INITIALIZER;
@@ -73,6 +74,31 @@ typedef struct {
     double dc_sum; unsigned dc_n;        /* PWR_DSP_DC (a test): its samples' sum and count over the last second */
 } Src;
 static Src src[N_SRC];
+/* A source's "current buffer changed" flag (buffer_update) is the application's only word that a buffer finished: it
+   stays set until an interrupt has carried it (upd_sent) and the application has since finished two frames of its own
+   (its frame counter; upd_cnt, the one then). Cleared as soon as an interrupt carried it, it was lost when the next
+   tick came before the application's sound thread had read the statuses (that thread late): the application then took
+   the finished buffer for the one playing until the next change, that source behind its stream's other channels (see
+   albw/sound_fixes.cpp). Seen twice, the flag is harmless: the buffers before the current one are gone by then. Kept
+   apart from Src (save states keep Src as it is). PWR_DSP_UPDATE_ONCE=1: as before. */
+static uint16_t upd_cnt[N_SRC]; static uint8_t upd_sent[N_SRC];
+static void set_update(Src *s) { s->buffer_update = 1; upd_sent[s - src] = 0; }
+/* A source whose queue ran dry waits for the application's next buffer (below), but the 3DS's DSP does not wait: its
+   sources keep time. What it waited (input samples: dry_debt) is skipped when the buffer comes, so the channels of a
+   stream (a source each) stay together: fed a frame apart while the game ran late (as it saved at the weathervane),
+   they ran dry for different times and came back out of step by the difference (and see albw/sound_fixes.cpp).
+   PWR_DSP_DRY_WAIT=1: as before (no skip). */
+static double dry_debt[N_SRC];
+static int dequeue(Src *s, int cont);
+static void src_skip(Src *s, double n) {   /* through the queued buffers; what is past the last one is lost */
+    for (int guard = 0; n > 0 && guard < 32; guard++) {
+        const double left = (double)s->cur.len - s->cur_pos;
+        if (n < left) { s->cur_pos += n; return; }
+        if (left > 0) n -= left;
+        s->cur_pos = s->cur.len; s->have_cur = 0;
+        if (!dequeue(s, 0)) return;
+    }
+}
 static float dsp_vol[3] = { 1.0f, 0.0f, 0.0f }; static int dsp_aux_on[2];   /* the mixer's volumes and aux buses (dsp_tick) */
 static int dsp_dbg = -1;
 void dsp_hang_report(void) {
@@ -135,7 +161,7 @@ static int dequeue(Src *s, int cont) {
     Buf b = s->q[0]; memmove(s->q, s->q + 1, (size_t)(--s->nq) * sizeof(Buf));
     s->cur = b; s->have_cur = 1; s->cur_id = b.id; s->last_id = 0;
     s->cur_pos = b.played ? 0 : b.pos;
-    s->buffer_update = b.from_queue && !b.played;
+    if (b.from_queue && !b.played) set_update(s);
     if (b.loop) { b.played = 1; q_push(s, b); }
     start_cur(s, cont);
     return 1;
@@ -144,7 +170,7 @@ static int dequeue(Src *s, int cont) {
 static void src_parse(Src *s, uint32_t c, uint32_t coef) {
     uint32_t dirty = rd32(c);
     if (!dirty) return;
-    if (dirty & (1u << 29)) { memset(s, 0, sizeof *s); s->rate = 1.0f; s->stereo = 1; }
+    if (dirty & (1u << 29)) { memset(s, 0, sizeof *s); s->rate = 1.0f; s->stereo = 1; dry_debt[s - src] = 0; }
     if (dirty & (1u << 4)) s->nq = 0;
     if (dirty & (1u << 16)) s->enabled = g_mem[c + 0xA0] != 0;
     if (dirty & (1u << 28)) s->sync = (uint16_t)rd16(c + 0xA2);
@@ -184,19 +210,35 @@ static int32_t mixq[3][160][4];          /* this tick's intermediate mixes (main
 /* one audio frame of a source: advance 160 output samples (160 * rate input samples), mix them into the three intermediate mixes
  * with their gains (a stereo source feeds its left sample to channels 0/2, right to 1/3; gains that changed ramp over the frame) */
 static void src_frame(Src *s) {
+    const int si = (int)(s - src);
+    static int wait_only = -1; if (wait_only < 0) wait_only = getenv("PWR_DSP_DRY_WAIT") != NULL;
     if (!s->have_cur) {
-        if (dequeue(s, 0)) s->starved = 0;
+        const int was = s->starved;
+        if (dequeue(s, 0)) {
+            s->starved = 0;
+            if (dry_debt[si] > 0 && !wait_only) {
+                static int told;
+                if (told < 12 && ++told)
+                    fprintf(stderr, "dsp: source %d ran dry for %d frames (the game fed it late): it went on as far, as the 3DS's DSP does%s\n",
+                            si, was, told == 12 ? " (no more of these)" : "");
+                src_skip(s, dry_debt[si]);
+            }
+            dry_debt[si] = 0;
+            if (!s->have_cur) return;   /* (dry again) */
+        }
         else {
             /* the application feeds buffers from its own threads, which can lag the host's fixed audio clock by more than the
              * hardware would allow: wait a little for the next buffer instead of ending the stream at once */
-            if (s->starved++ < 40) return;
-            s->enabled = 0; s->buffer_update = 1; s->last_id = s->cur_id; s->cur_id = 0; return;
+            if (s->starved++ < 40) { if (s->cur.len) dry_debt[si] += 160.0 * s->rate; return; }
+            dry_debt[si] = 0;
+            s->enabled = 0; set_update(s); s->last_id = s->cur_id; s->cur_id = 0; return;
         }
     }
     for (int k = 0; k < 160; k++) {
         int guard = 0;
         while (s->cur_pos >= s->cur.len && guard++ < 8) { s->have_cur = 0; if (!dequeue(s, 1)) break; }
-        if (!s->have_cur || s->cur_pos >= s->cur.len) break;
+        if (!s->have_cur) { dry_debt[si] += (160 - k) * (double)s->rate; break; }   /* (ran dry within this frame) */
+        if (s->cur_pos >= s->cur.len) break;
         int fl = (int)s->cur_pos;
         while (s->ci < fl) { s->c1[0] = s->c0[0]; s->c1[1] = s->c0[1]; s->ci++; fetch(s, s->ci, s->c0); }
         float fr = (float)(s->cur_pos - fl), l = (float)s->c1[0] + (float)(s->c0[0] - s->c1[0]) * fr, r = (float)s->c1[1] + (float)(s->c0[1] - s->c1[1]) * fr;
@@ -332,6 +374,15 @@ static void dsp_tick(void) {
             Src *s = &src[i];
             if (!s->rate) s->rate = 1.0f;
             src_parse(s, rd + CFG_OFF + 192u * (uint32_t)i, rd + COEF_OFF + 32u * (uint32_t)i);
+            /* PWR_DSP_LAG=<source>@<s>:<frames> (a test): that source stands still that many frames from that time on the
+               test clock, as if fed late: one channel of a stream behind the other (albw/sound_fixes.cpp) */
+            static int lag_src = -2; static double lag_at; static unsigned lag_n;
+            if (lag_src == -2) { const char *e = getenv("PWR_DSP_LAG"); lag_src = -1;
+                                 if (e && sscanf(e, "%d@%lf:%u", &lag_src, &lag_at, &lag_n) != 3) lag_src = -1; }
+            if (i == lag_src && s->enabled && lag_n && albw_test_clock(0) >= lag_at) {
+                static int told; if (!told++) fprintf(stderr, "dsp: PWR_DSP_LAG: source %d stands still from frame %u\n", i, frame);
+                lag_n--;
+            } else
             if (s->enabled) src_frame(s);
             else for (int m = 0; m < 3; m++) { s->ramp[m] = 0; memcpy(s->gstart[m], s->gain[m], 16); }
             {   /* PWR_DSP_DC=1 (a test): each second, the sources whose samples sat far from zero on average */
@@ -346,7 +397,15 @@ static void dsp_tick(void) {
                 }
             }
             uint32_t st = wr + STAT_OFF + 12u * (uint32_t)i;
-            g_mem[st] = (uint8_t)s->enabled; g_mem[st + 1] = (uint8_t)s->buffer_update; if (notify) s->buffer_update = 0;
+            if (s->buffer_update) {
+                const uint16_t appc = (uint16_t)rd16(rd + CNT_OFF);   /* the application's newest frame */
+                static int oneshot = -1; if (oneshot < 0) oneshot = getenv("PWR_DSP_UPDATE_ONCE") != NULL;   /* A/B: as before */
+                if (oneshot) { if (notify) upd_sent[i] = 2; }
+                else if (!upd_sent[i]) { if (notify) { upd_sent[i] = 1; upd_cnt[i] = appc; } }
+                else if ((uint16_t)(appc - upd_cnt[i]) >= 2) { s->buffer_update = 0; upd_sent[i] = 0; }
+            }
+            g_mem[st] = (uint8_t)s->enabled; g_mem[st + 1] = (uint8_t)s->buffer_update;
+            if (upd_sent[i] == 2) { s->buffer_update = 0; upd_sent[i] = 0; }
             wr16(st + 2, s->sync); dsp_w32(st + 4, (uint32_t)s->cur_pos);
             wr16(st + 8, s->cur_id); wr16(st + 10, s->last_id);
             if (dsp_dbg) {                /* PWR_DSP_TRACE=1: one line when a source's enable/buffer/queue state changes */
@@ -443,5 +502,6 @@ void dsp_state_load(SRd *r) {
     sem_event = ks_obj(sr_u32(r)); running = (int)sr_u32(r); sr_get(r, pipe2_out, sizeof pipe2_out); pipe2_len = sr_u32(r); frame = (uint16_t)sr_u32(r);
     if (pipe2_len > sizeof pipe2_out) pipe2_len = 0;
     sr_get(r, src, sizeof src); sr_get(r, dsp_vol, sizeof dsp_vol); sr_get(r, dsp_aux_on, sizeof dsp_aux_on);
+    memset(upd_sent, 0, sizeof upd_sent); memset(dry_debt, 0, sizeof dry_debt);
     rtail = rhead;   /* what was queued for the speakers belongs to the other timeline */
 }

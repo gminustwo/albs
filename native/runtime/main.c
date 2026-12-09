@@ -1004,7 +1004,9 @@ int main(int argc, char **argv) {
     { extern void gsp_hook_enqueue(void); gsp_hook_enqueue(); }
     { extern void albw_gx_trace_install(void); albw_gx_trace_install(); }   /* PWR_ALBW_GXQ_TRACE (albw/gx_trace.cpp) */
     { extern void albw_hooklog_install(void); albw_hooklog_install(); }   /* PWR_ALBW_HOOKLOG (albw/gx_trace.cpp) */
+    { extern void albw_snd_trace_install(void); albw_snd_trace_install(); }   /* PWR_ALBW_SNDTRACE (albw/gx_trace.cpp) */
     { extern void albw_sm3dl_cheats_install(void); albw_sm3dl_cheats_install(); }   /* the CHEATS tab's (albw/screen.cpp) */
+    { extern void albw_sound_fixes_install(void); albw_sound_fixes_install(); }   /* streams kept whole (albw/sound_fixes.cpp) */
     { extern void albw_sm3dl_fixes_install(void); albw_sm3dl_fixes_install(); }   /* a job request queued twice mended (albw/screen.cpp) */
     { extern void albw_vsync_test_install(void); albw_vsync_test_install(); }   /* PWR_ALBW_VSYNC (albw/gx_trace.cpp) */   /* command lists copied as the game queues them (gsp.c) */
     k_init();

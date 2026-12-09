@@ -1189,7 +1189,10 @@ void k_hang_report(void) {
         fprintf(stderr, "hang:  k%d prio %d%s%s%s", t->index, t->prio, t->beside ? " (beside the game's threads)" : "", t->ready ? " ready" : "",
                 t->finished ? " finished" : "");
         uint32_t hs[8]; int n = 0;
-        if (!t->in_svc) fprintf(stderr, " running guest code (or between svcs) pc %08x lr %08x", t->cpu.r[15], t->cpu.r[14]);
+        if (!t->in_svc) {
+            fprintf(stderr, " running guest code (or between svcs) pc %08x lr %08x r0-r5 %08x %08x %08x %08x %08x %08x", t->cpu.r[15], t->cpu.r[14],
+                    t->cpu.r[0], t->cpu.r[1], t->cpu.r[2], t->cpu.r[3], t->cpu.r[4], t->cpu.r[5]);
+        }
         else {
             fprintf(stderr, " in svc %02x lr %08x r0-r5 %08x %08x %08x %08x %08x %08x", t->svc_num, t->svc_lr,
                     t->svc_r[0], t->svc_r[1], t->svc_r[2], t->svc_r[3], t->svc_r[4], t->svc_r[5]);

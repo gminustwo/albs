@@ -580,7 +580,7 @@ extern "C" double albw_test_clock(double t0);   // (input.c)
 namespace {
 std::vector<std::pair<uintptr_t, uint32_t>> watch_handlers;   // (host handler address, guest pc), sorted
 uint32_t watch_guest;
-bool watch_rw, watch_game;
+bool watch_rw, watch_game, watch_zero;
 std::atomic<int> watch_told{0};
 LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* x) {
     if (x->ExceptionRecord->ExceptionCode != EXCEPTION_SINGLE_STEP || !(x->ContextRecord->Dr6 & 1)) return EXCEPTION_CONTINUE_SEARCH;
@@ -589,6 +589,11 @@ LONG CALLBACK WatchHandler(EXCEPTION_POINTERS* x) {
     if (watch_game) {   // (:game) only the game's own code: the runtime's fills and copies left out
         auto it = std::upper_bound(watch_handlers.begin(), watch_handlers.end(), std::make_pair(at0, 0xffffffffu));
         if (it == watch_handlers.begin() || it == watch_handlers.end()) return EXCEPTION_CONTINUE_EXECUTION;
+    }
+    if (watch_zero) {   // (:zero) only the writes that leave it zero
+        uint32_t v;
+        std::memcpy(&v, g_mem + watch_guest, 4);
+        if (v) return EXCEPTION_CONTINUE_EXECUTION;
     }
     if (watch_told.fetch_add(1) < (watch_rw ? 400 : 40)) {
         const uintptr_t at = at0;
@@ -640,6 +645,7 @@ extern "C" void albw_watch_tick(void) {
         watch_guest = static_cast<uint32_t>(std::strtoul(e, &end, 16));
         at = *end == '@' ? std::atof(end + 1) : 0.0;
         watch_rw = std::strstr(e, ":rw") != nullptr; watch_game = std::strstr(e, ":game") != nullptr;
+        watch_zero = std::strstr(e, ":zero") != nullptr;
         for (uint32_t i = 0; i < arm_handlers.size(); ++i)
             if (arm_handlers[i]) watch_handlers.push_back({reinterpret_cast<uintptr_t>(arm_handlers[i]), module->text_base + 4 * i});
         for (auto& [pc, h] : thumb_handlers) watch_handlers.push_back({reinterpret_cast<uintptr_t>(h), pc});

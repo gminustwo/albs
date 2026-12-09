@@ -185,7 +185,7 @@ ALBW::ModsSnapshot ScanMods() {
     s.dump_folder = NativeMods::TextureDumpFolder();
     s.restart_needed = !launcher_mode && NativeMods::Pending() != NativeMods::Booted();
     s.download_option = albw_pack_download_option();   // Henriko Magnifico's SM3DL 4K pack (launcher.cpp)
-    s.download_installed = albw_pack_download_installed() != 0;
+    s.download_installed = albw_pack_download_installed();
     char note[256];
     s.download_state = albw_pack_download_state(note, sizeof note, &s.download_progress);
     s.download_note = note;
@@ -213,7 +213,7 @@ void PollPackDownload() {
     progress = now_progress;
     note = now_note;
     if (installed) RefreshMods();   // the new pack in the list (and the restart line, in a game)
-    else O().SetDownload(state, progress, note, albw_pack_download_installed() != 0);
+    else O().SetDownload(state, progress, note, albw_pack_download_installed());
 }
 
 /// Each frame: the 60 FPS patch's install as it goes, and the mod list again once it is there

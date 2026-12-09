@@ -104,17 +104,17 @@ constexpr std::span<const ControlHint> HintSets[] = {
 };
 enum HintSet { PauseMap, PauseSamus, MapPins, FileList, FileOpen, Touch, MapPinsTouch };
 
-/// The menu's look, after Super Mario 3D Land's own menus (their yellow buttons, white text, Mario's red): a warm dark
-/// panel with rounded corners and a soft yellow edge, yellow for headings, lines and what is on, red marking what is
-/// chosen or focused, Bahnschrift, and switches for the on/off rows. (`Cyan` and `Orange` keep their names from the
-/// menu it grew from: they are this theme's accent and focus colors.) Every color here is multiplied by `alpha`: the
-/// menu fades in (DrawMenu).
+/// The menu's look, after A Link Between Worlds' own menus (the touch screen's dark wood, its gold-rimmed buttons and
+/// cream text, the red of the game's ZELDA): a warm dark panel with rounded corners and a soft gold edge, gold for
+/// headings, lines and what is on, red marking what is chosen or focused, Bahnschrift, and switches for the on/off rows.
+/// (`Cyan` and `Orange` keep their names from the menu it grew from: they are this theme's accent and focus colors.)
+/// Every color here is multiplied by `alpha`: the menu fades in (DrawMenu).
 namespace Theme {
-constexpr ImU32 Cyan = IM_COL32(255, 210, 40, 255);     // the accent: the game's button yellow
-constexpr ImU32 Orange = IM_COL32(236, 62, 52, 255);    // what is chosen: Mario's red
-constexpr ImU32 TextDim = IM_COL32(232, 214, 176, 255);
-constexpr ImU32 PanelTop = IM_COL32(64, 38, 22, 255);   // (opaque: in HDR the game behind is far brighter than a glass)
-constexpr ImU32 PanelBottom = IM_COL32(30, 17, 10, 255);
+constexpr ImU32 Cyan = IM_COL32(238, 198, 96, 255);     // the accent: the gold of the game's button rims
+constexpr ImU32 Orange = IM_COL32(222, 58, 48, 255);    // what is chosen: the red of the game's ZELDA
+constexpr ImU32 TextDim = IM_COL32(236, 220, 186, 255); // the cream of its text
+constexpr ImU32 PanelTop = IM_COL32(68, 42, 24, 255);   // its wood (opaque: in HDR the game behind is far brighter than a glass)
+constexpr ImU32 PanelBottom = IM_COL32(32, 19, 11, 255);
 ImFont* title_font = nullptr;   // the UI font again at twice the size: the header stays sharp at 4K (Overlay())
 
 ImU32 Fade(ImU32 col, float alpha) {
@@ -710,7 +710,7 @@ void Overlay::SetMods(const ModsSnapshot& snapshot) {
     mods = snapshot;
 }
 
-void Overlay::SetDownload(int state, float progress, const std::string& note, bool installed) {
+void Overlay::SetDownload(int state, float progress, const std::string& note, int installed) {
     std::scoped_lock lock{mutex};
     mods.download_state = state;
     mods.download_progress = progress;
@@ -1086,10 +1086,11 @@ void Overlay::DrawControls(float scale, float label_width,
         Act(OverlayAction::Kind::KeyboardLayout);
     }
     if (!snapshot.controller_connected) default_focus();   // (focus stays off a disabled button)
-    // aLinkBetweenScreens: the camera (the 3DS D-pad) on the right stick, the pad's D-pad moving Mario as the left stick does
+    // aLinkBetweenScreens: the 3DS D-pad on the right stick, the pad's D-pad moving Link as the left stick does (the right
+    // stick moves the touch screen's pointer whenever that shows, either way)
     if (snapshot.right_stick_option) {
         bool on = snapshot.right_stick_dpad;
-        if (OnOff("Camera on the right stick (the D-pad moves Mario); on by default", &on)) {
+        if (OnOff("3DS D-pad on the right stick (the D-pad moves Link); on by default", &on)) {
             Act(OverlayAction::Kind::RightStickDpad, on ? 1 : 0);
         }
     }
@@ -1131,8 +1132,10 @@ void Overlay::DrawControls(float scale, float label_width,
     std::vector<std::string> reference;
     if (native) {
         reference = {
-            ButtonGlyphs::Keys("Move: {Stick}        Jump: {A} or {B}        Run: hold {Y} or {X}"),
-            ButtonGlyphs::Keys("Crouch: {L} or {R} (also {ZL} or {ZR})        Stocked item: {Select}"),
+            ButtonGlyphs::Keys("Move: {Stick}        Action, merge: {A}        Sword: {B}        Items: {X} {Y}"),
+            ButtonGlyphs::Keys("Items menu: {Select}        Pause: {Start}        {L}, {R}: as the game uses them"),
+            ButtonGlyphs::Keys("The touch screen (map, pins, Gear) over the view: {ZL}; {ZL} or {B} puts it away"),
+            ButtonGlyphs::Keys("Its pointer: the right stick (with the map up, either stick); touch: {ZR} (with the map up, {A})"),
             ButtonGlyphs::Keys("Settings: {Close}        Fullscreen: F11"),
             "Fast-forward, held: the right stick's click, or G",
         };
@@ -1143,14 +1146,14 @@ void Overlay::DrawControls(float scale, float label_width,
                 ? "In menus: {Choose} chooses, {Back} goes back"
                 : "In menus: {Choose} chooses, {Back} goes back (the rows above are for play)"));
             if (snapshot.right_stick_dpad) {
-                reference.push_back("Camera: the right stick        The D-pad moves Mario, as the left stick");
+                reference.push_back("The 3DS D-pad: the right stick        The D-pad moves Link, as the left stick");
             }
         } else if (dev == ButtonGlyphs::Keyboard) {
-            reference.push_back("Camera: the D-pad's Left and Right keys, or drag with the right mouse button");
+            reference.push_back("The touch screen: click it with the mouse");
         }
     } else {
         reference = {
-            "Jump: A or B        Run: Y or X        Crouch: L or R        Stocked item: Select",
+            "Action: A        Sword: B        Items: X, Y        Items menu: Select        The map: ZL",
             "Settings: F1 or Back + Start        Fullscreen: F11",
         };
     }
@@ -1338,15 +1341,20 @@ void Overlay::DrawTexturePacks(float label_width, const std::function<void()>& d
     if (snapshot.dump && !snapshot.dump_folder.empty()) {
         std::snprintf(dump_note, sizeof(dump_note), "%u textures dumped so far, as the game draws them.", snapshot.dumped);
     }
-    // alinkbetweenscreens: Henriko Magnifico's SM3DL 4K pack, downloaded into the folder above (launcher.cpp), or its download
-    // opened in the browser where it can't be (Android)
+    // alinkbetweenscreens: Henriko Magnifico's ALBW 4K pack (its 4K or its 1080p download), downloaded into the folder
+    // above (launcher.cpp), or its download opened in the browser where it can't be (Android)
     const bool download_row = snapshot.download_option != 0;
     std::string download_text;
     if (snapshot.download_state == 2 || snapshot.download_state == 3) {
         download_text = snapshot.download_note;
     } else if (snapshot.download_option == 2) {
-        download_text = "Unpack its user/load/textures/0004000000054000 folder into the texture packs folder, as a "
+        download_text = "Unpack its user/load/textures/00040000000EC300 folder into the texture packs folder, as a "
                         "folder of its own.";
+    } else if (snapshot.download_installed) {
+        download_text = snapshot.download_installed == 2 ? "ALBW 4K is in the list above (its 1080p download)."
+                                                         : "ALBW 4K is in the list above (its 4K download).";
+    } else {
+        download_text = "Henriko Magnifico's ALBW 4K pack: 4K for fast GPUs, 1080p for a Steam Deck or a slower one.";
     }
     const float download_height =
         download_row ? ImGui::GetFrameHeightWithSpacing() + (download_text.empty() ? 0.f : NoteHeight(download_text.c_str()))
@@ -1390,13 +1398,14 @@ void Overlay::DrawTexturePacks(float label_width, const std::function<void()>& d
                 Act(OverlayAction::Kind::TexturePackDownload, 0);
             }
         } else {
-            const char* label = snapshot.download_option == 2
-                                    ? "Get the SM3DL 4K pack by Henriko Magnifico (opens the browser)"
-                                : snapshot.download_installed
-                                    ? "Download the SM3DL 4K pack by Henriko Magnifico again"
-                                    : "Download the SM3DL 4K pack by Henriko Magnifico (175 MB)";
-            if (ImGui::Button(label, {-FLT_MIN, 0.f})) {
+            const bool browser = snapshot.download_option == 2;
+            const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * .5f;
+            if (ImGui::Button(browser ? "Get the 4K one (browser)" : "Download 4K (526 MB)", {half, 0.f})) {
                 Act(OverlayAction::Kind::TexturePackDownload, 1);
+            }
+            ImGui::SameLine();
+            if (ImGui::Button(browser ? "Get the 1080p one (browser)" : "Download 1080p (192 MB)", {-FLT_MIN, 0.f})) {
+                Act(OverlayAction::Kind::TexturePackDownload, 2);
             }
         }
         if (!download_text.empty()) {
@@ -1474,20 +1483,35 @@ void Overlay::DrawMenu(float scale, bool appearing) {
     const float rise = static_cast<float>(std::clamp((Now() - opened_at) / .18, 0.0, 1.0));
     const float ease = rise * rise * (3.f - 2.f * rise);
     ImDrawList* back = ImGui::GetBackgroundDrawList();
-    if (l.active) {   // the launcher, no game behind it: a sky, lighter at the top, with soft clouds drifting across
+    if (l.active) {   // the launcher, no game behind it: the two worlds, Hyrule's green and Lorule's dusk, either side of
+                      // a fissure that glows gold, faint Triforces drifting up across both
         const ImVec2 d = io.DisplaySize;
-        back->AddRectFilledMultiColor({0.f, 0.f}, d, IM_COL32(104, 182, 246, 255), IM_COL32(104, 182, 246, 255),
-                                      IM_COL32(34, 102, 196, 255), IM_COL32(34, 102, 196, 255));
         const float t = static_cast<float>(Now());
-        static constexpr float clouds[6][4] = {   // height (share of the screen), size, speed, phase
-            {.18f, .10f, .010f, .05f}, {.30f, .07f, .016f, .55f}, {.62f, .12f, .008f, .30f},
-            {.80f, .09f, .013f, .80f}, {.45f, .06f, .020f, .15f}, {.10f, .05f, .018f, .70f}};
-        for (const auto& c : clouds) {
-            const float r = c[1] * d.y, x = std::fmod(c[3] + t * c[2], 1.f) * (d.x + 6.f * r) - 3.f * r, y = c[0] * d.y;
-            for (int k = 0; k < 4; ++k) {   // a cloud: four puffs, the middle ones higher
-                const float px = x + (static_cast<float>(k) - 1.5f) * r * .9f, py = y - ((k == 1 || k == 2) ? r * .35f : 0.f);
-                back->AddCircleFilled({px, py}, r * ((k == 1 || k == 2) ? .85f : .65f), IM_COL32(255, 255, 255, 40), 32);
-            }
+        const float sway = std::sin(t * .35f) * .015f * d.x;
+        const ImVec2 crack_top{d.x * .56f + sway, 0.f}, crack_bottom{d.x * .44f - sway, d.y};
+        back->AddRectFilledMultiColor({0.f, 0.f}, {d.x * .62f, d.y}, IM_COL32(70, 128, 62, 255), IM_COL32(58, 112, 56, 255),
+                                      IM_COL32(22, 58, 32, 255), IM_COL32(26, 62, 34, 255));
+        {   // Lorule: the right of the fissure
+            const ImVec2 q[4] = {crack_top, {d.x, 0.f}, d, crack_bottom};
+            const int start = back->VtxBuffer.Size;
+            back->AddConvexPolyFilled(q, 4, IM_COL32(255, 255, 255, 255));
+            ImGui::ShadeVertsLinearColorGradientKeepAlpha(back, start, back->VtxBuffer.Size, {0.f, 0.f}, {0.f, d.y},
+                                                          IM_COL32(84, 44, 86, 255), IM_COL32(30, 12, 34, 255));
+        }
+        for (int i = 4; i >= 1; --i)   // the fissure's glow, then the fissure
+            back->AddLine(crack_top, crack_bottom, IM_COL32(244, 206, 110, 14 * (5 - i)), d.y * .006f * static_cast<float>(i) * 2.f);
+        back->AddLine(crack_top, crack_bottom, IM_COL32(255, 228, 150, 200), std::max(1.f, d.y * .0025f));
+        static constexpr float tris[7][4] = {   // across (share of the screen), size, speed up, phase
+            {.10f, .07f, .012f, .10f}, {.27f, .05f, .018f, .60f}, {.40f, .09f, .009f, .35f}, {.63f, .06f, .015f, .85f},
+            {.78f, .08f, .011f, .20f}, {.90f, .05f, .017f, .50f}, {.52f, .04f, .021f, .70f}};
+        for (const auto& c : tris) {   // a Triforce: three triangles, rising and turning a little
+            const float s = c[1] * d.y, y = d.y + 2.f * s - std::fmod(c[3] + t * c[2], 1.f) * (d.y + 4.f * s), x = c[0] * d.x;
+            const float h = s * .866f, a = std::sin(t * .5f + c[3] * 6.f) * .15f, ca = std::cos(a), sa = std::sin(a);
+            const auto at = [&](float px, float py) { return ImVec2{x + px * ca - py * sa, y + px * sa + py * ca}; };
+            const ImU32 col = IM_COL32(250, 216, 120, 34);
+            back->AddTriangleFilled(at(0.f, -h), at(-s * .25f, -h * .5f), at(s * .25f, -h * .5f), col);
+            back->AddTriangleFilled(at(-s * .25f, -h * .5f), at(-s * .5f, 0.f), at(0.f, 0.f), col);
+            back->AddTriangleFilled(at(s * .25f, -h * .5f), at(0.f, 0.f), at(s * .5f, 0.f), col);
         }
     } else {
         back->AddRectFilled({0.f, 0.f}, io.DisplaySize, IM_COL32(12, 6, 2, static_cast<int>(120.f * ease)));
@@ -1502,7 +1526,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                  ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar |
                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoCollapse |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
-    {   // the panel under everything the window draws, then the header: 3D NEW LAND / SUPER MARIO 3D LAND over a fading rule
+    {   // the panel under everything the window draws, then the header: A LINK BETWEEN SCREENS / THE LEGEND OF ZELDA over a fading rule
         ImDrawList* draw = ImGui::GetWindowDrawList();
         const ImVec2 a = ImGui::GetWindowPos(), b{a.x + size.x, a.y + size.y};
         const float cut = 26.f * scale;
@@ -1513,13 +1537,17 @@ void Overlay::DrawMenu(float scale, bool appearing) {
         draw->PopClipRect();
         const ImVec2 pad = ImGui::GetStyle().WindowPadding;
         const float header = 44.f * scale, mid = a.y + pad.y + header * .5f;
-        const float title = Theme::Text(draw, Theme::title_font, 32.f * scale, {a.x + pad.x + 6.f * scale, mid},
-                                        Theme::Fade(Theme::Cyan, ease), "3D NEW LAND", 5.f * scale,
+        const float title = Theme::Text(draw, Theme::title_font, 27.f * scale, {a.x + pad.x + 6.f * scale, mid},
+                                        Theme::Fade(Theme::Cyan, ease), "A LINK BETWEEN SCREENS", 3.f * scale,
                                         Theme::Fade(Theme::Orange, .22f * ease));
-        Theme::Text(draw, Theme::title_font, 17.f * scale, {a.x + pad.x + 6.f * scale + title + 16.f * scale, mid + 4.f * scale},
-                    Theme::Fade(Theme::TextDim, ease), "SUPER MARIO 3D LAND", 4.f * scale);
         const char* page = l.active ? "LAUNCHER" : "SETTINGS";
         const float page_w = Theme::Measure(Theme::title_font, 15.f * scale, page, 3.f * scale);
+        {   // the game's name between them, where it fits
+            const char* game = "THE LEGEND OF ZELDA";
+            const float x = a.x + pad.x + 6.f * scale + title + 14.f * scale;
+            if (x + Theme::Measure(Theme::title_font, 15.f * scale, game, 3.f * scale) + 14.f * scale < b.x - pad.x - page_w)
+                Theme::Text(draw, Theme::title_font, 15.f * scale, {x, mid + 4.f * scale}, Theme::Fade(Theme::TextDim, ease), game, 3.f * scale);
+        }
         Theme::Text(draw, Theme::title_font, 15.f * scale, {b.x - pad.x - page_w, mid + 4.f * scale},
                     Theme::Fade(Theme::Orange, .85f * ease), page, 3.f * scale);
         Theme::Rule(draw, a.x + pad.x, b.x - pad.x, a.y + pad.y + header + 2.f * scale, Theme::Fade(Theme::Cyan, .6f * ease));
@@ -2106,14 +2134,8 @@ void Overlay::DrawMenu(float scale, bool appearing) {
             end_tab_item();
         }
         if (tab_item("Cheats", 6)) {
-            row("Infinite lives");
-            player_changed |= OnOff("##lives", &p.infinite_lives);
             default_focus();
-            Note("Mario loses no life when he falls, is hit or runs out of time: the count stays where it is.");
-            row("Stop the timer");
-            player_changed |= OnOff("##stoptimer", &p.stop_timer);
-            Note("A course's timer stays at its full time while this is on: it never runs down or out. Turned on "
-                 "partway through a course, the timer fills back up; time a clock adds is kept.");
+            Note("No cheats for A Link Between Worlds yet: infinite hearts, rupees and energy are on the way.");
             end_tab_item();
         }
         if (l.report_tab && tab_item("Report", 7)) {
@@ -2267,7 +2289,7 @@ void Overlay::DrawLauncher(const LauncherSnapshot& l, float label_width,
     Label("Game file", label_width);
     const float browse = l.can_browse ? ImGui::CalcTextSize("Browse...").x + style.FramePadding.x * 2.f : 0.f;
     ImGui::SetNextItemWidth(l.can_browse ? -(browse + style.ItemSpacing.x) : -FLT_MIN);
-    ImGui::InputTextWithHint("##game", "Super Mario 3D Land (USA, revision 1), a decrypted .3ds, .cci, .cxi or .zcci", game_input.data(),
+    ImGui::InputTextWithHint("##game", "A Link Between Worlds (USA), a decrypted .3ds, .cci, .cxi or .zcci", game_input.data(),
                              game_input.size());
     if (ImGui::IsItemDeactivatedAfterEdit()) {
         Act(OverlayAction::Kind::LauncherGame, 0, game_input.data());

@@ -1,0 +1,22 @@
+# Files the packages ship in recomp/ (same layout as here), so the launcher can build the
+# game's code from the player's own dump: CMakeLists.txt (bundle target) and
+# tools/albw/linux/build_appimage.sh read this list. No game code.
+tools/albw/recomp/analyze.py
+tools/albw/recomp/build_module.py
+tools/albw/recomp/ctr.py
+tools/albw/recomp/emit_arm.py
+tools/albw/recomp/emit_thumb.py
+tools/albw/recomp/extra_entries.txt
+tools/albw/recomp/generate.py
+tools/albw/recomp/patchable.txt
+tools/albw/recomp/ticks.cpp
+src/common/common_types.h
+src/common/string_literal.h
+src/core/arm/dynarmic/arm_tick_counts.cpp
+src/core/arm/dynarmic/arm_tick_counts.h
+src/core/arm/albw_aot/aot_generated.h
+src/core/arm/albw_aot/aot_module.cpp
+src/core/arm/albw_aot/aot_runtime.h
+src/core/arm/albw_aot/a64/emmintrin.h
+src/core/arm/albw_aot/a64/albw_sse_a64.h
+src/core/arm/albw_aot/a64/xmmintrin.h

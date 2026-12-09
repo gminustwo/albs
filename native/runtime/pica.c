@@ -78,8 +78,26 @@ static int overlay_replaying;
 int pica_overlay_replaying(void) { return overlay_replaying; }
 uint32_t g_pica_list_va;   /* (a test, PWR_DRAWSTAT) the command buffer being read */
 static int jump_req = -1;   /* write_reg: the list jumps to command buffer 0 or 1 (0x23C, 0x23D) */
+/* PWR_ALBW_SEQLOG=<s>: from that run time, the next 300 changes of color buffer (0x11D, its size 0x11E), each run of
+   draws into one, and each DisplayTransfer (pica_overlay_transfer), in order: how the game lays out its frame (a test) */
+static int seq_left = -1, seq_draws; static double seq_from, seq_t0;
+static int seq_on(void) {
+    if (seq_left < 0) { const char *e = getenv("PWR_ALBW_SEQLOG"); seq_left = e ? 300 : 0; seq_from = e ? atof(e) : 0;
+                        struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); seq_t0 = (double)ts.tv_sec + ts.tv_nsec * 1e-9; }
+    if (!seq_left || overlay_replaying || g_fi_replaying) return 0;
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (double)ts.tv_sec + ts.tv_nsec * 1e-9 - seq_t0 >= seq_from;
+}
+static void seq_flush(void) { if (seq_draws) { fprintf(stderr, "seq:   %d draws\n", seq_draws); seq_draws = 0; } }
+void pica_seq_transfer(uint32_t in, uint32_t out, uint32_t in_dim, uint32_t out_dim) {
+    if (!seq_on()) return;
+    seq_flush(); seq_left--;
+    fprintf(stderr, "seq: transfer %08x (%ux%u) -> %08x (%ux%u)\n", in, in_dim & 0xffff, in_dim >> 16, out, out_dim & 0xffff, out_dim >> 16);
+}
 static void write_reg(uint32_t id, uint32_t value, uint32_t mask) {
     if (g_fi_replaying) value = fi_remap_reg(id, value);   /* frame interpolation: the shadow VRAM */
+    if ((id == 0x11D || id == 0x11C) && seq_on()) { seq_flush(); seq_left--; fprintf(stderr, "seq: %s = %08x (va %08x), 0x11E %08x\n", id == 0x11D ? "color" : "depth", value, pa_to_va((value & 0x0fffffffu) << 3), regs[0x11E]); }
+    if ((id == 0x22E || id == 0x22F) && seq_on()) seq_draws++;
     { extern void pica_overlay_rec(uint32_t id, uint32_t value, uint32_t mask); pica_overlay_rec(id, value, mask); }
     if (dump_f) fprintf(dump_f, "%03x %08x %x\n", id, value, mask);
     {   /* PWR_PICA_REGLOG=<hex reg>[,<hex reg>...]: log every write to those registers with the list number */
@@ -435,7 +453,17 @@ int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) 
         return 1;
     }
     if (hud_placing) return hud_draw < 0 || hud_draw >= HUD_MAX_DRAWS || hud_group[hud_draw] == HUD_NONE;
-    if (count && x0 <= -.97f && x1 >= .97f && y0 <= -.97f && y1 >= .97f) return 1;
+    if (count && x0 <= -.97f && x1 >= .97f && y0 <= -.97f && y1 >= .97f) {
+        static int dbgw = -1, toldw; if (dbgw < 0) dbgw = getenv("PWR_ALBW_OVKEYS") != NULL;
+        if (dbgw && toldw < 40) { toldw++; fprintf(stderr, "ovkeys: whole %08x box x %.2f..%.2f y %.2f..%.2f (%u vertices) tex %08x %ux%u fmt %u scissor %08x %08x %08x\n", tex_key(), x0, x1, y0, y1, count,
+                                                    (regs[0x085] & 0x0fffffffu) << 3, regs[0x082] >> 16 & 0x7ff, regs[0x082] & 0x7ff, regs[0x08E] & 15, regs[0x065], regs[0x066], regs[0x067]); }
+        /* a scissor that clips it to part of the screen: not the backdrop (A Link Between Worlds' map window, filled by two
+           such quads under the map) */
+        const uint32_t sm = regs[0x065] & 3, s0 = regs[0x066], s1 = regs[0x067];
+        const int clipped = sm == 3 && ((s1 & 0x3ff) - (s0 & 0x3ff) < 228 || (s1 >> 16 & 0x3ff) - (s0 >> 16 & 0x3ff) < 304);
+        extern int albw_overlay_whole_kept(uint32_t key);
+        if (!clipped && !albw_overlay_whole_kept(tex_key())) return 1;
+    }
     /* the course's HUD under a menu (screen.cpp albw_overlay_hidden_texture: the item ring, the camera arrows): left out */
     const uint32_t key = tex_key();
     static int dbg = -1, told; static double dbg_from, dbg_t0;   /* PWR_ALBW_OVKEYS=<s>: from that long after the first */
@@ -443,7 +471,8 @@ int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) 
                    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); dbg_t0 = (double)ts.tv_sec + ts.tv_nsec * 1e-9; }
     int dbg_now = dbg;
     if (dbg && dbg_from > 1) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); dbg_now = (double)ts.tv_sec + ts.tv_nsec * 1e-9 - dbg_t0 >= dbg_from; }
-    if (dbg_now && told < 400) { told++; fprintf(stderr, "ovkeys: %08x box x %.2f..%.2f y %.2f..%.2f (%u vertices)\n", key, x0, x1, y0, y1, count); }
+    if (dbg_now && told < 400) { told++; fprintf(stderr, "ovkeys: %08x box x %.2f..%.2f y %.2f..%.2f (%u vertices) tex %08x %ux%u fmt %u units %x stencil %08x\n", key, x0, x1, y0, y1, count,
+                                                 (regs[0x085] & 0x0fffffffu) << 3, regs[0x082] >> 16 & 0x7ff, regs[0x082] & 0x7ff, regs[0x08E] & 15, regs[0x080] & 7, regs[0x105]); }
     extern int albw_overlay_menu_texture(uint32_t key);
     extern int albw_overlay_hidden_texture(uint32_t key, float x0, float x1, float y0, float y1, int after_menu);
     if (key && albw_overlay_menu_texture(key)) ov_menu_seen = 1;   /* (the menu's first draw: what came before is under it) */
@@ -793,6 +822,15 @@ void pica_overlay_transfer(uint32_t in, uint32_t in_dim, uint32_t out_dim) {
             if (log && !same) {
                 fprintf(stderr, "ovsig: %d draws, %d textures:", rec_draws, sig_cur_n);
                 for (int i = 0; i < sig_cur_n; i++) fprintf(stderr, " %08x", sig_cur[i]);
+                fprintf(stderr, "\n");
+                /* (the color buffers its writes set, and the one it is sent out from) */
+                uint32_t cbs[8]; int ncb = 0;
+                for (size_t i = 0; i < rec_ready_n; i++) if (rec_ready[i].id == 0x11D) {
+                    int f = 0; for (int j = 0; j < ncb; j++) f |= cbs[j] == rec_ready[i].value;
+                    if (!f && ncb < 8) cbs[ncb++] = rec_ready[i].value;
+                }
+                fprintf(stderr, "ovsig: sent from %08x (pa %08x), top %08x; its color buffers:", in, 0, top_fb[3]);
+                for (int j = 0; j < ncb; j++) fprintf(stderr, " %08x", cbs[j]);
                 fprintf(stderr, "\n");
             }
             memcpy(sig_ready, sig_cur, sizeof sig_cur); sig_ready_n = sig_cur_n;

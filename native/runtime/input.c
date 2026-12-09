@@ -15,7 +15,7 @@
 #include <string.h>
 
 enum { B_A = 1 << 0, B_B = 1 << 1, B_SELECT = 1 << 2, B_START = 1 << 3, B_RIGHT = 1 << 4, B_LEFT = 1 << 5, B_UP = 1 << 6, B_DOWN = 1 << 7,
-       B_R = 1 << 8, B_L = 1 << 9, B_X = 1 << 10, B_Y = 1 << 11, B_TOUCH = 1 << 20,
+       B_R = 1 << 8, B_L = 1 << 9, B_X = 1 << 10, B_Y = 1 << 11, B_ZL = 1 << 14, B_ZR = 1 << 15, B_TOUCH = 1 << 20,
        B_CRIGHT = 1u << 28, B_CLEFT = 1u << 29, B_CUP = 1u << 30, B_CDOWN = 1u << 31 };
 #define CIRCLE_MAX 0x9C
 
@@ -48,15 +48,17 @@ void input_bind(KObject *mem, KObject *pad0) { pthread_mutex_lock(&I); shmem = m
  * (east = A, south = B, north = X, west = Y) in play, the menus' layout (video.c) in menus; LB / RB and LT / RT are
  * L and R (ZL and ZR: the 3DS of 2011 has none, so here they are a second L and R), its left stick the circle pad and,
  * by default, its right stick the D-pad: the camera (rstick_dpad, below; the pad's D-pad then moves too). */
-static const char *const ctrl_label[C_COUNT] = { "A (jump)", "B (jump)", "X (run)", "Y (run)", "L (crouch)", "R (crouch)",
-                                                 "L, second button", "R, second button", "Start (pause)",
-                                                 "Select (stocked item)", "D-pad up (camera)", "D-pad down (camera)",
-                                                 "D-pad left (camera)", "D-pad right (camera)",
+static const char *const ctrl_label[C_COUNT] = { "A (action)", "B (sword)", "X (item)", "Y (item)", "L", "R",
+                                                 "The touch screen: the map", "Touch at the pointer", "Start (pause)",
+                                                 "Select (items)", "D-pad up", "D-pad down",
+                                                 "D-pad left", "D-pad right",
                                                  "Circle Pad up", "Circle Pad down", "Circle Pad left", "Circle Pad right" };
 static const char *const ctrl_key[C_COUNT] = { "a", "b", "x", "y", "l", "r", "zl", "zr", "start", "select", "up", "down", "left", "right",
                                                "circle_up", "circle_down", "circle_left", "circle_right" };
-static const uint32_t ctrl_bit[C_COUNT] = { B_A, B_B, B_X, B_Y, B_L, B_R, B_L, B_R, B_START, B_SELECT, B_UP, B_DOWN, B_LEFT, B_RIGHT, 0, 0, 0, 0 };
-#define KEY_DEFAULTS { SDLK_f, SDLK_SPACE, SDLK_r, SDLK_v, SDLK_q, SDLK_e, SDLK_LSHIFT, SDLK_c, SDLK_TAB, SDLK_BACKSPACE, \
+static const uint32_t ctrl_bit[C_COUNT] = { B_A, B_B, B_X, B_Y, B_L, B_R, B_ZL, B_ZR, B_START, B_SELECT, B_UP, B_DOWN, B_LEFT, B_RIGHT, 0, 0, 0, 0 };
+/* (A Link Between Worlds: ZL and ZR, which the 3DS of 2011 lacks, are the port's: the touch screen pulled up over the view,
+   and a touch at its pointer: albw/screen.cpp albw_injected_touch. The keyboard's M and C.) */
+#define KEY_DEFAULTS { SDLK_f, SDLK_SPACE, SDLK_r, SDLK_v, SDLK_q, SDLK_e, SDLK_m, SDLK_c, SDLK_TAB, SDLK_BACKSPACE, \
                        SDLK_1, SDLK_4, SDLK_2, SDLK_3, SDLK_w, SDLK_s, SDLK_a, SDLK_d }
 #define PAD_DEFAULTS { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_X, \
                        SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, PAD_TRIGGER_LEFT, PAD_TRIGGER_RIGHT, \
@@ -102,9 +104,11 @@ static int dpad_circle(int button) {   /* the circle pad direction a pad's D-pad
     }
     return -1;
 }
+static int rs_x, rs_y;
 void input_pad_rstick(int x, int y) {
     const int ax = abs(x), ay = abs(y), m = ax > ay ? ax : ay;
     pthread_mutex_lock(&I);
+    rs_x = x; rs_y = y;
     uint32_t bit = 0;
     if (rstick_dpad && m >= (rstick_bits ? 11000 : 16000))   /* past half way; let go under a third */
         bit = ax > ay ? (x > 0 ? B_RIGHT : B_LEFT) : (y > 0 ? B_UP : B_DOWN);
@@ -271,6 +275,8 @@ void input_pad_release(void) {
 }
 
 void input_pad_stick(int x, int y) { pthread_mutex_lock(&I); pad_x = x; pad_y = y; pthread_mutex_unlock(&I); }
+/* the pad's sticks as they are (-32768..32767, up +): albw/screen.cpp's pointer */
+void input_sticks(int *lx, int *ly, int *rx, int *ry) { *lx = pad_x; *ly = pad_y; *rx = rs_x; *ry = rs_y; }
 
 /* the mouse in play (video.c): fire = the left button (3DS Y, Shoot); aim = the right one, Free Aim (L held) with the
    circle pad all the way toward (x, y), a unit vector, y up */
@@ -362,7 +368,8 @@ void input_update(void) {
     }
     int cx = dx * CIRCLE_MAX, cy = dy * CIRCLE_MAX;
     if (!cx && !cy) { cx = ax; cy = ay; }
-    uint32_t btn = keys | keys_second | pad_keys | rstick_bits | mouse_buttons();
+    /* (the right stick is the pointer's while the touch screen shows over the view: albw/screen.cpp) */
+    uint32_t btn = keys | keys_second | pad_keys | (albw_pointer_stick() ? 0 : rstick_bits) | mouse_buttons();
     /* A Teleport Station's area map (#69; 2026-11-22, the user: "the mouse does work but the wasd keys do not work on
        that"): the game chooses the station with the D-pad's Left and Right only, its circle pad moving the map, while
        the world map before it takes either. There the circle pad's digital Left and Right (WASD, the arrows, a pad's
@@ -381,7 +388,8 @@ void input_update(void) {
     int test_x = 0, test_y = 0;
     const int test_down = test_touch(&test_x, &test_y);
     if (albw_footer_input(&btn, dpad, &take_dpad, &cx, &cy, &tx, &ty)) td = 1;   /* Samus Returns: the menus' touch buttons on the D-pad */
-    else if (albw_injected_touch(&btn, &tx, &ty)) td = 1;   /* the stocked item, the camera's turns (albw/screen.cpp) */
+    else if (albw_injected_touch(&btn, &tx, &ty)) td = 1;   /* the pointer's touches (albw/screen.cpp) */
+    if (albw_pointer_stick() == 2) cx = cy = 0;   /* the touch screen pulled up: the sticks move its pointer */
     else if (test_down) { td = 1; tx = test_x; ty = test_y; }
     else { tx = touch_x; ty = touch_y; }
     if (take_dpad) {   /* the D-pad is the menu's (the pause map's toolbar): the game keeps the stick and the WASD keys */

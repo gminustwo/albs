@@ -18,9 +18,9 @@
 namespace ALBW::FrameRate {
 
 /// The rates offered to the player.
-/// (Super Mario 3D Land draws 30 frames a second, two of the 3DS's 60 Hz VBlanks each: 30 shows them as they are, and
-/// from 60 up the pictures between are made by frame interpolation, native/runtime/frame_interp.c)
-inline constexpr std::array<int, 5> Choices{30, 60, 90, 120, 144};
+/// (A Link Between Worlds draws 60 frames a second, one each 60 Hz VBlank of the 3DS: 60 shows them as they are, and
+/// above it the pictures between are made by frame interpolation, native/runtime/frame_interp.c)
+inline constexpr std::array<int, 4> Choices{60, 90, 120, 144};
 
 /// Frames per second chosen by the player; 0 leaves the emulator as upstream.
 inline std::atomic<int> target{0};

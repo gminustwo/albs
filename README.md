@@ -23,9 +23,9 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
 - **One screen**: the touch screen's menus (Items, Gear, its dialogs) are drawn in the middle
   of the view while they're open, and the file select's three files over the game's picture,
   above the panel of the chosen file; in play the rupee counter is drawn in the
-  view's upper left (the game's own prompts keep the lower right). **LT** pulls the whole touch screen up over the
-  view (the map, its pins and zoom, Gear and Items) and **LT** or **B** puts it away. A pointer
-  moved by the right stick touches anything there (**RT** to touch; with the map up, either
+  view's upper left (the game's own prompts keep the lower right). **Back** pulls the whole touch screen up over the
+  view (the map, its pins and zoom, Gear and Items) and **Back** or **B** puts it away; **RT** opens Items and
+  **LT** Gear. A pointer moved by the right stick touches anything there (**L3** to touch; with the map up, either
   stick and **A**), and so does the mouse: nothing the touch screen does is out of reach.
   A new file's **Rename** opens a name box over the game (the 3DS's keyboard, typed on yours).
   **3DS mode** shows the game as the 3DS does instead: both screens, the mouse as the stylus.
@@ -37,8 +37,9 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
 - **Texture packs** in Azahar's format, and Henriko Magnifico's **ALBW 4K** pack a click away:
   the TEXTURES tab downloads its 4K or its 1080p version and puts it in place.
 - Widescreen, 16:10 and ultrawide views, the whole view drawn (the game culls for it: no
-  pop-in at the sides), the HUD kept at its shape in the corners or hidden; a 4:3 mode;
-  stereoscopic 3D (side by side), V-Sync, an FPS counter.
+  pop-in at the sides), the HUD kept at its shape in the corners or hidden; a camera zoom (pulled
+  back to show more of the world, or closer); a 4:3 mode; stereoscopic 3D (side by side), V-Sync,
+  an FPS counter.
 - A launcher, a settings menu in the game's colors (F1, or Back + Start on a controller),
   controller rebinding, save states (Back + RB to save, Back + LB to load), fast-forward (held),
   cheats (invincible, infinite energy, max rupees), a log of every play session, in-game updates,
@@ -73,10 +74,11 @@ sees one.
 | Sword | B | Space |
 | Items | X, Y | R, V |
 | L, R (as the game uses them) | LB, RB | Q, E |
-| Items menu | Back (View, Share, -) | Backspace |
+| Items screen | RT | Backspace |
+| Gear screen | LT | N |
 | Pause | Start | Tab |
-| The touch screen over the view (map, pins, Gear): show, put away | LT; LT or B | M; M or Space |
-| Its pointer; touch | Right stick (with the map up, either stick); RT (with the map up, A) | the mouse |
+| The touch screen over the view (the map, its pins): show, put away | Back (View, Share, -); Back or B | M; M or Space |
+| Its pointer; touch | Right stick (with the map up, either stick); L3 (with the map up, A) | the mouse |
 | With the touch screen up: Gear, Items | LB, RB | Q, E |
 | Settings | Back + Start | F1 |
 | Save state / load state | Back + RB / Back + LB | F5 / F8 |
@@ -95,7 +97,7 @@ The settings menu (F1, Back + Start) has these tabs:
 
 - **GAME**: volume, 3DS mode (from the next start), quick save and load, restart, quit. In the
   launcher: the game file, the native code, the language, saves import, updates.
-- **DISPLAY**: video presets, fullscreen, widescreen, ultrawide, fill 16:10, 4:3 mode, HDR,
+- **DISPLAY**: video presets, fullscreen, widescreen, ultrawide, fill 16:10, 4:3 mode, camera zoom, HDR,
   stereoscopic 3D, FXAA, smooth texture packs, brightness, contrast and saturation, internal
   resolution, anisotropic filtering, upscaling, frame rate (60, 90, 120, 144), V-Sync, the FPS
   counter, the menu's size; for slower computers, power-saving waits, drawing only the 3DS's
@@ -104,7 +106,8 @@ The settings menu (F1, Back + Start) has these tabs:
   size of the touch-screen menus drawn over the game and how much the game behind them is
   darkened.
 - **TEXTURES**: texture packs (in `user/mods/textures/`, the first listed wins), the ALBW 4K
-  download (4K, 526 MB, or 1080p, 192 MB) into that folder, and the dumping of the game's
+  download (4K, 526 MB, or 1080p, 192 MB) into that folder, preloading (every pack texture loaded
+  from the start, so none pops in; about 2 GB of memory for ALBW 4K) and the dumping of the game's
   textures.
 - **CHEATS**: Invincible (Link takes no damage), Infinite energy (the purple gauge stays full),
   Max rupees (kept at 9999).

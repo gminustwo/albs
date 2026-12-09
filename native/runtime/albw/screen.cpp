@@ -1,7 +1,7 @@
 // The Legend of Zelda: A Link Between Worlds on one screen: the top screen's picture fills the window at the view's
 // aspect, and the touch screen is never shown as such. What it holds is drawn again into the top screen from its own
 // draws (pica.c's overlay, which this decides on): its menus (the file select, Items, Gear, its dialogs) in the middle
-// of the view while they are open, and in play, on a button (the 3DS's ZL: the pad's LT, the keyboard's M), the whole
+// of the view while they are open, and in play, on a button (the 3DS's ZL: the pad's Back, the keyboard's M), the whole
 // touch screen (the map, the pins, Gear and Items) pulled up over the view. A pointer moved by the right stick (or the
 // mouse) touches anything shown there: no touch-only function is out of reach.
 //
@@ -182,9 +182,8 @@ extern "C" int albw_beams_held(void) { return 0; }
 extern "C" int albw_menu_live(void) { return 0; }
 
 extern "C" void albw_world_scale(float* sx, float* sy) {
-    const float zoom = P::world_zoom.load(std::memory_order_relaxed);
-    *sx = P::ViewScaleV() * zoom;   // clip x is the screen's vertical (the 3DS's top screen is turned)
-    *sy = P::ViewScale() * zoom;
+    *sx = P::ViewScaleV();   // clip x is the screen's vertical (the 3DS's top screen is turned)
+    *sy = P::ViewScale();    // (the camera zoom is the game's own camera's: below, ZoomOut)
 }
 extern "C" void albw_world_shift(float* ox, float* oy) { *ox = 0.f; *oy = 0.f; }
 
@@ -224,7 +223,16 @@ extern "C" void albw_compose(const uint8_t* bottom, double now_s, unsigned butto
         view_aspect = view_aspect < want ? std::min(want, view_aspect + step) : std::max(want, view_aspect - step);
     }
     P::view_aspect.store(view_aspect, std::memory_order_relaxed);
-    P::world_zoom.store(1.f, std::memory_order_relaxed);
+    {   // the camera zoom (DISPLAY's Camera zoom): in play, eased (~0.3 s), the game's own framing elsewhere
+        const float want_zoom = kind == FramePlay && !P::original.load(std::memory_order_relaxed)
+                                    ? std::clamp(P::zoom.load(std::memory_order_relaxed), .5f, 2.f) : 1.f;
+        static float zoom = 1.f;
+        zoom = dt > 0.0 ? zoom + (want_zoom - zoom) * (1.f - std::exp(-8.f * static_cast<float>(dt))) : want_zoom;
+        if (std::fabs(want_zoom - zoom) < .001f) zoom = want_zoom;
+        static float told = 1.f;
+        if (zoom == want_zoom && std::fabs(zoom - told) > .001f) { told = zoom; std::fprintf(stderr, "[settings] camera zoom %.2f%s\n", zoom, kind == FramePlay ? "" : " (out of play: the game's own)"); }
+        P::world_zoom.store(zoom, std::memory_order_relaxed);
+    }
     // the pad's layout: an Xbox or PlayStation pad chooses with its bottom face button where the game waits for a
     // choice (the title, the files, the menus on the touch screen, its dialogs and cutscenes in play: the game dims its
     // touch screen for them), and plays with the game's layout in play
@@ -478,29 +486,37 @@ extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy
 }
 
 // ---- the touch screen's controls on buttons (input.c, each VBlank) ----
-// - ZL (the pad's LT, the keyboard's M) pulls the touch screen up over the view in play (the map, the pins, the zoom,
-//   Gear and Items), and puts it away; so does B. While it is up the game gets no buttons: the sticks move the pointer,
-//   A or ZR (RT, C) touches where it points (held: a finger held, to drag a pin), and L and R (LB, RB) touch Gear and
-//   Items.
+// - ZL (the pad's Back, the keyboard's M) pulls the touch screen up over the view in play (the map, the pins, the zoom,
+//   Gear and Items), and puts it away, as it is let go without another button (Back + RB, Back + LB, Back + Start are
+//   the port's); B puts it away too. While it is up the game gets no buttons: the sticks move the pointer, A or ZR (L3,
+//   C) touches where it points (held: a finger held, to drag a pin), and L and R (LB, RB) touch Gear and Items.
+// - Gear (the pad's LT, the keyboard's N) touches the touch screen's Gear button in play; the game's own Select (RT,
+//   Backspace) opens its Items screen.
 // - Over a menu of the touch screen (Items, Gear, the file select...) the game keeps its buttons; the right stick
 //   moves the pointer and ZR touches.
 // The mouse touches either directly (video.c, albw_panel_touch).
 namespace {
-constexpr uint32_t kA = 1u << 0, kB = 1u << 1, kZL = 1u << 14, kZR = 1u << 15;
+constexpr uint32_t kA = 1u << 0, kB = 1u << 1, kZL = 1u << 14, kZR = 1u << 15, kGear = 1u << 13;   // (Gear: input.c's B_GEAR)
+constexpr uint32_t kChord = 0xF0Fu;   // A, B, Select, Start, R, L, X, Y: a button pressed with ZL (Back) makes it a chord
 constexpr uint32_t kDpad = 0xF0u, kCircle = 0xF0000000u;
 }
 extern "C" int albw_footer_input(uint32_t*, uint32_t, int*, int*, int*, int*, int*) { return 0; }
 extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
-    static bool zl_was = true, b_was = true, b_held;
+    static bool zl_was = true, b_was = true, b_held, zl_chord, gear_was = true;
     static double last = 0.0;
     const double now = Seconds();
     const double dt = last > 0.0 ? std::clamp(now - last, 0.0, 0.05) : 0.0;
     last = now;
     const uint32_t b = *buttons;
-    const bool zl = (b & kZL) != 0, back = (b & kB) != 0;
-    *buttons &= ~(kZL | kZR);   // (the game, made for the 3DS of 2011, has no ZL or ZR)
+    const bool zl = (b & kZL) != 0, back = (b & kB) != 0, gear = (b & kGear) != 0;
+    *buttons &= ~(kZL | kZR | kGear);   // (the game, made for the 3DS of 2011, has no ZL or ZR; Gear is the port's)
     const Frame kind = FrameKind();
     const bool original = P::original.load(std::memory_order_relaxed), settings = albw_overlay_visible() != 0;
+    // ZL (the pad's Back) acts as it is let go, unless another button came with it: Back + RB and Back + LB save and load
+    // states, Back + Start opens the settings, and none of them pulls the map up
+    if (zl && !zl_was) zl_chord = false;
+    if (zl && ((b & kChord) || settings)) zl_chord = true;
+    const bool zl_tap = !zl && zl_was && !zl_chord;
     // the map pulled up / put away
     bool shown = map_panel.load(std::memory_order_relaxed);
     if (kind != FramePlay || original || settings) {
@@ -510,9 +526,9 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
             std::fprintf(stderr, "[input] the touch screen put away (a menu)\n");
         }
     } else {
-        if (zl && !zl_was) {
+        if (zl_tap) {
             shown = !shown;
-            std::fprintf(stderr, "[input] the touch screen %s (ZL)\n", shown ? "pulled up" : "put away");
+            std::fprintf(stderr, "[input] the touch screen %s (ZL: the pad's Back)\n", shown ? "pulled up" : "put away");
         } else if (shown && back && !b_was) {
             shown = false;
             b_held = true;
@@ -524,9 +540,25 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
     b_was = back;
     if (!back) b_held = false;
     if (b_held) *buttons &= ~kB;
+    // Gear (the pad's LT, the keyboard's G) in play: a touch on the touch screen's Gear button, the map up or not
+    static double tap_until;
+    static int tap_x, tap_y;
+    if (gear && !gear_was && kind == FramePlay && !original && !settings) {
+        tap_x = 112;
+        tap_y = 225;
+        tap_until = now + 0.12;
+        std::fprintf(stderr, "[input] the touch screen's Gear (the Gear control: LT)\n");
+    }
+    gear_was = gear;
     // the pointer, while the touch screen shows over the view
     const bool overlay = OverlayShown() && !original && !settings;
     const bool modal = overlay && shown && kind == FramePlay;   // (the map up: the pad is the pointer's)
+    if (!overlay && now < tap_until) {   // (Gear touched in play, the map not up: the game keeps its buttons)
+        pointer_down = false;
+        *x = tap_x;
+        *y = tap_y;
+        return 1;
+    }
     if (!overlay) { pointer_down = false; return 0; }
     int lx = 0, ly = 0, rx = 0, ry = 0;
     input_sticks(&lx, &ly, &rx, &ry);
@@ -552,8 +584,6 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
     // with the touch screen up, L and R (the pad's LB and RB) touch its Gear and Items buttons (their places in the
     // first hours' layout and the later one, where Irene's bell is left of them)
     static bool l_was, r_was;
-    static double tap_until;
-    static int tap_x, tap_y;
     const bool l = (b & (1u << 9)) != 0, r = (b & (1u << 8)) != 0;
     if (modal && ((l && !l_was) || (r && !r_was))) {
         tap_x = l && !l_was ? 112 : 240;
@@ -562,7 +592,7 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
         std::fprintf(stderr, "[input] the touch screen's %s (%s)\n", tap_x == 112 ? "Gear" : "Items", tap_x == 112 ? "L" : "R");
     }
     l_was = l; r_was = r;
-    if (modal && now < tap_until) {
+    if (now < tap_until) {
         *buttons &= ~(kA | kB | kDpad | kCircle | (1u << 2) | (1u << 3) | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 11));
         *x = tap_x;
         *y = tap_y;
@@ -685,6 +715,18 @@ float WideGain() {   // G: how many times wider than the 3DS's the view is (1: n
     const float native = 400.f / 240.f, view = P::view_aspect.load(std::memory_order_relaxed);
     return view > native + .01f ? view / native : 1.f;
 }
+// Z: how many times wider the camera is made by the camera zoom (DISPLAY's Camera zoom below 1: the camera pulled
+// back), 1 when not; ZoomIn: how many times closer (above 1)
+float ZoomOut() {
+    if (!P::enabled.load(std::memory_order_relaxed) || P::original.load(std::memory_order_relaxed)) return 1.f;
+    const float z = P::world_zoom.load(std::memory_order_relaxed);
+    return z > 0.f && z < .999f ? 1.f / z : 1.f;
+}
+float ZoomFactor() {   // the frustum's scale: 1/zoom (wider below 1, narrower above)
+    if (!P::enabled.load(std::memory_order_relaxed) || P::original.load(std::memory_order_relaxed)) return 1.f;
+    const float z = P::world_zoom.load(std::memory_order_relaxed);
+    return z > .3f && z < 3.f ? 1.f / z : 1.f;
+}
 bool TurnedProjection(uint32_t a) {   // a world camera's projection at the 3DS's 5:3, turned for the top screen
     if (a < 0x00100000u || !k_region_state(a) || !k_region_state(a + 63)) return false;
     const float p01 = Fs(rd32(a + 4)), p10 = Fs(rd32(a + 0x10));
@@ -692,32 +734,42 @@ bool TurnedProjection(uint32_t a) {   // a world camera's projection at the 3DS'
 }
 std::atomic<uint32_t> culling_widened{0};
 void WidenCulling(CPU* c) {
-    const float g = WideGain();
-    if (!(g > 1.f) || !TurnedProjection(c->r[1]) || !TurnedProjection(c->r[2])) return;
-    const float k = 1.f / (g * 1.04f);
+    const float g = WideGain(), z = ZoomOut(), across = g * z, up = z;
+    if (!(across > 1.f) || !TurnedProjection(c->r[1]) || !TurnedProjection(c->r[2])) return;
+    const float k = 1.f / (across * 1.04f), kv = up > 1.f ? 1.f / (up * 1.04f) : 1.f;
     uint32_t copy = (c->r[13] - 0x400u) & ~15u;
     for (int m = 1; m <= 2; m++, copy += 64) {
         for (uint32_t i = 0; i < 64; i += 4) wr32(copy + i, rd32(c->r[m] + i));
-        wr32(copy + 0x10, Ws(Fs(rd32(copy + 0x10)) * k));   // -cot / aspect: the half width G times wider
+        wr32(copy + 0x10, Ws(Fs(rd32(copy + 0x10)) * k));   // -cot / aspect: the half width wider
         wr32(copy + 0x18, Ws(Fs(rd32(copy + 0x18)) * k));   // its shift (an eye's): the middle where it was
+        if (kv < 1.f) {                                     // the zoom: the half height too
+            wr32(copy + 0x04, Ws(Fs(rd32(copy + 0x04)) * kv));
+            wr32(copy + 0x08, Ws(Fs(rd32(copy + 0x08)) * kv));
+        }
         c->r[m] = copy;
     }
-    if (!culling_widened.fetch_add(1)) std::fprintf(stderr, "albw: the game culls for the whole view (%.2f times the 3DS's width)\n", g);
+    if (!culling_widened.fetch_add(1)) std::fprintf(stderr, "albw: the game culls for the whole view (%.2f times the 3DS's width)\n", across);
 }
-// (a test, PWR_ALBW_WIDE_CAMERA=1) the picture's projection widened too: each frame the game gives its world camera
-// (0x1630B6A0 in play: near 0.2, far 5000) its frustum at the near plane as arguments, s0-s3 = top, bottom, left, right:
-// to 0x494EAC, which keeps them, and to 0x57EFC0, which builds the projection the world's shaders get (c86-c89: 20
-// degrees up the screen at 5:3). A 5:3 frustum's left and right are moved out by G on entry to both; the renderer keeps
-// the picture's shape (pica_sw.c pica_world_gain: the aspect the projection was made for, across alone). Not needed for
-// the culling (above), and a full-screen light pass sized to the game's own view then left the sides darker (~170
-// against ~200, 2026-12-08).
+// The camera zoom (DISPLAY's Camera zoom, 0.7 to 1.5, in play): the game's own world camera made 1/zoom as wide and as
+// tall, so the game draws the world (and its effects, shadows and passes) as for a camera pulled back or brought closer,
+// and culls for it (WidenCulling, which takes the zoom too). Each frame the game gives the camera its frustum at the near
+// plane as arguments, s0-s3 = top, bottom, left, right: to 0x494EAC, which keeps them, and to 0x57EFC0, which builds the
+// projection the world's shaders get (c86-c89: 20 degrees up the screen at 5:3; near 0.2, far 5000). A 5:3 frustum is
+// scaled about its middle on entry to both; others (the menus' cameras, a 4:3 one) are left alone. The renderer draws
+// what the game drew: the aspect stays the 3DS's, so nothing is undone (pica_sw.c pica_world_gain).
+// (A test, PWR_ALBW_WIDE_CAMERA=1: the picture's projection widened to the view's aspect too, which the renderer undoes
+// across: not needed for the culling, and a full-screen light pass sized to the game's own view left the sides darker,
+// ~170 against ~200, 2026-12-08.)
 constexpr uint32_t kSetFrustum = 0x494EAC, kBuildProjection = 0x57EFC0;
-void WidenFrustum(CPU* c) {
-    const float g = WideGain(), native = 400.f / 240.f;
-    if (!(g > 1.f)) return;
+bool wide_camera_test = false;
+void FrustumHook(CPU* c) {
+    const float zf = ZoomFactor(), g = wide_camera_test ? WideGain() : 1.f, native = 400.f / 240.f;
+    if (zf == 1.f && g == 1.f) return;
     const float t = Fs(c->s[0]), b = Fs(c->s[1]), l = Fs(c->s[2]), r = Fs(c->s[3]);
     if (!(t - b > 0.f) || !(r - l > 0.f) || std::fabs((r - l) / (t - b) - native) > .01f) return;
-    const float mid = (l + r) * .5f, half = (r - l) * .5f * g;
+    const float mid = (l + r) * .5f, half = (r - l) * .5f * g * zf, vmid = (t + b) * .5f, vhalf = (t - b) * .5f * zf;
+    c->s[0] = Ws(vmid + vhalf);
+    c->s[1] = Ws(vmid - vhalf);
     c->s[2] = Ws(mid - half);
     c->s[3] = Ws(mid + half);
 }
@@ -732,16 +784,17 @@ extern "C" void albw_sm3dl_fixes_install(void) {
         rt_add_call_hook(kBuildCulling, WidenCulling);
         std::fprintf(stderr, "albw: the game's culling set up for the view as it is (0x%06X)\n", kBuildCulling);
     }
-    const char* on = std::getenv("PWR_ALBW_WIDE_CAMERA");
-    if (!on || *on != '1') return;
     // (both functions' first instructions as this game has them: add r2, r0, #0x9c (the frustum's place); vldr s0, [r0, #0xa8])
     if (rd32(kSetFrustum) != 0xE280209Cu || rd32(kBuildProjection) != 0xED900A2Au) {
-        std::fprintf(stderr, "albw: the camera's frustum is not set where this game sets it: the picture's camera is the 3DS's\n");
+        std::fprintf(stderr, "albw: the camera's frustum is not set where this game sets it: no camera zoom\n");
         return;
     }
-    rt_add_call_hook(kSetFrustum, WidenFrustum);
-    rt_add_call_hook(kBuildProjection, WidenFrustum);
-    std::fprintf(stderr, "albw: the picture's camera widened too (PWR_ALBW_WIDE_CAMERA=1: 0x%06X, 0x%06X)\n", kSetFrustum, kBuildProjection);
+    const char* on = std::getenv("PWR_ALBW_WIDE_CAMERA");
+    wide_camera_test = on && *on == '1';
+    rt_add_call_hook(kSetFrustum, FrustumHook);
+    rt_add_call_hook(kBuildProjection, FrustumHook);
+    std::fprintf(stderr, "albw: the world camera's frustum hooked for the camera zoom (0x%06X, 0x%06X)%s\n", kSetFrustum, kBuildProjection,
+                 wide_camera_test ? "; widened to the view's aspect too (PWR_ALBW_WIDE_CAMERA=1)" : "");
 }
 
 

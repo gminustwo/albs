@@ -266,7 +266,7 @@ struct ModsSnapshot {
     bool preload = false;
     bool dump = false;
     bool restart_needed = false; ///< Changed since the game booted
-    bool texture_options = true; ///< Preload can be changed (alinkbetweenscreens always preloads)
+    bool texture_options = true; ///< Preload can be changed
     bool dump_option = true;     ///< Dump can be changed (not on a alinkbetweenscreens without libpng)
     unsigned dumped = 0;         ///< alinkbetweenscreens: the textures dumped this session
     std::string dump_folder;     ///< alinkbetweenscreens: where they go

@@ -65,7 +65,7 @@ extern unsigned g_gsp_top_swaps, g_gsp_top_frames;
 extern "C" void apt_swkbd_finish(const char* utf8, int ok);   // services.c: the software keyboard's answer
 namespace {
 
-constexpr int Controls = 18;   // input.c's C_COUNT: A ... D-pad right, Circle Pad up ... right
+constexpr int Controls = 19;   // input.c's C_COUNT: A ... D-pad right, Circle Pad up ... right, Gear
 constexpr int Home = 99, CirclePad = 100, CStick = 101;
 
 ALBW::Overlay& O() {
@@ -175,8 +175,8 @@ ALBW::ModsSnapshot ScanMods() {
     s.mod_folder = NativeMods::GameModFolder();
     for (const auto& pack : NativeMods::TexturePacks()) s.packs.push_back({pack.name, NativeMods::Describe(pack), pack.enabled});
     s.folder = NativeMods::TexturePackFolder();
-    s.preload = true;   // alinkbetweenscreens reads every pack's file list at start and loads the images as they are used
-    s.texture_options = false;
+    s.preload = AlbwIni::File(albw_settings_file()).Bool("native", "preload_textures", false);   // (textures.cpp)
+    s.texture_options = true;
     // #64: as the game draws them, on its workers (textures.cpp); from the menu at once, and at the next start
     s.dump = AlbwIni::File(albw_settings_file()).Bool("native", "dump_textures", false);
 #ifndef ALBW_HAVE_PNG
@@ -810,8 +810,14 @@ extern "C" void albw_overlay_frame(void) {
         case Kind::QuickLoad:
             albw_state_quick_load();
             break;
-        case Kind::PreloadTextures:
-            break;   // alinkbetweenscreens always preloads (the overlay shows it unavailable)
+        case Kind::PreloadTextures: {
+            AlbwIni::File file(albw_settings_file());
+            file.SetBool("native", "preload_textures", action.value != 0);
+            if (!file.Save()) std::fprintf(stderr, "albw: could not save the texture preloading setting\n");
+            if (!launcher_mode) albw_textures_set_preload(action.value);   // (the launcher's: when the game starts)
+            RefreshMods();
+            break;
+        }
         case Kind::DumpTextures: {
             AlbwIni::File file(albw_settings_file());
             file.SetBool("native", "dump_textures", action.value != 0);

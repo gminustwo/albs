@@ -1445,9 +1445,10 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
             if (py0 < hud_tr[2]) hud_tr[2] = py0; if (py1 > hud_tr[3]) hud_tr[3] = py1;
         }
     }
-    if (told) { extern uint32_t g_pica_list_va; extern uint64_t pica_vsgen_key(void); extern uint32_t pica_tex_key(void);
-                fprintf(stderr, "uidbg: box x %.3f..%.3f y %.3f..%.3f w %.1f..%.1f scale %.3f %.3f edges %.3f %.3f -> off %.3f %.3f (%u vertices, tex %08x key %08x dim %08x fmt %u, frame %u, list %08x, shader %016llx, blend %08x, world aspect %.3f)\n",
-                        x0, x1, y0, y1, w0, w1, sx, sy, ex, ey, *mox, *moy, count, R(0x085) << 3, pica_tex_key(), R(0x082), R(0x08E) & 15, g_pica_ui_frame, g_pica_list_va, (unsigned long long)pica_vsgen_key(), R(0x101), pica_world_aspect());
+    if (told) { extern uint32_t g_pica_list_va; extern uint64_t pica_vsgen_key(void); extern uint32_t pica_tex_key(void); extern int g_fi_replaying;
+                fprintf(stderr, "uidbg: box x %.3f..%.3f y %.3f..%.3f w %.1f..%.1f scale %.3f %.3f edges %.3f %.3f -> off %.3f %.3f (%u vertices, tex %08x key %08x dim %08x fmt %u, frame %u, list %08x, shader %016llx, blend %08x, world aspect %.3f, color buffer %08x%s)\n",
+                        x0, x1, y0, y1, w0, w1, sx, sy, ex, ey, *mox, *moy, count, R(0x085) << 3, pica_tex_key(), R(0x082), R(0x08E) & 15, g_pica_ui_frame, g_pica_list_va, (unsigned long long)pica_vsgen_key(), R(0x101), pica_world_aspect(),
+                        (R(0x11D) & 0x0fffffffu) << 3, g_fi_replaying ? ", a picture between" : "");
                 static uint64_t uni_seen[16]; static int uni_n;   /* PWR_ALBW_UIDBG_UNI=1: each shader's float uniforms, once */
                 const uint64_t key = pica_vsgen_key(); int known = 0;
                 for (int i = 0; i < uni_n; i++) known |= uni_seen[i] == key;
@@ -1602,6 +1603,31 @@ int pica_iris_draw(void) {
 unsigned long long g_gs_draws;   /* draws with the geometry shader stage enabled (not implemented) */
 /* A world draw on a world map with its first vertex in a HUD group at a side (pica_ui_world_place): shaded on the CPU, so
    the renderer has all its corners. One vertex of each world draw there is shaded for it. */
+static int screen_quad_probe_last;   /* (pica_screen_quad: the draw being sent is one) */
+/* A flat quad over the whole top screen drawn with depth test (A Link Between Worlds clears its loading screen's picture
+   so at times, with no memory fill: a black quad at one depth over all of the 3DS's screen): taken for the world, it was
+   squeezed to the 3DS's part of a wider view, and what the game had drawn beside it stayed. The loading fairy, kept at the
+   view's lower right corner, piled up there frame after frame, bright and doubled, for two seconds after loading (the
+   user's clip at 21:9, 2026-12-09; at 5:3 a sliver of it at the right edge). Such a draw (at most 8 vertices, every one at
+   one w, together covering the 3DS's screen) is shaded on the CPU and laid across the whole view (pica_screen_quad). */
+static int screen_quad_probe(void) {
+    if (!albw_single() || !(R(0x107) & 1) || (R(0x100) & 3) == 3 || f24(R(0x041)) != 120.f || f24(R(0x043)) != 200.f ||
+        !nvlist || nvlist > 8 || pica_overlay_replaying()) return 0;
+    job_shade(0, 1);
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, w0 = 1e30f, w1 = 0.f;
+    for (uint32_t i = 0; i < nvlist; i++) {
+        const Vtx *v = &vcache[vlist_slot[i]];
+        if (!(v->pos.w > 1e-6f)) return 0;
+        const float x = v->pos.x / v->pos.w, y = v->pos.y / v->pos.w;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (v->pos.w < w0) w0 = v->pos.w; if (v->pos.w > w1) w1 = v->pos.w;
+    }
+    const int whole = x0 <= -.99f && x1 >= .99f && y0 <= -.99f && y1 >= .99f && w1 <= w0 * 1.01f;
+    {   static int told; if (whole && told < 3) { told++; fprintf(stderr, "pica: a flat quad over the whole top screen with depth test (x %.2f..%.2f y %.2f..%.2f, %u vertices): laid across the view\n", x0, x1, y0, y1, nvlist); } }
+    return whole;
+}
+int pica_screen_quad(void) { return screen_quad_probe_last; }
 static int ui_world_probe(void) {
     extern int albw_map_shown(void); extern int pica_overlay_replaying(void);
     if (!albw_single() || !ui_ngroups || !(R(0x107) & 1) || (R(0x100) & 3) == 3 || f24(R(0x041)) != 120.f || f24(R(0x043)) != 200.f ||
@@ -1664,8 +1690,10 @@ void pica_sw_draw(int indexed) {
        needs none, its groups placed by the viewport: on the GPU, as the rest. Shaded here for each picture it was ~1.5 ms
        of a Steam Deck's GX thread a picture, 2026-12-07) */
     extern int pica_hud_placing(void);
-    if (pica_vk_enabled() && pica_vk_gpu_vs() && pica_vk_vs_ready() && !pica_top_ui() && (!pica_overlay_replaying() || pica_hud_placing()) && !ui_world_probe()) { draw_debug(n, topo, idx, 0); pica_vk_draw(NULL, vlist_index, vlist_slot, nvlist, idx, n, topo); return; }
-    if (nvlist < 128) job_shade(0, 1); else pool_run(job_shade);   /* waking the pool costs more than a small draw */
+    screen_quad_probe_last = screen_quad_probe();
+    if (!screen_quad_probe_last && pica_vk_enabled() && pica_vk_gpu_vs() && pica_vk_vs_ready() && !pica_top_ui() && (!pica_overlay_replaying() || pica_hud_placing()) && !ui_world_probe()) { draw_debug(n, topo, idx, 0); pica_vk_draw(NULL, vlist_index, vlist_slot, nvlist, idx, n, topo); return; }
+    if (screen_quad_probe_last) ;   /* (shaded already) */
+    else if (nvlist < 128) job_shade(0, 1); else pool_run(job_shade);   /* waking the pool costs more than a small draw */
     draw_debug(n, topo, idx, 1);
     if (pica_vk_enabled()) { pica_vk_draw(vcache, vlist_index, vlist_slot, nvlist, idx, n, topo); return; }
     Vtx *vb = vcache;

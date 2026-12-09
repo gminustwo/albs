@@ -241,6 +241,8 @@ uint64_t albw_texture_find(const uint8_t *level0, uint32_t w, uint32_t h, int fm
    is 0 while not dumping and changes each time dumping starts. Each is written once, on a worker. */
 extern volatile unsigned g_albw_dump_gen;
 void albw_textures_set_dump(int on);
+/* "Preload textures" (settings.ini [native] preload_textures): every pack texture loaded ahead and kept (textures.cpp) */
+void albw_textures_set_preload(int on);
 void albw_texture_dump(const uint8_t *level0, uint32_t w, uint32_t h, int fmt, uint64_t content);
 unsigned albw_textures_dumped(void);   /* this session's, including those already in the folder */
 /* pica_vk: what prepares a replacement's upload on the workers (make: pixels -> its own handle, any thread; drop: a

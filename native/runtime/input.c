@@ -15,7 +15,7 @@
 #include <string.h>
 
 enum { B_A = 1 << 0, B_B = 1 << 1, B_SELECT = 1 << 2, B_START = 1 << 3, B_RIGHT = 1 << 4, B_LEFT = 1 << 5, B_UP = 1 << 6, B_DOWN = 1 << 7,
-       B_R = 1 << 8, B_L = 1 << 9, B_X = 1 << 10, B_Y = 1 << 11, B_ZL = 1 << 14, B_ZR = 1 << 15, B_TOUCH = 1 << 20,
+       B_R = 1 << 8, B_L = 1 << 9, B_X = 1 << 10, B_Y = 1 << 11, B_ZL = 1 << 14, B_ZR = 1 << 15, B_GEAR = 1 << 13, B_TOUCH = 1 << 20,
        B_CRIGHT = 1u << 28, B_CLEFT = 1u << 29, B_CUP = 1u << 30, B_CDOWN = 1u << 31 };
 #define CIRCLE_MAX 0x9C
 
@@ -50,20 +50,29 @@ void input_bind(KObject *mem, KObject *pad0) { pthread_mutex_lock(&I); shmem = m
  * by default, its right stick the D-pad: the camera (rstick_dpad, below; the pad's D-pad then moves too). */
 static const char *const ctrl_label[C_COUNT] = { "A (action)", "B (sword)", "X (item)", "Y (item)", "L", "R",
                                                  "The touch screen: the map", "Touch at the pointer", "Start (pause)",
-                                                 "Select (items)", "D-pad up", "D-pad down",
+                                                 "Select (Items)", "D-pad up", "D-pad down",
                                                  "D-pad left", "D-pad right",
-                                                 "Circle Pad up", "Circle Pad down", "Circle Pad left", "Circle Pad right" };
+                                                 "Circle Pad up", "Circle Pad down", "Circle Pad left", "Circle Pad right",
+                                                 "The touch screen: Gear" };
 static const char *const ctrl_key[C_COUNT] = { "a", "b", "x", "y", "l", "r", "zl", "zr", "start", "select", "up", "down", "left", "right",
-                                               "circle_up", "circle_down", "circle_left", "circle_right" };
-static const uint32_t ctrl_bit[C_COUNT] = { B_A, B_B, B_X, B_Y, B_L, B_R, B_ZL, B_ZR, B_START, B_SELECT, B_UP, B_DOWN, B_LEFT, B_RIGHT, 0, 0, 0, 0 };
+                                               "circle_up", "circle_down", "circle_left", "circle_right", "gear" };
+static const uint32_t ctrl_bit[C_COUNT] = { B_A, B_B, B_X, B_Y, B_L, B_R, B_ZL, B_ZR, B_START, B_SELECT, B_UP, B_DOWN, B_LEFT, B_RIGHT, 0, 0, 0, 0, B_GEAR };
 /* (A Link Between Worlds: ZL and ZR, which the 3DS of 2011 lacks, are the port's: the touch screen pulled up over the view,
-   and a touch at its pointer: albw/screen.cpp albw_injected_touch. The keyboard's M and C.) */
+   and a touch at its pointer; Gear (bit 13, which the 3DS leaves unused) a touch on the touch screen's Gear button:
+   albw/screen.cpp albw_injected_touch. The game's own Select opens its Items screen.
+   The pad (2026-12-09, the user: "have the map screen binded to the select/back button. then map the gear screen to the R2
+   button"): Back pulls the map up and puts it away (on its release, when no other button was pressed with it: Back + RB
+   and Back + LB save and load states, Back + Start opens the settings), RT is Select (the Items screen, which Back was:
+   every save state with Back + RB opened it), LT touches Gear, and the left stick's click touches at the pointer (the
+   right stick moves it; its click stays fast-forward). The keyboard: M the map, C a touch, Backspace Select, N Gear
+   (G stays fast-forward).) */
 #define KEY_DEFAULTS { SDLK_f, SDLK_SPACE, SDLK_r, SDLK_v, SDLK_q, SDLK_e, SDLK_m, SDLK_c, SDLK_TAB, SDLK_BACKSPACE, \
-                       SDLK_1, SDLK_4, SDLK_2, SDLK_3, SDLK_w, SDLK_s, SDLK_a, SDLK_d }
+                       SDLK_1, SDLK_4, SDLK_2, SDLK_3, SDLK_w, SDLK_s, SDLK_a, SDLK_d, SDLK_n }
 #define PAD_DEFAULTS { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_X, \
-                       SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, PAD_TRIGGER_LEFT, PAD_TRIGGER_RIGHT, \
-                       SDL_CONTROLLER_BUTTON_START, SDL_CONTROLLER_BUTTON_BACK, SDL_CONTROLLER_BUTTON_DPAD_UP, \
-                       SDL_CONTROLLER_BUTTON_DPAD_DOWN, SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, -1, -1, -1, -1 }
+                       SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_BACK, \
+                       SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_START, PAD_TRIGGER_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_UP, \
+                       SDL_CONTROLLER_BUTTON_DPAD_DOWN, SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, -1, -1, -1, -1, \
+                       PAD_TRIGGER_LEFT }
 static const int key_default[C_COUNT] = KEY_DEFAULTS, pad_default[C_COUNT] = PAD_DEFAULTS;
 static int key_bind[C_COUNT] = KEY_DEFAULTS, pad_bind[C_COUNT] = PAD_DEFAULTS;
 const char *input_control_label(int c) { return c >= 0 && c < C_COUNT ? ctrl_label[c] : ""; }
@@ -163,7 +172,7 @@ void input_binding_text(int c, char *buf, size_t n) {
     const int own = pad_bind[c] >= 0 && dpad_circle(pad_bind[c]) < 0;   /* a pad button that is still its own */
     if (rstick_dpad && c >= C_UP && c <= C_RIGHT)   /* the option: the right stick (and a button bound here that is not the D-pad) */
         snprintf(pad, sizeof pad, "Gamepad %s%sright stick %s", own ? pad_name(pad_bind[c]) : "", own ? " / " : "", dir[c - C_UP]);
-    else if (rstick_dpad && c >= C_CUP)   /* the option: the D-pad (and the left stick, as always) */
+    else if (rstick_dpad && c >= C_CUP && c <= C_CRIGHT)   /* the option: the D-pad (and the left stick, as always) */
         snprintf(pad, sizeof pad, "Gamepad %s%sD-pad %s", own ? pad_name(pad_bind[c]) : "", own ? " / " : "", dir[c - C_CUP]);
     else if (pad_bind[c] >= 0) snprintf(pad, sizeof pad, "Gamepad %s", pad_name(pad_bind[c]));
     snprintf(buf, n, "%s%s%s", key, key[0] && pad[0] ? ", " : "", pad[0] || key[0] ? pad : "Not set");
@@ -227,7 +236,7 @@ void input_key(int sym, int down) {
     switch (c) {
     case C_CLEFT: set_bit(&stick_l, bit, down); break;  case C_CRIGHT: set_bit(&stick_r, bit, down); break;
     case C_CUP: set_bit(&stick_u, bit, down); break;    case C_CDOWN: set_bit(&stick_d, bit, down); break;
-    case C_ZL: case C_ZR: keys_second = down ? keys_second | ctrl_bit[c] : keys_second & ~ctrl_bit[c]; break;
+    case C_ZL: case C_ZR: case C_GEAR: keys_second = down ? keys_second | ctrl_bit[c] : keys_second & ~ctrl_bit[c]; break;
     default: if (ctrl_bit[c]) keys = down ? keys | ctrl_bit[c] : keys & ~ctrl_bit[c]; break;
     }
     pthread_mutex_unlock(&I);
@@ -387,9 +396,13 @@ void input_update(void) {
     int td = touch_down, tx = touch_x, ty = touch_y, take_dpad = 0;
     int test_x = 0, test_y = 0;
     const int test_down = test_touch(&test_x, &test_y);
+    int injected = 0;
     if (albw_footer_input(&btn, dpad, &take_dpad, &cx, &cy, &tx, &ty)) td = 1;   /* Samus Returns: the menus' touch buttons on the D-pad */
-    else if (albw_injected_touch(&btn, &tx, &ty)) td = 1;   /* the pointer's touches (albw/screen.cpp) */
+    else if (albw_injected_touch(&btn, &tx, &ty)) td = injected = 1;   /* the pointer's touches (albw/screen.cpp) */
     if (albw_pointer_stick() == 2) cx = cy = 0;   /* the touch screen pulled up: the sticks move its pointer */
+    /* (an injected touch keeps its place: the mouse's last one took it over the menus, where the pointer is the right
+       stick's, and in play, where Gear is touched) */
+    if (injected) ;
     else if (test_down) { td = 1; tx = test_x; ty = test_y; }
     else { tx = touch_x; ty = touch_y; }
     if (take_dpad) {   /* the D-pad is the menu's (the pause map's toolbar): the game keeps the stick and the WASD keys */

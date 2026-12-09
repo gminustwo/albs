@@ -8,7 +8,7 @@ void input_pad_sdl(int sdl_button, int down);   /* a game controller's button (S
 /* The bindings (the settings overlay's Controls tab): the 3DS buttons in its order, then the circle pad's four directions
    (keys or pad buttons; the left stick and the arrows move it too), a key and a pad button each (-1: none) */
 enum { C_A, C_B, C_X, C_Y, C_L, C_R, C_ZL, C_ZR, C_START, C_SELECT, C_UP, C_DOWN, C_LEFT, C_RIGHT,
-       C_CUP, C_CDOWN, C_CLEFT, C_CRIGHT, C_COUNT };
+       C_CUP, C_CDOWN, C_CLEFT, C_CRIGHT, C_GEAR, C_COUNT };
 const char *input_control_label(int c);         /* "A", ..., "D-pad right" */
 const char *input_control_key(int c);           /* its settings.ini name */
 int *input_key_binds(void);                     /* C_COUNT SDL keycodes */

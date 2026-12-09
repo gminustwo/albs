@@ -1063,8 +1063,9 @@ void pica_world_gain(float au, float *gx, float *gy, float *lens) {
     const float native = 400.f / 240.f;
     if (au > native + .01f && au < 8.f) {
         const float g = au / native;
-        if (albw_wide_culling()) { *gx = g; *gy = g * g; *lens = g; }
-        else *gy = g;
+        *gy = g;   /* (A Link Between Worlds' camera is widened across alone, its aspect: albw/screen.cpp; Super Mario 3D Land's
+                      field of view was G wider too, G up the screen and G^2 across) */
+        (void)albw_wide_culling;
     } else if (au > 1.f && au < native - .01f) {
         extern float albw_view_floor(void);
         const float floor_aspect = albw_view_floor();

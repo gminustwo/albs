@@ -379,7 +379,8 @@ extern "C" void albw_font_glyphs_frame(void) {
     if (dbg < 0) dbg = std::getenv("PWR_ALBW_FONTDBG") != nullptr;
     static double last_scan;
     const double now = Seconds();
-    if (now - last_scan >= 2.0 && !scanning.exchange(true)) {
+    static const bool no_scan = std::getenv("PWR_ALBW_NO_FONTSCAN") != nullptr;   // (a test: memory watches see no scan)
+    if (!no_scan && now - last_scan >= 2.0 && !scanning.exchange(true)) {
         last_scan = now;
         std::thread([] { Scan(); scanning = false; }).detach();
     }

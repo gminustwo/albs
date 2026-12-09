@@ -2423,7 +2423,10 @@ static void pica_vk_draw_(const Vtx *vcache, const uint32_t *vlist_index, const 
                 struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); const double now = (double)ts.tv_sec + ts.tv_nsec * 1e-9;
                 if (now - last > 2.0 && total) { last = now; fprintf(stderr, "cullcheck: %u world draws, %u wholly beside the game's view, %u partly\n", total, beside, partly); total = beside = partly = 0; }
             }
-            if (depth && !shadow) {
+            extern int pica_screen_quad(void);
+            if (depth && !shadow && pica_screen_quad()) {
+                /* a flat quad over the whole screen (pica_sw.c screen_quad_probe): across the whole view, as it is */
+            } else if (depth && !shadow) {
                 {   /* PWR_ALBW_CFDUMP=<n> (a test): the float uniforms of n world draws, a second apart */
                     static int left = -1; static double last;
                     if (left < 0) { const char *e = getenv("PWR_ALBW_CFDUMP"); left = e ? atoi(e) : 0; }

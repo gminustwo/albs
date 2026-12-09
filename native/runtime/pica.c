@@ -428,6 +428,7 @@ static int hud_classify, hud_placing, hud_draw;   /* the passes; the draw being 
    the CPU */
 int pica_hud_placing(void) { return hud_placing && !overlay_card_drawing; }
 static float hud_box[HUD_MAX_DRAWS][4]; static signed char hud_group[HUD_MAX_DRAWS]; static int hud_boxed[HUD_MAX_DRAWS];
+static uint32_t hud_key[HUD_MAX_DRAWS];   /* each draw's texture key (tex_key: screen.cpp's groups go by it) */
 static uint32_t hud_tex[HUD_MAX_DRAWS], hud_cb[HUD_MAX_DRAWS], hud_dim[HUD_MAX_DRAWS], hud_fmt[HUD_MAX_DRAWS];   /* (PWR_ALBW_HUDLOG=2: each draw's texture, 0x085, and color buffer as
                                                                     its lists set it, 0x11D) */
 static float hud_place[HUD_GROUPS][4];   /* each group's scale (across, along) and offset (x0, y0), as ov_sx, ov_sy, ov_x0, ov_y0 */
@@ -634,7 +635,7 @@ static void hud_run(int classify) {
         if (id == 0x067) { L067 = (L067 & ~M) | (w->value & M); continue; }
         if (id == 0x22E || id == 0x22F) {
             hud_draw++;
-            if (classify && hud_draw < HUD_MAX_DRAWS) { hud_tex[hud_draw] = regs[0x085]; hud_cb[hud_draw] = L11D; hud_dim[hud_draw] = regs[0x082]; hud_fmt[hud_draw] = regs[0x08E] & 15; }
+            if (classify && hud_draw < HUD_MAX_DRAWS) { hud_tex[hud_draw] = regs[0x085]; hud_cb[hud_draw] = L11D; hud_dim[hud_draw] = regs[0x082]; hud_fmt[hud_draw] = regs[0x08E] & 15; hud_key[hud_draw] = tex_key(); }
             /* (a draw in no group is not started: nothing of it shaded) */
             if (!classify && (hud_draw >= HUD_MAX_DRAWS || hud_group[hud_draw] == HUD_NONE)) continue;
             if (!classify) {   /* its group's place */
@@ -656,12 +657,12 @@ static void hud_run(int classify) {
     pica_sw_imm_flush();
 }
 static int hud_replay(void) {
-    extern int pica_top_hud_timer(float box[4]);
+    extern int albw_hud_reference(float box[4]);
     extern void albw_ui_scale(float *sx, float *sy);
     float tb[4];
     static float saved_tb[4]; static int saved_ok;   /* (frame interpolation's pictures: the game's frame's timer) */
     if (g_fi_replaying) { if (!saved_ok) return 0; memcpy(tb, saved_tb, sizeof tb); }
-    else if (!pica_top_hud_timer(tb)) { saved_ok = 0; return 0; }
+    else if (!albw_hud_reference(tb)) { saved_ok = 0; return 0; }   /* (Super Mario 3D Land's: its timer, pica_top_hud_timer) */
     else { memcpy(saved_tb, tb, sizeof tb); saved_ok = 1; }
     SBuf saved = { 0 };
     pica_state_save(&saved);
@@ -683,12 +684,11 @@ static int hud_replay(void) {
     for (int i = 0; i < n; i++) {
         const float *b = hud_box[i];
         int g = HUD_NONE;
-        if (hud_boxed[i]) {
-            const float cx = (b[0] + b[1]) * .5f, cy = (b[2] + b[3]) * .5f;
+        if (hud_boxed[i]) {   /* (the game's groups: screen.cpp) */
+            extern int albw_hud_group(uint32_t key, const float box[4]);
             const int whole = b[0] <= -.97f && b[1] >= .97f && b[2] <= -.97f && b[3] >= .97f;
-            if (whole) g = HUD_NONE;
-            else if (cx > .6f) g = b[3] - b[2] > 1.2f ? HUD_NONE : cy > .4f ? HUD_NAME : cy < -.4f ? HUD_LIVES : HUD_MEDALS;
-            else if (b[0] >= -.8f && b[1] <= .6f && b[2] >= -.5f && b[3] <= .5f) g = HUD_RING;
+            g = whole ? HUD_NONE : albw_hud_group(hud_key[i], b);
+            if (g < 0 || g >= HUD_GROUPS) g = HUD_NONE;
         }
         hud_group[i] = (signed char)g;
         if (g != HUD_NONE) {
@@ -732,8 +732,9 @@ static int hud_replay(void) {
             if (!(s[1] > s[0]) || !(s[3] > s[2]) || !(h > 0.f)) continue;
             const float sx = h / (s[1] - s[0]), sy = sx * uy / ux;
             const float wy = (s[3] - s[2]) * 160.f * sy / 200.f;   /* its width in the top screen's clip units */
-            const float dx0 = g == HUD_RING ? tb[1] - h : -tb[1];
-            const float dy0 = g == HUD_NAME ? -tb[2] - wy : g == HUD_LIVES ? tb[2] : -wy * .5f;
+            float dx0 = -tb[1], dy0 = -wy * .5f;   /* its bottom edge (clip x) and its right edge (clip y: from the right) */
+            { extern void albw_hud_anchor(int group, const float ref[4], float h, float wy, float *dx0, float *dy0);
+              albw_hud_anchor(g, tb, h, wy, &dx0, &dy0); }
             hud_place[g][0] = sx; hud_place[g][1] = sy;
             hud_place[g][2] = (dx0 + 1.f) * 120.f - (s[0] + 1.f) * 120.f * sx;
             hud_place[g][3] = (dy0 + 1.f) * 200.f - (s[2] + 1.f) * 160.f * sy;

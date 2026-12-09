@@ -310,10 +310,49 @@ extern "C" int albw_overlay_focus_ring(float ring[3]) {
     return 1;
 }
 
-// ---- the touch screen in play: nothing of it on the top screen (no HUD replayed yet) ----
+// ---- the touch screen's HUD in play on the top screen (pica.c hud_replay) ----
+// The rupees (the touch screen's upper right: the green rupee and its count, in the game's font) are drawn again in the
+// top screen's lower right, as tall as the hearts in its lower left and as far from the corner, at their own shape in
+// the view (pica.c: the 2D's squeeze). Not while the game dims its touch screen (its dialogs and cutscenes: the 8x8
+// black it dims with is among the frame's textures), nor with the touch screen over the view. PWR_ALBW_HUD_ON_TOP=0: off.
+namespace {
+constexpr uint32_t kRupeeIcon = 0xf897ddec, kDim = 0xdc38d7a7;
+constexpr float kHudPx = 19.f, kHudBottom = 4.f, kHudSide = 9.f;   // the group's box (its glyphs' padding in it: the digits as tall as the hearts) and margins (top-screen pixels)
+bool Dimmed() {
+    std::lock_guard<std::mutex> g(keys_lock);
+    for (int i = 0; i < frame_key_count; i++) if (frame_keys[i] == kDim) return true;
+    return false;
+}
+}  // namespace
 extern "C" int albw_course_shown(void) { return 0; }   // (msr2ds's and 3DNewLand's camera: none here)
 extern "C" int albw_map_shown(void) { return 0; }      // (3DNewLand's world maps: none here)
-extern "C" int albw_course_hud_on_top(void) { return 0; }
+extern "C" int albw_course_hud_on_top(void) {
+    static const int off = [] { const char* e = std::getenv("PWR_ALBW_HUD_ON_TOP"); return e && *e == '0'; }();
+    return !off && !P::original.load(std::memory_order_relaxed) && FrameKind() == FramePlay && !Dimmed() ? 1 : 0;
+}
+// pica.c hud_replay: its size (box[1] - box[0]: the groups' height in the top screen's clip units, up the screen)
+extern "C" int albw_hud_reference(float box[4]) {
+    box[0] = 0.f;
+    box[1] = kHudPx / 120.f;
+    box[2] = box[3] = 0.f;
+    return 1;
+}
+// ...the group of a touch-screen draw (its texture's key, its box in clip units: x up, y from the right), -1 none: the
+// rupee and its count (the font's draws) in the upper right
+extern "C" int albw_hud_group(uint32_t key, const float b[4]) {
+    if ((key == kRupeeIcon || key == kFont) && b[0] > .7f && b[3] < -.55f) return 0;
+    return -1;
+}
+// ...and where it goes: its bottom edge (clip x) and right edge (clip y, from the right) in the top screen
+extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy, float* dx0, float* dy0) {
+    (void)group; (void)ref; (void)h; (void)wy;
+    float ux = 1.f, uy = 1.f;
+    albw_ui_scale(&ux, &uy);
+    float ex = 1.f, ey = 1.f;
+    albw_ui_edges(&ex, &ey);   // (with "HUD within 16:9", the middle 16:9's edge)
+    *dx0 = -1.f + kHudBottom / 120.f;
+    *dy0 = -ey + kHudSide / 200.f * uy;
+}
 
 // ---- the touch screen's controls on buttons (input.c, each VBlank) ----
 // - ZL (the pad's LT, the keyboard's M) pulls the touch screen up over the view in play (the map, the pins, the zoom,

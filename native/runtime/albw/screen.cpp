@@ -24,10 +24,13 @@
 
 extern "C" int albw_overlay_visible(void);   // overlay_host.cpp
 extern "C" void input_sticks(int* lx, int* ly, int* rx, int* ry);   // input.c: the pad's sticks (-32768..32767, up +)
+extern "C" unsigned albw_state_loads(void);   // state.c: the save states loaded so far
 
 namespace P = ALBW::Presentation;
 
 namespace {
+
+void ApplyCheats();   // (the CHEATS tab's, below: each presented frame)
 
 double Seconds() {
     using namespace std::chrono;
@@ -178,6 +181,7 @@ extern "C" void albw_compose(const uint8_t* bottom, double now_s, unsigned butto
             std::fprintf(stderr, "[state] %s\n", names[shown]);
         }
     }
+    ApplyCheats();
     const float want = ViewAspectWanted(ww, wh);
     const double dt = last_now > 0.0 ? std::clamp(now_s - last_now, 0.0, 0.1) : 0.0;
     last_now = now_s;
@@ -445,8 +449,81 @@ extern "C" int albw_pointer_stick(void) {
 }
 
 // ---- the game's cheats and fixes (main.c): none yet for this game ----
+// ---- the CHEATS tab ----
+// Invincible rewrites two instructions while it is on (the originals back when off), as the community's Action Replay
+// code for the North American game does: Link's damage state read as 2 and the branch past the hit taken always
+// (0x292878, 0x53F420). The functions holding them run on the interpreter (rt_code_patchable), which reads the words as
+// memory has them, so a switch takes effect at once. Max rupees keeps the rupee count (the file's, u16 at 0x168B5FA8;
+// the Maiamai found, at most 100, is at +0xC) at 9999 while the counts there look like the game's. Infinite energy keeps
+// the purple gauge (f32 at 0x168B9FC8: each frame the game adds 1 and clamps it to its full, 900 in a save from the
+// end of the game; an item takes 75) full: when turned on, and after a save state, it is set far above so the game
+// clamps it to its own full, which is then held. (The Action Replay code's energy patch, 0x54627C, changes only a
+// computation of the gauge's share here: the gauge still drained.) Each applied once a presented frame.
+namespace {
+struct CodeCheat { uint32_t flag, address, original, replacement; };
+constexpr CodeCheat kCodeCheats[] = {
+    {ALBW::Cheats::Invincible, 0x292878, 0xE5D4007Fu, 0xE3A00002u},       // ldrb r0, [r4, #0x7f] -> mov r0, #2
+    {ALBW::Cheats::Invincible, 0x53F420, 0x0A00000Du, 0xEA00000Du},       // beq -> b
+};
+constexpr uint32_t kRupees = 0x168B5FA8, kMaiamai = 0x168B5FB4, kEnergy = 0x168B9FC8;
+bool cheats_ok;
+uint16_t Rd16(uint32_t a) { uint16_t v; std::memcpy(&v, g_mem + a, 2); return v; }
+void ApplyCheats() {
+    if (!cheats_ok) return;
+    const uint32_t on = ALBW::Cheats::enabled.load(std::memory_order_relaxed);
+    static uint32_t told;
+    for (const auto& c : kCodeCheats) {
+        const uint32_t want = (on & c.flag) ? c.replacement : c.original;
+        if (rd32(c.address) != want) wr32(c.address, want);
+    }
+    {   // the energy gauge
+        static float full = 0.f;
+        static uint32_t seen_loads = ~0u;
+        const bool want = (on & ALBW::Cheats::InfiniteEnergy) != 0;
+        float v;
+        std::memcpy(&v, g_mem + kEnergy, 4);
+        const bool plausible = v >= 0.f && v <= 100000.f;
+        if (!want || !plausible) full = 0.f;
+        else if (full == 0.f || seen_loads != albw_state_loads()) {   // (just turned on, or a state loaded: the game's own full again)
+            seen_loads = albw_state_loads();
+            const float above = 100000.f;
+            std::memcpy(g_mem + kEnergy, &above, 4);
+            full = -1.f;   // (learned from the next frames)
+        } else if (full < 0.f) {
+            if (v < 100000.f) full = v;   // the game clamped it
+        } else {
+            if (v > full && v < 100000.f) full = v;
+            if (v < full) std::memcpy(g_mem + kEnergy, &full, 4);
+        }
+    }
+    if (on & ALBW::Cheats::MaxRupees) {
+        const uint16_t rupees = Rd16(kRupees), maiamai = Rd16(kMaiamai);
+        if (rupees < 9999 && maiamai <= 100) {
+            const uint16_t v = 9999;
+            std::memcpy(g_mem + kRupees, &v, 2);
+        }
+    }
+    if ((on ^ told) & (ALBW::Cheats::Invincible | ALBW::Cheats::InfiniteEnergy | ALBW::Cheats::MaxRupees)) {
+        std::fprintf(stderr, "[cheats] invincible %s, infinite energy %s, max rupees %s\n", (on & ALBW::Cheats::Invincible) ? "on" : "off",
+                     (on & ALBW::Cheats::InfiniteEnergy) ? "on" : "off", (on & ALBW::Cheats::MaxRupees) ? "on" : "off");
+        told = on;
+    }
+}
+}  // namespace
 extern "C" void albw_sm3dl_cheats_reset(void) {}
-extern "C" void albw_sm3dl_cheats_install(void) {}
+extern "C" void albw_sm3dl_cheats_install(void) {
+    uint32_t words[std::size(kCodeCheats)];
+    int n = 0;
+    for (const auto& c : kCodeCheats) {
+        if (rd32(c.address) != c.original) {
+            std::fprintf(stderr, "[cheats] the game's code is not as expected at 0x%06X: Invincible and Infinite energy are off\n", c.address);
+            return;
+        }
+        words[n++] = c.address;
+    }
+    rt_code_patchable(words, static_cast<uint32_t>(n));
+    cheats_ok = true;
+}
 extern "C" void albw_sm3dl_fixes_install(void) {}   // (the world's camera is not widened yet: see the status notes)
 
 // gsp.c, at a memory fill: the top screen's clear color (3DNewLand's world maps changed theirs; this game's is kept)

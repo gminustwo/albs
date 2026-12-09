@@ -49,6 +49,7 @@ void sr_get(SRd *r, void *d, size_t n) {
     memcpy(d, r->p + r->off, n); r->off += n;
 }
 
+static volatile unsigned state_loads;   /* (albw_state_loads) */
 static void section(SBuf *out, const char *tag, SBuf *body) {
     sb_put(out, tag, 4); uint64_t n = body->n; SB(out, n); if (body->n) sb_put(out, body->p, body->n);
     free(body->p); memset(body, 0, sizeof *body);
@@ -276,6 +277,7 @@ void albw_state_quick_load(void) {
     dsp_state_load(&dsp);
     fs_state_load(&fs);
     albw_cheats_reset();
+    state_loads++;   /* (albw/screen.cpp's cheats: the game's state is the state's now) */
     dsp_pause(0);
     gsp_release();
     k_state_resume();
@@ -284,6 +286,9 @@ void albw_state_quick_load(void) {
         : saves_put < 0 ? "Loaded, but the saves could not be put back (see the log)"
         : !has_saves ? "Loaded (an older quick save: the saves were left as they are)" : "Loaded");
 }
+
+/* the save states loaded so far (albw/screen.cpp: a cheat that learns the game's values learns them again) */
+unsigned albw_state_loads(void) { return state_loads; }
 
 /* PWR_ALBW_FINDSTR=<text>[|<text>...] (a test, with the hang report: PWR_HANG_AT): where those ASCII strings lie in the
    guest's memory (its committed pages), up to 40 each, with the 32 bytes before and after */

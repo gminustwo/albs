@@ -447,6 +447,8 @@ void PlayerSettings::Load(const QString& path) {
     infinite_energy = file.value(QStringLiteral("infinite_energy"), infinite_energy).toBool();
     stop_timer = file.value(QStringLiteral("stop_timer"), stop_timer).toBool();
     infinite_lives = file.value(QStringLiteral("infinite_lives"), infinite_lives).toBool();
+    invincible = file.value(QStringLiteral("invincible"), invincible).toBool();
+    max_rupees = file.value(QStringLiteral("max_rupees"), max_rupees).toBool();
     infinite_missiles = file.value(QStringLiteral("infinite_missiles"), infinite_missiles).toBool();
     infinite_aeion = file.value(QStringLiteral("infinite_aeion"), infinite_aeion).toBool();
 }
@@ -491,6 +493,8 @@ void PlayerSettings::Save(const QString& path) const {
     file.setValue(QStringLiteral("infinite_energy"), infinite_energy);
     file.setValue(QStringLiteral("stop_timer"), stop_timer);
     file.setValue(QStringLiteral("infinite_lives"), infinite_lives);
+    file.setValue(QStringLiteral("invincible"), invincible);
+    file.setValue(QStringLiteral("max_rupees"), max_rupees);
     file.setValue(QStringLiteral("infinite_missiles"), infinite_missiles);
     file.setValue(QStringLiteral("infinite_aeion"), infinite_aeion);
 }
@@ -552,7 +556,9 @@ void PlayerSettings::Publish() const {
                       (s.infinite_missiles ? Cheats::InfiniteMissiles : 0u) |
                       (s.infinite_aeion ? Cheats::InfiniteAeion : 0u) |
                       (s.stop_timer ? Cheats::StopTimer : 0u) |
-                      (s.infinite_lives ? Cheats::InfiniteLives : 0u);
+                      (s.infinite_lives ? Cheats::InfiniteLives : 0u) |
+                      (s.invincible ? Cheats::Invincible : 0u) |
+                      (s.max_rupees ? Cheats::MaxRupees : 0u);
     Cheats::damage_taken = Cheats::DamageChoice(Cheats::DamageTakenChoices, s.damage_taken);
     Cheats::damage_dealt = Cheats::DamageChoice(Cheats::DamageDealtChoices, s.damage_dealt);
 }
@@ -2134,8 +2140,16 @@ void Overlay::DrawMenu(float scale, bool appearing) {
             end_tab_item();
         }
         if (tab_item("Cheats", 6)) {
+            row("Invincible");
+            player_changed |= OnOff("##invincible", &p.invincible);
             default_focus();
-            Note("No cheats for A Link Between Worlds yet: infinite hearts, rupees and energy are on the way.");
+            Note("Link takes no damage: no hit, fall or trap takes a heart.");
+            row("Infinite energy");
+            player_changed |= OnOff("##energy", &p.infinite_energy);
+            Note("The purple gauge stays where it is: items, Merge and dashing use none of it.");
+            row("Max rupees");
+            player_changed |= OnOff("##rupees", &p.max_rupees);
+            Note("Your rupees are kept at 9999: what you spend comes back at once. Your save keeps the count.");
             end_tab_item();
         }
         if (l.report_tab && tab_item("Report", 7)) {

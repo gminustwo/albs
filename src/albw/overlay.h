@@ -74,6 +74,8 @@ struct PlayerSettings {
     bool infinite_aeion = false;
     bool stop_timer = false;   ///< aLinkBetweenScreens: a course's timer stands still (Cheats::StopTimer)
     bool infinite_lives = false;   ///< aLinkBetweenScreens: no life is lost (Cheats::InfiniteLives)
+    bool invincible = false;   ///< aLinkBetweenScreens: Link takes no damage (Cheats::Invincible)
+    bool max_rupees = false;   ///< aLinkBetweenScreens: the rupees kept at 9999 (Cheats::MaxRupees)
     int damage_taken = 100;   ///< alinkbetweenscreens: percent of a hit's damage Samus takes (Cheats::DamageTakenChoices)
     int damage_dealt = 100;   ///< alinkbetweenscreens: percent of a hit's damage enemies take (Cheats::DamageDealtChoices)
     int language = 1; ///< The game's text: a 3DS system language, one of Languages (alinkbetweenscreens)

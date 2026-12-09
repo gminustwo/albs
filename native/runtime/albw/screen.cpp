@@ -363,7 +363,8 @@ extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy
 // ---- the touch screen's controls on buttons (input.c, each VBlank) ----
 // - ZL (the pad's LT, the keyboard's M) pulls the touch screen up over the view in play (the map, the pins, the zoom,
 //   Gear and Items), and puts it away; so does B. While it is up the game gets no buttons: the sticks move the pointer,
-//   A or ZR (RT, C) touches where it points (held: a finger held, to drag a pin).
+//   A or ZR (RT, C) touches where it points (held: a finger held, to drag a pin), and L and R (LB, RB) touch Gear and
+//   Items.
 // - Over a menu of the touch screen (Items, Gear, the file select...) the game keeps its buttons; the right stick
 //   moves the pointer and ZR touches.
 // The mouse touches either directly (video.c, albw_panel_touch).
@@ -430,6 +431,25 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
         pointer_x = std::clamp(pointer_x.load() + mx * speed * static_cast<float>(dt), 0.f, 319.f);
         pointer_y = std::clamp(pointer_y.load() - my * speed * static_cast<float>(dt), 0.f, 239.f);
         pointer_moved = now;
+    }
+    // with the touch screen up, L and R (the pad's LB and RB) touch its Gear and Items buttons (their places in the
+    // first hours' layout and the later one, where Irene's bell is left of them)
+    static bool l_was, r_was;
+    static double tap_until;
+    static int tap_x, tap_y;
+    const bool l = (b & (1u << 9)) != 0, r = (b & (1u << 8)) != 0;
+    if (modal && ((l && !l_was) || (r && !r_was))) {
+        tap_x = l && !l_was ? 112 : 240;
+        tap_y = 225;
+        tap_until = now + 0.12;
+        std::fprintf(stderr, "[input] the touch screen's %s (%s)\n", tap_x == 112 ? "Gear" : "Items", tap_x == 112 ? "L" : "R");
+    }
+    l_was = l; r_was = r;
+    if (modal && now < tap_until) {
+        *buttons &= ~(kA | kB | kDpad | kCircle | (1u << 2) | (1u << 3) | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 11));
+        *x = tap_x;
+        *y = tap_y;
+        return 1;
     }
     const bool touch = (b & kZR) || (modal && (b & kA));
     if (modal) *buttons &= ~(kA | kB | kDpad | kCircle | (1u << 2) | (1u << 3) | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 11));

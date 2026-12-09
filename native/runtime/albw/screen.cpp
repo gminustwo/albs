@@ -112,7 +112,38 @@ bool PointerShown() { return OverlayShown() && (Seconds() - pointer_moved.load(s
 }  // namespace
 
 // ---- the scene (layered_fs.cpp, as the game reads a file whole) ----
-extern "C" void albw_scene_note(const char* path) { (void)path; }
+// An area's stage file read whole (layered_fs.cpp): World/Byaml/<area>_stage.byaml. The log says where the player went,
+// by the game's own area names (FieldDark18: Lorule's field, its area 18) and what they are.
+namespace {
+const char* AreaKind(const std::string& n) {
+    static const struct { const char* prefix; const char* what; } kinds[] = {
+        {"FieldLight", "Hyrule"}, {"FieldDark", "Lorule"}, {"IndoorLight", "a house in Hyrule"}, {"IndoorDark", "a house in Lorule"},
+        {"CaveLight", "a cave in Hyrule"}, {"CaveDark", "a cave in Lorule"}, {"AttractionLight", "a minigame in Hyrule"},
+        {"AttractionDark", "a minigame in Lorule"}, {"CrossBattle", "a StreetPass battle"}, {"Demo", "a cutscene"},
+        {"DungeonEast", "Eastern Palace"}, {"DungeonWind", "House of Gales"}, {"DungeonHera", "Tower of Hera"},
+        {"DungeonCastle", "Hyrule Castle"}, {"DungeonDark", "Dark Palace"}, {"DungeonWater", "Swamp Palace"},
+        {"DungeonDokuro", "Skull Woods"}, {"DungeonHagure", "Thieves' Hideout"}, {"DungeonKame", "Turtle Rock"},
+        {"DungeonSand", "Desert Palace"}, {"DungeonIce", "Ice Ruins"}, {"DungeonGanon", "Lorule Castle"},
+        {"DungeonBoss", "a boss's room"}, {"EnemyAttackL", "Treacherous Tower (Advanced)"},
+        {"EnemyAttackM", "Treacherous Tower (Intermediate)"}, {"EnemyAttackS", "Treacherous Tower (Beginner)"}};
+    for (const auto& k : kinds) if (n.rfind(k.prefix, 0) == 0) return k.what;
+    return "an area";
+}
+}  // namespace
+extern "C" void albw_scene_note(const char* path) {
+    static const char kStages[] = "World/Byaml/", kTail[] = "_stage.byaml";
+    if (path && *path == '/') path++;
+    if (!path || std::strncmp(path, kStages, sizeof kStages - 1)) return;
+    std::string name = path + sizeof kStages - 1;
+    if (name.size() <= sizeof kTail - 1 || name.compare(name.size() - (sizeof kTail - 1), sizeof kTail - 1, kTail)) return;
+    name.resize(name.size() - (sizeof kTail - 1));
+    std::lock_guard<std::mutex> guard(scene_lock);
+    if (name != scene_name) {
+        std::fprintf(stderr, "[state] area: %s (%s)\n", name.c_str(), AreaKind(name));
+        scene_name = name;
+    }
+    scene_kind.store(name.rfind("Demo", 0) == 0 ? ALBW_SCENE_DEMO : ALBW_SCENE_COURSE, std::memory_order_relaxed);
+}
 extern "C" int albw_scene(void) { return scene_kind.load(std::memory_order_relaxed); }
 extern "C" int albw_scene_name(char* out, int size) {
     std::lock_guard<std::mutex> guard(scene_lock);

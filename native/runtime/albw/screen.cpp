@@ -546,7 +546,49 @@ extern "C" void albw_sm3dl_cheats_install(void) {
     rt_code_patchable(words, static_cast<uint32_t>(n));
     cheats_ok = true;
 }
-extern "C" void albw_sm3dl_fixes_install(void) {}   // (the world's camera is not widened yet: see the status notes)
+// ---- the world's camera set up for the whole view ----
+// Each frame the game gives its world camera (0x1630B6A0 in play: near 0.2, far 5000) its frustum at the near plane as
+// arguments, s0-s3 = top, bottom, left, right: to 0x494EAC, which keeps them, and to 0x57EFC0, which builds the
+// projection the world's shaders get (c86-c89: 20 degrees up the screen at 5:3). With widescreen (and "Draw only the
+// 3DS's view" off) a 5:3 frustum's left and right are moved out on entry to both by the view's aspect over the 3DS's, so
+// the game draws, and culls, for the whole view; the renderer keeps the picture's shape (pica_sw.c pica_world_gain: the
+// aspect the projection was made for, across alone). Other frusta (its menus' cameras, a 4:3 one) are left alone.
+// OFF by default (PWR_ALBW_WIDE_CAMERA=1 turns it on, a test): checked 2026-12-08 at 32:9 by Link's house and at Lorule
+// Castle, the game already sends its terrain well past the 3DS's view (the renderer's squeeze shows it all, out to the
+// river), and widened, a full-screen light pass sized to the game's own view left the sides darker (~170 against ~200).
+namespace {
+constexpr uint32_t kSetFrustum = 0x494EAC, kBuildProjection = 0x57EFC0;
+float Fs(uint32_t w) { float f; std::memcpy(&f, &w, 4); return f; }
+uint32_t Ws(float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; }
+void WidenFrustum(CPU* c) {
+    if (!P::enabled.load(std::memory_order_relaxed) || P::original.load(std::memory_order_relaxed) ||
+        !P::wide_culling.load(std::memory_order_relaxed)) return;
+    const float native = 400.f / 240.f, view = P::view_aspect.load(std::memory_order_relaxed);
+    if (!(view > native + .01f)) return;
+    const float t = Fs(c->s[0]), b = Fs(c->s[1]), l = Fs(c->s[2]), r = Fs(c->s[3]);
+    if (!(t - b > 0.f) || !(r - l > 0.f) || std::fabs((r - l) / (t - b) - native) > .01f) return;
+    const float g = view / native, mid = (l + r) * .5f, half = (r - l) * .5f * g;
+    c->s[2] = Ws(mid - half);
+    c->s[3] = Ws(mid + half);
+}
+}  // namespace
+extern "C" void albw_sm3dl_fixes_install(void) {
+    const char* on = std::getenv("PWR_ALBW_WIDE_CAMERA");
+    if (!on || *on != '1') { std::fprintf(stderr, "albw: the world's camera at the 3DS's view (its draws beyond it shown; PWR_ALBW_WIDE_CAMERA=1 widens it)\n"); return; }
+    // (both functions' first instructions as this game has them: add r2, r0, #0x9c (the frustum's place); vldr s0, [r0, #0xa8])
+    if (rd32(kSetFrustum) != 0xE280209Cu) {
+        std::fprintf(stderr, "albw: the camera's frustum is not set where this game sets it: the world's camera is the 3DS's\n");
+        return;
+    }
+    if (rd32(kBuildProjection) != 0xED900A2Au) {
+        std::fprintf(stderr, "albw: the camera's projection is not built where this game builds it: the world's camera is the 3DS's\n");
+        return;
+    }
+    rt_add_call_hook(kSetFrustum, WidenFrustum);
+    rt_add_call_hook(kBuildProjection, WidenFrustum);
+    std::fprintf(stderr, "albw: the world's camera is set up for the whole view (0x%06X, 0x%06X)\n", kSetFrustum, kBuildProjection);
+}
+
 
 // gsp.c, at a memory fill: the top screen's clear color (3DNewLand's world maps changed theirs; this game's is kept)
 extern "C" uint32_t albw_top_clear(uint32_t value) { return value; }

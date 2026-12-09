@@ -58,14 +58,18 @@ extern "C" void albw_hooklog_install(void) {
                 char* x;
                 const uint32_t off = static_cast<uint32_t>(std::strtoul(f, &x, 16));
                 const int n = *x == ':' ? std::atoi(x + 1) : 8;
-                std::fprintf(stderr, "hooklog:   r0+%x:", off);
-                for (int i = 0; i < n && i < 32; i++) {
-                    float v;
-                    const uint32_t w = rd32(c->r[0] + off + 4u * static_cast<uint32_t>(i));
-                    std::memcpy(&v, &w, 4);
-                    std::fprintf(stderr, " %g", v);
+                for (int reg = 0; reg < 3; reg++) {   // (r0, r1 and r2 where they point into memory)
+                    const uint32_t base = c->r[reg];
+                    if (base < 0x00100000u || base >= 0x20000000u) continue;
+                    std::fprintf(stderr, "hooklog:   r%d+%x:", reg, off);
+                    for (int i = 0; i < n && i < 32; i++) {
+                        float v;
+                        const uint32_t w = rd32(base + off + 4u * static_cast<uint32_t>(i));
+                        std::memcpy(&v, &w, 4);
+                        std::fprintf(stderr, " %g", v);
+                    }
+                    std::fprintf(stderr, "\n");
                 }
-                std::fprintf(stderr, "\n");
             }
         });
     }

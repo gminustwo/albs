@@ -44,6 +44,7 @@ struct PlayerSettings {
     bool show_abilities = true;
     bool hud_within_16_9 = false; ///< Ultrawide: the HUD at the corners of the view's middle 16:9
     bool show_hud = true; ///< The HUD in play (hearts, energy, rupees, the action prompt, counters); off: left out
+    bool show_items = true; ///< The equipped items (the touch screen's X, Y and B) in the view's upper left in play
     float hud_size = 1.f; ///< The HUD in play at this size (.5 to 1), each piece toward its corner
     float panel_scale = 1.f;
     bool fit_pause = true;  ///< The pause screen laid out over the whole window, its pieces keeping their shape

@@ -417,6 +417,7 @@ void PlayerSettings::Load(const QString& path) {
     show_abilities = file.value(QStringLiteral("show_abilities"), show_abilities).toBool();
     hud_within_16_9 = file.value(QStringLiteral("hud_within_16_9"), hud_within_16_9).toBool();
     show_hud = file.value(QStringLiteral("show_hud"), show_hud).toBool();
+    show_items = file.value(QStringLiteral("show_items"), show_items).toBool();
     hud_size = std::clamp(file.value(QStringLiteral("hud_size"), hud_size).toFloat(), .5f, 1.f);
     panel_scale = file.value(QStringLiteral("panel_scale"), panel_scale).toFloat();
     fit_pause = file.value(QStringLiteral("fit_pause"), fit_pause).toBool();
@@ -470,6 +471,7 @@ void PlayerSettings::Save(const QString& path) const {
     file.setValue(QStringLiteral("show_abilities"), show_abilities);
     file.setValue(QStringLiteral("hud_within_16_9"), hud_within_16_9);
     file.setValue(QStringLiteral("show_hud"), show_hud);
+    file.setValue(QStringLiteral("show_items"), show_items);
     file.setValue(QStringLiteral("hud_size"), hud_size);
     file.setValue(QStringLiteral("panel_scale"), panel_scale);
     file.setValue(QStringLiteral("fit_pause"), fit_pause);
@@ -537,6 +539,7 @@ void PlayerSettings::Publish() const {
     P::show_abilities = s.show_abilities;
     P::hud_within_16_9 = s.hud_within_16_9;
     P::show_hud = s.show_hud;
+    P::show_items = s.show_items;
     P::hud_size = s.hud_size;
     P::panel_scale = s.panel_scale;
     P::fit_pause = s.fit_pause;
@@ -2214,6 +2217,9 @@ void Overlay::DrawMenu(float scale, bool appearing) {
             if (!original) default_focus();
             Note("The hearts, the energy gauge, the rupees, the action prompt (A: Pick up, Throw...) and the counters "
                  "that come up in play. Off: the picture alone; dialogs and the game's messages still show.");
+            row("Equipped items");
+            player_changed |= OnOff("##showitems", &p.show_items);
+            Note("The items on X and Y and the sword on B, from the touch screen, in a row under the rupees.");
             row("HUD size");
             player_changed |= ImGui::SliderFloat("##hudsize", &p.hud_size, .5f, 1.f, "%.2f");
             Note("Those pieces smaller, each toward its corner (1: as the game draws them).");

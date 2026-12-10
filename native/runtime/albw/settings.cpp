@@ -41,6 +41,7 @@ void PlayerSettings::Load(const std::string& path) {
     flag("show_abilities", show_abilities);
     flag("hud_within_16_9", hud_within_16_9);
     flag("show_hud", show_hud);
+    flag("show_items", show_items);
     number("hud_size", hud_size);
     hud_size = std::clamp(hud_size, .5f, 1.f);
     number("panel_scale", panel_scale);
@@ -125,6 +126,7 @@ void PlayerSettings::Save(const std::string& path) const {
     flag("show_abilities", show_abilities);
     flag("hud_within_16_9", hud_within_16_9);
     flag("show_hud", show_hud);
+    flag("show_items", show_items);
     number("hud_size", hud_size);
     number("panel_scale", panel_scale);
     flag("fit_pause", fit_pause);

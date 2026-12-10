@@ -110,7 +110,8 @@ The settings menu (F1, Back + Start) has these tabs:
   resolution, anisotropic filtering, upscaling, frame rate (60, 90, 120, 144), V-Sync, the FPS
   counter, the menu's size; for slower computers, power-saving waits, drawing only the 3DS's
   view and the graphics API (Vulkan or OpenGL).
-- **HUD**: the HUD shown or hidden, and its size; the HUD within the middle 16:9 on ultrawide screens; the
+- **HUD**: the HUD shown or hidden, and its size; the equipped items (the touch screen's X, Y
+  and B slots, with their buttons' symbols) in a row under the rupees in play, on by default; the HUD within the middle 16:9 on ultrawide screens; the
   size of the touch-screen menus drawn over the game and how much the game behind them is
   darkened.
 - **TEXTURES**: texture packs (in `user/mods/textures/`, the first listed wins), the ALBW 4K

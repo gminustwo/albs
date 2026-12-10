@@ -92,6 +92,8 @@ inline std::atomic<bool> show_abilities{true};
 inline std::atomic<bool> hud_within_16_9{false};
 /// The HUD in play: the hearts, the energy gauge, the rupees, the action prompt and the counters (off: left out).
 inline std::atomic<bool> show_hud{true};
+/// The equipped items (the touch screen's X, Y and B slots) in the view's upper left in play (albw/screen.cpp).
+inline std::atomic<bool> show_items{true};
 /// The HUD in play at this size (.5 to 1): each group at the view's sides toward its corner (pica_sw.c).
 inline std::atomic<float> hud_size{1.f};
 

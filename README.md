@@ -22,10 +22,10 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
 
 - **One screen**: the touch screen's menus (its dialogs, the file select's screens) are drawn in
   the middle of the view while they're open; Items and Gear sit beside their descriptions (Gear's
-  panel at the left with the description at the right, Items the other way round) with the Close
-  bar in the middle; the file select's three files over the game's picture, above the panel of
+  panel at the left with the description beside it, Items the other way round), with the Close
+  bar in the middle and nothing behind them darkened; the file select's three files over the game's picture, above the panel of
   the chosen file. In play the energy gauge and the hearts run along the view's top at its left
-  (70% size), the rupees are at the lower left with the items on X and Y above them, the game's
+  (70% size), the rupees are at the lower left with the items on X and Y beside them, the game's
   counters (its own rupee count left out) at the top's middle, and its prompts keep the lower
   right. A cutscene's **Skip** (Start brings it up) shows over the picture, and **A** or **Start**
   takes it. **Back** pulls the touch screen up over the view (the map, its pins and zoom; Irene's
@@ -35,8 +35,8 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
   touch screen does is out of reach.
   A new file's **Rename** opens a name box over the game (the 3DS's keyboard, typed on yours).
   **3DS mode** shows the game as the 3DS does instead: both screens, the mouse as the stylus.
-- **60 FPS as the game runs it, and 90, 120 or 144 FPS** by frame interpolation (pictures
-  between the game's frames).
+- **60 FPS as the game runs it, and 90, 120 or 144 FPS (experimental)** by frame interpolation
+  (pictures between the game's frames).
 - **Up to 4K internal resolution** (9x, 2160 lines) and beyond, FSR 1 upscaling, FXAA,
   anisotropic filtering, video presets; Vulkan or OpenGL.
 - **HDR** (HDR10 or scRGB), with highlight and paper-white levels and a reset.
@@ -64,11 +64,11 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
    `~/Library/Application Support/alinkbetweenscreens`, or in a `user` folder you make beside
    `alinkbetweenscreens.app`). The Mac app is not notarized: the first time, choose **Open
    Anyway** in System Settings, Privacy & Security.
-3. Start `alinkbetweenscreens.exe` (or the AppImage). In the launcher's GAME tab, choose your
+3. Start `albs.exe` (or the AppImage). In the launcher's GAME tab, choose your
    decrypted dump of **The Legend of Zelda: A Link Between Worlds (USA)**: a `.3ds`, `.cci`,
    `.cxi` or `.zcci` file. The launcher checks it and builds the native code (a few minutes,
    once).
-4. Press **Play**. `alinkbetweenscreens-direct.exe`, which the launcher writes beside the
+4. Press **Play**. `albs-direct.exe`, which the launcher writes beside the
    program, starts the game without the launcher; so does **Skip the launcher**.
 
 Other releases of the game (Europe, Japan) are not supported yet: the launcher says so when it
@@ -167,7 +167,7 @@ settings lists your session logs by date and time and opens the form. What to ha
   overwrites it: if you started the game again afterwards, pick the right one by its date
   and time, and drag it into the issue. It's in the `logs` folder of your user folder
   (**Open the user folder** in the launcher opens it):
-  - Windows: `user\logs` next to `alinkbetweenscreens.exe` (or `%LOCALAPPDATA%\alinkbetweenscreens\user\logs` if
+  - Windows: `user\logs` next to `albs.exe` (or `%LOCALAPPDATA%\alinkbetweenscreens\user\logs` if
     that folder can't be written)
   - Steam Deck / Linux: `user/logs` beside the AppImage (or
     `~/.local/share/alinkbetweenscreens/user/logs` if that folder can't be written)
@@ -203,7 +203,7 @@ libpng with zlib. The version is `ALBW_NATIVE_VERSION` in `native/CMakeLists.txt
 ```sh
 pacman -S --needed mingw-w64-ucrt-x86_64-{gcc,cmake,ninja,SDL2,zstd,libpng,vulkan-headers,vulkan-loader,shaderc}
 cmake -S native -B build -G Ninja && cmake --build build -j 8
-build/alinkbetweenscreens.exe                      # from the UCRT64 shell; its user folder is build/user
+build/albs.exe                      # from the UCRT64 shell; its user folder is build/user
 python tools/package/windows.py build    # -> dist/alinkbetweenscreens-<version>-windows-x64.zip
 ```
 

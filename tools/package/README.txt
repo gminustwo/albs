@@ -16,7 +16,7 @@ You need
 
 First start
 -----------
-1. Windows: unpack the zip anywhere you can write to and start alinkbetweenscreens.exe.
+1. Windows: unpack the zip anywhere you can write to and start albs.exe.
    Linux / Steam Deck: make the AppImage executable and start it.
    macOS (Apple Silicon, macOS 13 or newer): unzip it and open alinkbetweenscreens.app. It is not
    notarized: the first time, choose "Open Anyway" in System Settings, Privacy & Security.
@@ -27,7 +27,7 @@ First start
 The same menu opens in the game with F1, or Back + Start on a controller. The launcher comes
 back when the game closes.
 
-alinkbetweenscreens-direct.exe, beside alinkbetweenscreens.exe, starts the game straight away, without the
+albs-direct.exe, beside albs.exe, starts the game straight away, without the
 launcher: use it for a desktop shortcut, Steam or a frontend. When the game cannot start yet
 (no game file, or the native code needs building), it opens the launcher. On Linux the
 launcher makes alinkbetweenscreens-direct.sh beside the AppImage once the native code is built.
@@ -54,7 +54,7 @@ kept. "What's new" opens the release's page.
 Your files
 ----------
 Everything goes in the user folder ("Open the user folder" on the GAME tab): user\ beside
-alinkbetweenscreens.exe, user/ beside the AppImage on Linux, ~/Library/Application Support/alinkbetweenscreens
+albs.exe, user/ beside the AppImage on Linux, ~/Library/Application Support/alinkbetweenscreens
 on a Mac (or a user folder you make beside alinkbetweenscreens.app). It holds your saves
 (native-save/savedata/GameData.bin), settings, logs, save states, the native code and its
 build tools. To bring saves from a 3DS or an emulator, use "Import saves..." and choose the

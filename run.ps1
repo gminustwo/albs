@@ -1,12 +1,12 @@
-# Plays from run\: starts build\alinkbetweenscreens.exe there with the options the emulator-based build's launcher passes, and
+# Plays from run\: starts build\albs.exe there with the options the emulator-based build's launcher passes, and
 # starts it again when its menu's Restart asks (exit code 75). More alinkbetweenscreens options go after the named ones.
 #   .\run.ps1 [-Resolution 1..10] [-Fps 30|60|90|120|144] [-Fullscreen] [-NoVsync] [alinkbetweenscreens options...]
 param([int]$Resolution = 9, [int]$Fps = 0, [switch]$Fullscreen, [switch]$NoVsync,
       [Parameter(ValueFromRemainingArguments = $true)] [string[]]$Rest)
 $root = $PSScriptRoot
-$exe = Join-Path $root 'build\alinkbetweenscreens.exe'
+$exe = Join-Path $root 'build\albs.exe'
 $run = Join-Path $root 'run'
-if (-not (Test-Path $exe)) { throw "No build\alinkbetweenscreens.exe: cmake -S native -B build -G Ninja; cmake --build build -j 8" }
+if (-not (Test-Path $exe)) { throw "No build\albs.exe: cmake -S native -B build -G Ninja; cmake --build build -j 8" }
 if (-not (Test-Path (Join-Path $run 'user\albw\recomp\albw_aot.dll'))) { throw "No run\user\albw\recomp\albw_aot.dll: see README (The game's code)" }
 $env:PATH = 'C:\msys64\ucrt64\bin;' + $env:PATH   # SDL2, libpng, zlib, the C++ runtime
 $opts = @('--layout=single', '--scale=3', "--resolution=$Resolution", '--filter=fsr')

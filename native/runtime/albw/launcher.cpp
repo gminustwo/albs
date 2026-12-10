@@ -10,7 +10,7 @@
 //     launcher hides until it ends and starts it again when its menu's Restart asks (exit code 75);
 //   - updates: a newer release on GitHub, offered when the launcher starts and put in place of this installation's own
 //     files (the updates section below);
-//   - the direct start: once the native code is built, alinkbetweenscreens-direct.exe beside the program (alinkbetweenscreens-direct.sh
+//   - the direct start: once the native code is built, albs-direct.exe beside the program (alinkbetweenscreens-direct.sh
 //     beside the AppImage, alinkbetweenscreens-direct.app beside alinkbetweenscreens.app) starts the game without the launcher (the
 //     direct start section below); Skip the launcher (under Play) plays so when the program itself is started, and the
 //     game's menu has Quit to the launcher there (PlayWithoutLauncher; --launcher opens the launcher all the same);
@@ -2230,11 +2230,14 @@ std::string InstallWindows(const fs::path& zip) {
     if (tar.empty()) return "Unpacking needs tar, which this system does not have.";
     UpdateStatus(Snapshot::Update::Working, "Unpacking");
     if (!UpdateTool({tar, "-xf", Utf8(zip), "-C", Utf8(unpacked)})) return "The download could not be unpacked.";
-    fs::path root;   // the package's folder: the one with alinkbetweenscreens.exe
-    if (fs::is_regular_file(unpacked / "alinkbetweenscreens.exe", e)) root = unpacked;
+    fs::path root;   // the package's folder: the one with albs.exe (alinkbetweenscreens.exe before 0.1.0q)
+    const auto has_program = [&](const fs::path& d) {
+        return fs::is_regular_file(d / "albs.exe", e) || fs::is_regular_file(d / "alinkbetweenscreens.exe", e);
+    };
+    if (has_program(unpacked)) root = unpacked;
     else
         for (const auto& entry : fs::directory_iterator(unpacked, e))
-            if (fs::is_regular_file(entry.path() / "alinkbetweenscreens.exe", e)) root = entry.path();
+            if (has_program(entry.path())) root = entry.path();
     if (root.empty() || !fs::is_regular_file(root / "recomp" / "tools" / "albw" / "recomp" / "build_module.py", e))
         return "The download is not a aLinkBetweenScreens package.";
     std::vector<fs::path> files;   // relative to the package
@@ -2273,7 +2276,7 @@ std::string InstallWindows(const fs::path& zip) {
             stale.push_back(entry.path());
     for (const auto& p : stale) fs::rename(p, OldName(p), e);
     UpdateLog("installed " + std::to_string(files.size()) + " files into " + Utf8(install));
-    S.restart_into = install / "alinkbetweenscreens.exe";
+    S.restart_into = install / (fs::is_regular_file(install / "albs.exe", e) ? "albs.exe" : "alinkbetweenscreens.exe");
     return {};
 }
 #elif defined(__APPLE__)
@@ -3235,7 +3238,7 @@ void CancelReport() {
 
 // ---- the direct start: the game without the launcher ----
 // Once the native code is built (CheckCode finds it ready), the launcher writes a program beside itself that starts the
-// game directly: alinkbetweenscreens-direct.exe on Windows (runtime/win/direct.c, inside this program as resource 200),
+// game directly: albs-direct.exe on Windows (runtime/win/direct.c, inside this program as resource 200),
 // alinkbetweenscreens-direct.sh beside the AppImage on Linux, or alinkbetweenscreens-direct.app beside alinkbetweenscreens.app on macOS (an app
 // whose program is a shell script; DirectPath is that script). Each runs this program with --direct (albw_launcher_direct): Play
 // without the launcher's window, Restart included (PlayWithoutLauncher, as Skip the launcher plays it); while the game
@@ -3248,7 +3251,7 @@ constexpr const char* DirectApp = "alinkbetweenscreens-direct.app";
 #endif
 fs::path DirectPath() {
 #ifdef _WIN32
-    return ExePath().parent_path() / "alinkbetweenscreens-direct.exe";
+    return ExePath().parent_path() / "albs-direct.exe";
 #elif defined(__APPLE__)
     const fs::path bundle = AppBundle();
     return bundle.empty() ? fs::path{} : bundle.parent_path() / DirectApp / "Contents" / "MacOS" / "alinkbetweenscreens-direct";
@@ -4092,7 +4095,7 @@ extern "C" int albw_launcher_main(int may_skip) {
     return Launcher();
 }
 
-// main.c, --direct (alinkbetweenscreens-direct.exe, the direct start section): Play at once, without the launcher's window, and
+// main.c, --direct (albs-direct.exe, the direct start section): Play at once, without the launcher's window, and
 // again when the game's Restart asks; the game's exit code. The launcher in its place as PlayWithoutLauncher says.
 // RecompLauncher's Play (recomplauncher.json's start) gives the game file the player chose there (`game`, kept as the
 // launcher's choice) and the player's launch options there (`extra`, after the launcher's own options for the game).

@@ -453,31 +453,18 @@ extern "C" int albw_equip_panel(float* k, float* oy, float* ox) {
     if (sp.side < 0 && P::hearts_top.load(std::memory_order_relaxed))
         ceil_x -= 8.f / 120.f + .83f * std::clamp(P::hearts_size.load(std::memory_order_relaxed), .5f, 1.f);   // (the gauge's height)
     const float h = (kPanelX1 - kPanelX0) * sx, cx = (kPanelX0 + kPanelX1) * .5f, cy = (kPanelY0 + kPanelY1) * .5f;
-    const float s = std::clamp((ceil_x - floor_x) / h, .3f, sp.s), hh = h * .5f * s;
-    const float tx = std::clamp(cx * sx * s, floor_x + hh, std::max(floor_x + hh, ceil_x - hh));
+    // Gear: the description smaller beside the menu, a gap between, and up and down in the view's middle (at the right
+    // edge, it sat far from the middle of the view: 2026-12-10, the user); Items: at the left edge, under the hearts
+    const float fit = sp.side > 0 ? .85f * sp.s : sp.s;
+    const float s = std::clamp((ceil_x - floor_x) / h, .3f, fit), hh = h * .5f * s;
+    const float tx = std::clamp(sp.side > 0 ? 0.f : cx * sx * s, floor_x + hh, std::max(floor_x + hh, ceil_x - hh));
     const float half = (kPanelY1 - kPanelY0) * .5f * sy * s, m = kSplitMargin / 200.f;
-    const float ty = sp.side > 0 ? -1.f + m + half : 1.f - m - half;   // (its middle across: the right for Gear, the left for Items)
+    const float menu_right = place[1] / 200.f - 1.f;   // (the menu's right edge, clip y: the buffer's along runs right to left)
+    const float ty = sp.side > 0 ? menu_right - 2.f * m - half : 1.f - m - half;   // (its middle across)
     *k = s;
     *oy = ty - cy * sy * s;
     *ox = tx - cx * sx * s;
     return 1;
-}
-// pica.c overlay_replay: the description panel's box (top-screen buffer pixels: across the 240, along the 400), left out
-// of the darkening behind the menus while it is drawn (it was darkened with the game behind it, the menu beside it
-// bright: 2026-12-10, the user's clip at 47 s)
-// (its frame's box as pica_sw.c placed it, 3 pixels in: the frame's textures have a margin; and its corners cut at 45
-// degrees, about 18 of the 3DS's pixels each way, darkened too: cut, across and along)
-extern "C" int pica_equip_panel_box(float r[4]);
-extern "C" int albw_overlay_undimmed(float r[4], float cut[2]) {
-    float k = 1.f, oy = 0.f, ox = 0.f;
-    if (!pica_equip_panel_box(r) || !albw_equip_panel(&k, &oy, &ox)) return 0;
-    float sx = 1.f, sy = 1.f;
-    albw_ui_scale(&sx, &sy);
-    constexpr float in = 3.f;
-    r[0] += in; r[1] += in; r[2] -= in; r[3] -= in;
-    cut[0] = std::max(0.f, 18.f * sx * k - in);
-    cut[1] = std::max(0.f, 18.f * sy * k - in);
-    return r[2] > r[0] && r[3] > r[1];
 }
 // pica.c pica_overlay_skip: a draw of the touch screen moved on its own (top-screen buffer pixels: the return along the
 // 400, dx across the 240): the Items and Gear screens' Close bar and its text, in the view's middle while the menu is at a
@@ -527,7 +514,9 @@ extern "C" int albw_overlay_hidden_texture(uint32_t key, float x0, float x1, flo
         if ((y0 + y1) * .5f < kHeaderBottom || x1 <= 0.f || x0 >= 320.f) return 1;   // the header's text; anything out of sight
     }
     if (const Equip e = EquipScreen(); e != Equip::None) {
-        if (key == kWoodFrame || key == kGearWood || key == kCloseStrip) return 1;
+        // (the Gear screen's own wood grain, its boxes and frames, is kept: left out, the screen lost its design,
+        // 2026-12-10, the user's zelda6.png)
+        if (key == kWoodFrame || key == kCloseStrip) return 1;
         if (e == Equip::Items && (key == kRupee || key == kFont) && x0 > 250.f && y1 < 34.f) return 1;   // the rupee count
     }
     return 0;
@@ -615,7 +604,10 @@ extern "C" int albw_overlay_place(float place[4], float* dim) {
         static float shown = -1.f;
         static double last;
         const double now = Seconds();
-        const float want = list || SkipShown() ? 0.f : std::clamp(P::menu_backdrop.load(std::memory_order_relaxed), 0.f, 1.f);
+        // (nothing darkened behind Items and Gear beside their descriptions: the 3DS's top screen is not darkened there,
+        // and the darkening easing in, a hole in it round the description flashing bright as the description faded, and it
+        // dropping as the menu closed were a "heartbeat", 2026-12-10, the user)
+        const float want = list || SkipShown() || EquipSplit().side ? 0.f : std::clamp(P::menu_backdrop.load(std::memory_order_relaxed), 0.f, 1.f);
         if (shown < 0.f || now - last > .5) shown = want;
         else {
             const float step = static_cast<float>((now - last) / .2);
@@ -746,15 +738,19 @@ extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy
     float ex = 1.f, ey = 1.f;
     albw_ui_edges(&ex, &ey);   // (with "HUD within 16:9", the middle 16:9's edge)
     const bool low = P::hearts_top.load(std::memory_order_relaxed);
-    if (group == 1 || group == 2) {   // the slots in a row by the rupees, their middles on one line, X at the left
-        const float ring = 2.f * 25.f * kSlotScale / 120.f;                // the X ring's height (clip)
-        const float off = (kHudBottom + kHudPx + 6.f) / 120.f + ring * .5f;   // the row's middle from the edge
-        const float pitch = 70.f * kSlotScale / 200.f * uy;                // slot to slot (clip, across)
-        *dx0 = (low ? -1.f + off : 1.f - off) - h * .5f;
-        *dy0 = ey - kHudSide / 200.f * uy - (group - 1) * pitch - wy;   // (its left edge, a pitch on from the one before)
+    // the slots in a row to the right of the rupees (not above them: 2026-12-10, the user), the rupees' middle on the
+    // row's, the row kHudBottom from the view's edge; X at the left (the rupees are placed first: hud_replay's group 0)
+    static float rupee_right = 0.f;   // (the rupees' right edge, clip y)
+    const float ring = 2.f * 25.f * kSlotScale / 120.f;                       // the X ring's height (clip)
+    const float mid = (kHudBottom / 120.f + ring * .5f) * (low ? 1.f : -1.f) + (low ? -1.f : 1.f);   // the row's middle
+    if (group == 1 || group == 2) {
+        const float pitch = 70.f * kSlotScale / 200.f * uy;                   // slot to slot (clip, across)
+        *dx0 = mid - h * .5f;
+        *dy0 = rupee_right - 10.f / 200.f * uy - (group - 1) * pitch - wy;   // (its left edge, a pitch on from the one before)
     } else {
-        *dx0 = low ? -1.f + kHudBottom / 120.f : 1.f - kHudBottom / 120.f - h;   // (kHudBottom from the bottom or the top)
+        *dx0 = mid - h * .5f;
         *dy0 = ey - kHudSide / 200.f * uy - wy;   // (its left edge kHudSide in from the view's left)
+        rupee_right = *dy0;
     }
     if (!low) pica_hud_top_left_note(*dy0);
 }

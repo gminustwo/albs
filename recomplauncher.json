@@ -13,13 +13,13 @@
         }
     ],
     "prepare": {
-        "program": ["alinkbetweenscreens.exe", "alinkbetweenscreens.app", "alinkbetweenscreens-x86_64.AppImage"],
+        "program": ["albs.exe", "alinkbetweenscreens.app", "alinkbetweenscreens-x86_64.AppImage"],
         "args": ["--prepare", "--game={input:game}", "--done={data}/alinkbetweenscreens.prepared"],
         "label": "Building the game's native code from your dump (a few minutes, once; the build tools are about 105 MB)",
         "done": ["{data}/alinkbetweenscreens.prepared"]
     },
     "start": {
-        "program": ["alinkbetweenscreens.exe", "alinkbetweenscreens.app", "alinkbetweenscreens-x86_64.AppImage"],
+        "program": ["albs.exe", "alinkbetweenscreens.app", "alinkbetweenscreens-x86_64.AppImage"],
         "args": ["--direct", "--game={input:game}"]
     },
     "saves": ["{data}/user/native-save/savedata"],

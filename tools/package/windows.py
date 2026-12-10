@@ -2,7 +2,7 @@
 
   python tools/package/windows.py [build folder]      (default: build; MSYS2 UCRT64 in C:/msys64)
 
-The zip holds alinkbetweenscreens.exe, alinkbetweenscreens-direct.exe (the game without the launcher), the MSYS2 libraries it needs
+The zip holds albs.exe, albs-direct.exe (the game without the launcher), the MSYS2 libraries it needs
 (SDL2, libpng, zlib, the GCC runtime, shaderc: the vertex shader compiler), recomp/ (the recompiler that builds the native code from the player's dump:
 tools/albw/recomp/bundle_files.txt, same layout), recomplauncher.json (RecompLauncher's profile), README.txt and the licenses. No game code or data: the player's dump, the code made from it, saves and settings all
 go in the user folder the program makes beside itself.
@@ -21,7 +21,7 @@ MSYS = pathlib.Path(os.environ.get('MSYS2_ROOT', r'C:\msys64'))
 
 def main():
     build = ROOT / (sys.argv[1] if len(sys.argv) > 1 else 'build')
-    exe = build / 'alinkbetweenscreens.exe'
+    exe = build / 'albs.exe'
     if not exe.is_file():
         sys.exit(f'{exe}: build it first (cmake -S native -B build -G Ninja; cmake --build build -j 8)')
     version = re.search(r'set\(ALBW_NATIVE_VERSION "([^"]+)"\)', (ROOT / 'native/CMakeLists.txt').read_text()).group(1)
@@ -50,13 +50,13 @@ def main():
     shutil.copy2(shaderc, out / shaderc.name)
     subprocess.run([str(MSYS / 'ucrt64/bin/strip.exe'), '-s', str(out / shaderc.name)], check=True, env=env)
 
-    # alinkbetweenscreens-direct.exe (runtime/win/direct.c, static and stripped already): in the zip from the start, so a
+    # albs-direct.exe (runtime/win/direct.c, static and stripped already): in the zip from the start, so a
     # shortcut, Steam or a frontend can point at it before the first build (until then it opens the launcher). The
-    # launcher writes the copy inside alinkbetweenscreens.exe (resource 200) when the file differs: the same bytes, or it would
+    # launcher writes the copy inside albs.exe (resource 200) when the file differs: the same bytes, or it would
     # replace this one on every first start
-    direct = build / 'direct' / 'alinkbetweenscreens-direct.exe'
+    direct = build / 'direct' / 'albs-direct.exe'
     if not direct.is_file():
-        sys.exit(f'{direct}: missing (it is built with alinkbetweenscreens.exe)')
+        sys.exit(f'{direct}: missing (it is built with albs.exe)')
     if direct.read_bytes() not in exe.read_bytes():
         sys.exit(f'{direct}: not the one inside {exe.name} (rebuild: cmake --build {build.name})')
     shutil.copy2(direct, out / direct.name)

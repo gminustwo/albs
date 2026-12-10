@@ -1102,24 +1102,11 @@ static float ll_top = -1e9f, ll_top_now = -1e9f, ll_bot = 1e9f, ll_bot_now = 1e9
    clip at 13 s.) */
 static float hh_top = -1e9f, hh_top_now = -1e9f;
 static unsigned ll_frame = ~0u;
-/* the Items or Gear screen's description panel placed in this frame or the one before (pica.c overlay_replay: the game
-   behind the menus darkened all but it) */
-static unsigned equip_panel_frame = ~0u - 8;
-static float panel_box[4], panel_box_now[4] = { 1e9f, -1e9f, 1e9f, -1e9f };   /* (its wide draws' box as placed: x0, x1, y0, y1) */
-int pica_equip_panel_shown(void) { return equip_panel_frame == g_pica_ui_frame || equip_panel_frame + 1 == g_pica_ui_frame; }
-/* ...and its box (top-screen buffer pixels: x0, y0 across and along, x1, y1), its frame's as drawn */
-int pica_equip_panel_box(float r[4]) {
-    if (!pica_equip_panel_shown() || !(panel_box[1] > panel_box[0])) return 0;
-    r[0] = (panel_box[0] + 1.f) * 120.f; r[2] = (panel_box[1] + 1.f) * 120.f;
-    r[1] = (panel_box[2] + 1.f) * 200.f; r[3] = (panel_box[3] + 1.f) * 200.f;
-    return 1;
-}
+
 static void hud_layout_frame(void) {
     if (ll_frame == g_pica_ui_frame) return;
     ll_frame = g_pica_ui_frame;
     ll_top = ll_top_now; ll_top_now = -1e9f;
-    if (panel_box_now[1] > panel_box_now[0]) memcpy(panel_box, panel_box_now, sizeof panel_box);
-    panel_box_now[0] = panel_box_now[2] = 1e9f; panel_box_now[1] = panel_box_now[3] = -1e9f;
     ll_bot = ll_bot_now; ll_bot_now = 1e9f;
     hh_top = hh_top_now; hh_top_now = -1e9f;
     tl_edge = tl_edge_now; tl_edge_now = 1e9f;
@@ -1544,14 +1531,7 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
             } else if (layout == 2 && cy >= -1.f / 3 && cy <= 1.f / 3) {   /* the Items and Gear screens' description */
                 extern int albw_equip_panel(float *k, float *oy, float *ox);
                 float k = 1.f, oy = 0.f, ox = 0.f;
-                if (albw_equip_panel(&k, &oy, &ox)) {
-                    *msy = sy * k; *msx = sx * k; *moy = oy; *mox = ox; equip_panel_frame = g_pica_ui_frame;
-                    if (y1 - y0 >= 1.f && !g_fi_replaying) {   /* (its frame: the box the darkening leaves out) */
-                        const float px0 = x0 * *msx + *mox, px1 = x1 * *msx + *mox, py0 = y0 * *msy + *moy, py1 = y1 * *msy + *moy;
-                        if (px0 < panel_box_now[0]) panel_box_now[0] = px0; if (px1 > panel_box_now[1]) panel_box_now[1] = px1;
-                        if (py0 < panel_box_now[2]) panel_box_now[2] = py0; if (py1 > panel_box_now[3]) panel_box_now[3] = py1;
-                    }
-                }
+                if (albw_equip_panel(&k, &oy, &ox)) { *msy = sy * k; *msx = sx * k; *moy = oy; *mox = ox; }
             } else if (ux > 1.f / 3 && cy < -1.f / 3 && counters != 2) {   /* the upper right */
                 if (counters == 0) *moy = -cy * *msy;   /* (its group's middle at the view's) */
                 else {

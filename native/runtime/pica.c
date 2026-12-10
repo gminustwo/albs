@@ -666,25 +666,10 @@ static void overlay_replay(void) {
     if (ov_report) albw_overlay_frame_begin();
     static const uint16_t fbr[5] = { 0x116, 0x117, 0x11C, 0x11D, 0x11E };
     for (int i = 0; i < 5; i++) if (regs[fbr[i]] != top_fb[i]) write_reg(fbr[i], top_fb[i], 0xf);
-    {   /* the game behind dimmed (all but the Items or Gear screen's description beside the menu: screen.cpp
-           albw_overlay_undimmed, the four strips round it) */
+    {   /* the game behind dimmed */
         const float all[4] = { 0.f, 0.f, 240.f, 400.f }, c[4] = { 0.f, 0.f, 0.f, dim };
-        extern int albw_overlay_undimmed(float r[4], float cut[2]);
-        float h[4], cut[2];
         overlay_card_drawing = 1;
-        if (dim > 0.f && albw_overlay_undimmed(h, cut)) {
-            const float s[4][4] = { { 0.f, 0.f, 240.f, h[1] }, { 0.f, h[3], 240.f, 400.f }, { 0.f, h[1], h[0], h[3] }, { h[2], h[1], 240.f, h[3] } };
-            for (int i = 0; i < 4; i++) overlay_card(s[i], c);
-            if (cut[0] > 0.f && cut[1] > 0.f) {   /* (its cut corners) */
-                float xy[24]; int k = 0;
-                for (int cx = 0; cx < 2; cx++) for (int cy = 0; cy < 2; cy++) {
-                    const float x = cx ? h[2] : h[0], y = cy ? h[3] : h[1], dx = cx ? -cut[0] : cut[0], dy = cy ? -cut[1] : cut[1];
-                    const float p[3][2] = { { x, y }, { x + dx, y }, { x, y + dy } };
-                    for (int v = 0; v < 3; v++) { xy[k++] = p[v][0] / 120.f - 1.f; xy[k++] = p[v][1] / 200.f - 1.f; }
-                }
-                overlay_tris(xy, 12, c);
-            }
-        } else overlay_card(all, c);
+        overlay_card(all, c);
         extern int albw_overlay_slot_ring(float ring[3]);
         float ring[3];
         if (albw_overlay_slot_ring(ring)) overlay_slot_ring(ring, place);

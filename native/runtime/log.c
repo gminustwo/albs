@@ -608,10 +608,10 @@ void log_start_lines(void) {
 #ifdef __ANDROID__
             "the app";
 #else
-            by && !strcmp(by, "launcher") ? "the launcher's Play" : by && !strcmp(by, "direct") ? "the direct start (alinkbetweenscreens-direct)"
+            by && !strcmp(by, "launcher") ? "the launcher's Play" : by && !strcmp(by, "direct") ? "the direct start (albs-direct)"
             : by && !strcmp(by, "skip") ? "aLinkBetweenScreens, the launcher skipped (its Skip the launcher)"
-            : by && !strcmp(by, "recomplauncher") ? "RecompLauncher's Play (alinkbetweenscreens --direct --game=...)"
-            : "itself (alinkbetweenscreens --play, no launcher)";
+            : by && !strcmp(by, "recomplauncher") ? "RecompLauncher's Play (albs --direct --game=...)"
+            : "itself (albs --play, no launcher)";
 #endif
         static const char *const steam_vars[] = { "SteamGameId", "SteamOverlayGameId", "SteamClientLaunch", "SteamAppId", "SteamEnv" };
         int steam = 0;

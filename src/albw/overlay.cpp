@@ -2266,8 +2266,8 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                  "touch screen, are drawn in the middle of the view: their height there.");
             row("Behind the menus");
             player_changed |= ImGui::SliderFloat("##backdrop", &p.menu_backdrop, 0.f, 1.f, "%.2f");
-            Note("How much the picture behind the title's and the file select's menus is darkened. Menus in play leave "
-                 "the game behind them as it is.");
+            Note("How much the picture behind the file select's menus is darkened, and how dark the card under the "
+                 "title's \"Press A\" is. Menus in play leave the game behind them as it is.");
             ImGui::EndDisabled();
             end_tab_item();
         }

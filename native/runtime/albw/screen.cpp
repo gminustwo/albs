@@ -95,8 +95,8 @@ int frame_key_count;
 // In play the touch screen holds the map in its scroll (its frame's pieces), the rupees, the pins, the zoom, the B
 // button's slot and the Gear and Items buttons. Its scroll's pieces are drawn there only.
 constexpr uint32_t kPlayKeys[] = {0x3625a3c8, 0x03059b48, 0x063ed1f0, 0x4fe11039, 0x839b75b6, 0x9d6a02b8};
-// The title's: its backdrop and "Press A" in the game's font (not shown: the title's logo is where it would go, and A
-// or Start goes on)
+// The title's: its backdrop and "Press A" in the game's font (the text alone shown in the view, below the logo: the
+// title's prompt, below)
 constexpr uint32_t kTitleBackdrop = 0xe23c07a2, kFont = 0x7a9729cc;
 // A plain fill over the whole touch screen (an 8x8 I4 texture): in the cutscenes, alone, the touch screen black (the
 // new game's opening, 2026-12-09: a black box over the middle of the view)
@@ -310,7 +310,8 @@ namespace { std::atomic<int> overlay_menu{0}; }
 extern "C" void albw_overlay_menu_set(int on) { overlay_menu.store(on, std::memory_order_relaxed); }
 extern "C" int albw_overlay_menu_shown(void) { return overlay_menu.load(std::memory_order_relaxed); }
 namespace {
-bool OverlayShown() { return overlay_menu.load(std::memory_order_relaxed) != 0; }
+// (the title's prompt is drawn the same way, but there is nothing on it to touch: no pointer, the mouse touches nothing)
+bool OverlayShown() { return overlay_menu.load(std::memory_order_relaxed) != 0 && FrameKind() != FrameTitle; }
 }
 
 // ---- the HUD's edges in a wider view (pica_sw.c pica_top_ui_scale): clip units from the middle, the view's own, or with
@@ -339,11 +340,56 @@ extern "C" int albw_overlay_wanted(void) {
     if (P::original.load(std::memory_order_relaxed)) return 0;   // (3DS mode: the touch screen is shown)
     switch (FrameKind()) {
     case FrameMenu: return 1;
+    case FrameTitle: return 1;   // (its prompt alone: albw_overlay_hidden_texture)
     case FramePlay: return MapPanelShown() ? 1 : 0;
     default: return 0;
     }
 }
 extern "C" int albw_overlay_menu_texture(uint32_t) { return 0; }
+// ---- the title's prompt ----
+// The title's "Press A" (the game's own text, in its font, with the pad's button in it: font_glyphs.cpp) is the only thing
+// on the touch screen at the title but its wood backdrop. It is drawn in the view, as msr2ds draws its title's prompt
+// (2026-12-10, the user: "pull the 'Press a to start' from the bottom screen like we did on msr2ds"): the text alone,
+// across the view's middle, between the logo's subtitle and the copyright line (3DS lines 168 and 218: its middle 47
+// lines above the top screen's bottom, kept at the logo's place in a squeezed view), at 80% of the touch screen's size
+// ("Touch-screen menus' size" scales it too), on a card of the backdrop's dark wood, rounded and soft-edged, as opaque as
+// "Behind the menus" says (msr2ds's card), eased in as the text comes and out as it goes. Placed by the text's box as
+// the touch screen's last frame drew it (a language's longer text stays centered).
+namespace {
+constexpr float kTitleScale = .8f, kTitleGap = 73.f;   // (the gap's middle: 120 - 73 lines from the top screen's bottom)
+// The card round the text (touch-screen pixels): 10 each side; up and down the text's box as drawn, its glyphs' cells, which
+// hold 4 lines above the letters and 7 below (room for descenders: "Press" has none), a line more above and 2 less below
+constexpr float kTitlePadX = 10.f, kTitlePadTop = 1.f, kTitlePadBottom = -2.f;
+std::mutex title_lock;
+float title_box[4] = {123.f, 196.f, 112.f, 130.f};      // the text's box (touch-screen pixels: x0, x1, y0, y1), as last drawn
+float title_now[4];
+bool title_frame, title_text, title_text_now;           // a frame of the title's; its text drawn (the last frame, this one)
+bool TitleShown() { return !P::original.load(std::memory_order_relaxed) && FrameKind() == FrameTitle; }
+void TitleCard(float box[4]) {   // (title_lock held)
+    box[0] = title_box[0] - kTitlePadX;
+    box[1] = title_box[1] + kTitlePadX;
+    box[2] = title_box[2] - kTitlePadTop;
+    box[3] = title_box[3] + kTitlePadBottom;
+}
+}  // namespace
+// pica.c overlay_replay: a card drawn under the touch screen's draws, 0 none (its box in touch-screen pixels: x0, x1
+// across, y0, y1 down; its color, alpha included): the title prompt's
+extern "C" int albw_overlay_card(float box[4], float color[4]) {
+    const bool title = TitleShown();
+    std::lock_guard<std::mutex> g(title_lock);
+    static float alpha;
+    static double last;
+    const double now = Seconds();
+    const float dt = static_cast<float>(std::clamp(now - last, 0.0, .1));
+    last = now;
+    alpha = title && title_text ? std::min(1.f, alpha + dt / .25f) : std::max(0.f, alpha - dt / .15f);
+    if (!title) alpha = 0.f;
+    const float a = alpha * alpha * (3.f - 2.f * alpha) * std::clamp(P::menu_backdrop.load(std::memory_order_relaxed), 0.f, 1.f);
+    if (!(a > 0.f)) return 0;
+    TitleCard(box);
+    color[0] = .19f; color[1] = .055f; color[2] = .01f; color[3] = a;   // (the backdrop's wood: 48-56, 12-16, 0)
+    return 1;
+}
 // ---- the file select ----
 // Its list ("Select a file": the three files' plates, each with its number, the name and the hearts) is shown over the
 // game's picture without the rest of the touch screen: no header, no frame or backdrop, the picture not darkened, the
@@ -515,6 +561,7 @@ extern "C" int albw_overlay_hidden_texture(uint32_t key, float x0, float x1, flo
         }
     }
     if (std::find(test.begin(), test.end(), key) != test.end()) return 1;
+    if (TitleShown()) return key != kFont;   // (the title's prompt: its text alone, the backdrop left out)
     if (key == kBlankFill && SkipShown()) return 1;
     if (y0 >= kRowTop && key != kBell && BellMoved()) return 1;   // (the map's bottom row)
     if (FileList()) {
@@ -603,6 +650,19 @@ void OverlayPlace(float place[4]) {
     float sx = 1.f, sy = 1.f;
     albw_ui_scale(&sx, &sy);
     const float size = std::clamp(P::panel_scale.load(std::memory_order_relaxed), .5f, 1.f);
+    if (TitleShown()) {   // the title's prompt (above): its card's middle at the gap's, across the view's middle
+        float card[4];
+        {
+            std::lock_guard<std::mutex> g(title_lock);
+            TitleCard(card);
+        }
+        const float mx = (card[0] + card[1]) * .5f, my = (card[2] + card[3]) * .5f;
+        place[2] = kTitleScale * size * sx;
+        place[3] = kTitleScale * size * sy;
+        place[0] = 120.f - kTitleGap * sx - (240.f - my) * place[2];
+        place[1] = 200.f - (320.f - mx) * place[3];
+        return;
+    }
     const bool list = FileList();
     const Split sp = list ? Split{0, 1.f} : EquipSplit();
     const float k = (list ? 0.75f : 0.9f) * size * sp.s;
@@ -627,7 +687,7 @@ extern "C" int albw_overlay_place(float place[4], float* dim) {
         // (nothing darkened behind play's menus on the touch screen (Items, Gear, the map's, the shops'...): the game
         // behind them is left as it is, as on the 3DS's top screen, 2026-12-10, the user: "don't do anything weird with
         // the game in the background"; the title's and the file select's keep "Behind the menus")
-        const float want = list || SkipShown() || HudLayoutNow() ? 0.f : std::clamp(P::menu_backdrop.load(std::memory_order_relaxed), 0.f, 1.f);
+        const float want = list || SkipShown() || HudLayoutNow() || TitleShown() ? 0.f : std::clamp(P::menu_backdrop.load(std::memory_order_relaxed), 0.f, 1.f);
         if (shown < 0.f || now - last > .5) shown = want;
         else {
             const float step = static_cast<float>((now - last) / .2);
@@ -638,8 +698,25 @@ extern "C" int albw_overlay_place(float place[4], float* dim) {
     }
     return 1;
 }
-extern "C" void albw_overlay_frame_begin(void) { back_seen_now = false; bell_row_now = false; map_row_now = false; }
-extern "C" void albw_overlay_draw_seen(uint32_t key, float x0, float x1, float y0, float) {
+extern "C" void albw_overlay_frame_begin(void) {
+    back_seen_now = false; bell_row_now = false; map_row_now = false;
+    const bool title = TitleShown();
+    std::lock_guard<std::mutex> g(title_lock);
+    title_frame = title;
+    title_text_now = false;
+}
+extern "C" void albw_overlay_draw_seen(uint32_t key, float x0, float x1, float y0, float y1) {
+    if (key == kFont && x1 > 0.f && x0 < 320.f && y1 > 0.f && y0 < 240.f) {   // (the title's prompt: its text's box)
+        std::lock_guard<std::mutex> g(title_lock);
+        if (title_frame) {
+            if (!title_text_now) { title_now[0] = x0; title_now[1] = x1; title_now[2] = y0; title_now[3] = y1; }
+            else {
+                title_now[0] = std::min(title_now[0], x0); title_now[1] = std::max(title_now[1], x1);
+                title_now[2] = std::min(title_now[2], y0); title_now[3] = std::max(title_now[3], y1);
+            }
+            title_text_now = true;
+        }
+    }
     if (key == kBackButton && x1 > 0.f && x0 < 320.f) back_seen_now = true;
     if (key == kBell && y0 >= kRowTop && y0 < 235.f) bell_row_now = true;
     if (key == 0xa4258a8bu && y0 >= kRowTop && y0 < 235.f && x1 - x0 < 200.f) map_row_now = true;
@@ -648,6 +725,19 @@ extern "C" void albw_overlay_frame_end(void) {
     back_seen = back_seen_now.load();
     bell_row = bell_row_now.load();
     map_row = map_row_now.load();
+    {
+        std::lock_guard<std::mutex> g(title_lock);
+        static bool told;
+        if (title_text_now) {
+            std::memcpy(title_box, title_now, sizeof title_box);
+            if (!told) {
+                told = true;
+                std::fprintf(stderr, "[state] the title's prompt in the view (its text at touch x %.0f..%.0f, y %.0f..%.0f)\n",
+                             title_box[0], title_box[1], title_box[2], title_box[3]);
+            }
+        }
+        title_text = title_frame && title_text_now;
+    }
     static int was = -1;
     const int list = FileList() ? 1 : 0;
     if (list != was && (list || was == 1)) std::fprintf(stderr, "[state] %s\n", list ? "the file select's list of files (its plates alone over the picture)" : "the file select's list left");

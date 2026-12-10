@@ -276,7 +276,7 @@ extern "C" int albw_menu_confirm_right(void) { return confirm_right.load() ? 1 :
 // disc's letter faded into the disc's own color (its grain kept) and the button's mark drawn in the letter's color: the
 // letter of the pad's button bound to it (an Xbox pad's, a Nintendo pad's), the PlayStation symbol, or the bound key
 // (as the text's icons, font_glyphs.cpp). A texture pack's replacement gets the same at its size.
-struct BadgeDisc { u32 face; float x, y, half; };   // the letter's middle (pixels, the dump's rows top first), half its size
+struct BadgeDisc { u32 face; float x, y, half; int turn = 0; };   // the letter's middle (pixels, the dump's rows top first), half its size, how the texture holds it (quarter turns; +4: mirrored)
 struct Badge { u64 hash; u32 w, h; int fmt; int n; BadgeDisc d[2]; };
 constexpr Badge kBadges[] = {
     {0xC2786B1A0B977061ull, 64, 64, 13, 2, {{G::Y, 23.7f, 12.0f, 6.0f}, {G::X, 12.9f, 25.2f, 6.0f}}},   // the map's X and Y
@@ -285,6 +285,8 @@ constexpr Badge kBadges[] = {
     {0x60F8A3B6430D28EAull, 64, 64, 4, 1, {{G::A, 45.3f, 32.1f, 9.0f}}},                              // the wooden A button
     {0x969C37CFBA767552ull, 16, 16, 9, 1, {{G::X, 9.0f, 8.1f, 4.0f}}},                                // a small white X
     {0x94173EAB6934D653ull, 16, 16, 9, 1, {{G::Y, 9.6f, 8.1f, 4.0f}}},                                // a small white Y
+    // the map's B beside the sword (a dark disc, its letter golden as drawn: the texture's B lies on its side)
+    {0xF893D3AABB260972ull, 16, 16, 13, 1, {{G::B, 7.9f, 7.9f, 4.0f, 1 + 4}}},
 };
 constexpr int BadgeBase = 0x100;   // (albw_glyph_sheet's numbers for them: past the icon sheets')
 // The game's font sheet (font_glyphs.cpp): its spare cells drawn with the PlayStation symbols and the keys
@@ -297,6 +299,8 @@ extern "C" int albw_font_sheet_cells(uint32_t w, uint32_t h, void (*emit)(void* 
 // what a face's badge shows now: a PlayStation symbol, or a letter (another button's, a key's); neither: the game's
 void BadgeMark(u32 face, u32& symbol, char& letter) {
     symbol = 0; letter = 0;
+    static const char* test = std::getenv("PWR_ALBW_BADGE_TEST");   // (a test: that letter in every badge)
+    if (test && *test) { letter = *test; return; }
     const u32 dev = G::device.load(std::memory_order_relaxed);
     if (dev == G::PlayStation) symbol = G::SymbolOf(G::symbols.load(), face);
     else if (dev == G::Xbox || dev == G::Nintendo) {
@@ -339,6 +343,11 @@ void PatchBadge(const Badge& b, uint8_t* rgba, uint32_t w, uint32_t h) {
             return std::hypot(qx - ax - t * dx, qy - ay - t * dy);
         };
         const auto distance = [&](float qx, float qy) {
+            for (int q = 0; q < (d.turn & 3); q++) {   // (the mark turned, and mirrored, as the texture holds its letter)
+                const float dx = qx - cx, dy = qy - cy;
+                qx = cx - dy; qy = cy + dx;
+            }
+            if (d.turn & 4) qx = 2.f * cx - qx;
             if (!strokes.empty()) {
                 float best = 1e9f;
                 for (std::size_t j = 0; j + 3 < strokes.size(); j += 2) {
@@ -437,6 +446,11 @@ extern "C" unsigned albw_glyph_version(void) { return version.load(std::memory_o
 // pica_vk.c: a sheet's cells alone, drawn again in place (the font sheet's: font_glyphs.cpp); 0: the sheet whole again
 extern "C" int albw_glyph_cells(int sheet, uint32_t w, uint32_t h, void (*emit)(void* ctx, int x, int y, int cw, int ch, const uint8_t* rgba), void* ctx) {
     return sheet == FontSheet ? albw_font_sheet_cells(w, h, emit, ctx) : 0;
+}
+// (tests: a texture's hash as packs and dumps name it)
+extern "C" uint64_t albw_texture_new_hash(const uint8_t* level0, uint32_t w, uint32_t h, int fmt) {
+    static const int bits[16] = {32, 24, 16, 16, 16, 16, 16, 8, 8, 8, 4, 4, 4, 8, 0, 0};
+    return Common::CityHash64(reinterpret_cast<const char*>(level0), std::size_t{w} * h * bits[fmt & 15] / 8);
 }
 extern "C" unsigned albw_glyph_version_of(int sheet) { return sheet == FontSheet ? albw_font_version() : albw_glyph_version(); }
 

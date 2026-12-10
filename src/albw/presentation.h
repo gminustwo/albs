@@ -95,7 +95,7 @@ inline std::atomic<bool> show_hud{true};
 /// The equipped items (the touch screen's X and Y slots) in a row by the rupees in play (albw/screen.cpp).
 inline std::atomic<bool> show_items{true};
 /// The hearts and the energy gauge at this size (.5 to 1), toward their corner (pica_sw.c).
-inline std::atomic<float> hearts_size{.5f};
+inline std::atomic<float> hearts_size{.7f};
 /// The hearts and the energy gauge at the view's upper left (else its lower left, as the game has them; the rupees and
 /// the items then at the upper left): albw/screen.cpp.
 inline std::atomic<bool> hearts_top{true};

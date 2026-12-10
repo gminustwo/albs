@@ -16,7 +16,11 @@
 // both in-game and on the overlay, and has the typical function of the A button"; off by default) turns the menus'
 // layout off for every pad: menus, dialogs, touch mode and the settings choose with the button bound to the game's A
 // and go back with the one bound to its B, and the icons and names say so.
+#include <algorithm>
 #include <atomic>
+#include <cmath>
+#include <utility>
+#include <vector>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -266,12 +270,133 @@ extern "C" void albw_set_menu_confirm_right(int on) {
 }
 extern "C" int albw_menu_confirm_right(void) { return confirm_right.load() ? 1 : 0; }
 
-// pica_vk.c: whether a texture is one of the game's icon sheets (1-3), 0 if not; by its size, format and the
-// CityHash64 of its bytes (only computed for the sheets' sizes). PWR_ALBW_TRACE lists the hashes of textures of a
-// sheet's size that are not it (a sheet of another release).
+// ---- A Link Between Worlds' button badges: textures of their own, each a disc (or two) with a 3DS button's letter cut
+// into it (the map's X and Y beside the item rings, the Items screen's X and Y plugs, the wooden A button, small white X
+// and Y discs). Told by their hashes (the dumps' names: CityHash64 of their bytes, as texture packs name them); each
+// disc's letter faded into the disc's own color (its grain kept) and the button's mark drawn in the letter's color: the
+// letter of the pad's button bound to it (an Xbox pad's, a Nintendo pad's), the PlayStation symbol, or the bound key
+// (as the text's icons, font_glyphs.cpp). A texture pack's replacement gets the same at its size.
+struct BadgeDisc { u32 face; float x, y, half; };   // the letter's middle (pixels, the dump's rows top first), half its size
+struct Badge { u64 hash; u32 w, h; int fmt; int n; BadgeDisc d[2]; };
+constexpr Badge kBadges[] = {
+    {0xC2786B1A0B977061ull, 64, 64, 13, 2, {{G::Y, 23.7f, 12.0f, 6.0f}, {G::X, 12.9f, 25.2f, 6.0f}}},   // the map's X and Y
+    {0x301CC1A247C6B985ull, 32, 32, 13, 1, {{G::X, 11.4f, 13.2f, 6.5f}}},                             // Items: X's plug
+    {0xA426BE6772D91BAEull, 32, 32, 13, 1, {{G::Y, 11.6f, 13.3f, 6.5f}}},                             // Items: Y's plug
+    {0x60F8A3B6430D28EAull, 64, 64, 4, 1, {{G::A, 45.3f, 32.1f, 9.0f}}},                              // the wooden A button
+    {0x969C37CFBA767552ull, 16, 16, 9, 1, {{G::X, 9.0f, 8.1f, 4.0f}}},                                // a small white X
+    {0x94173EAB6934D653ull, 16, 16, 9, 1, {{G::Y, 9.6f, 8.1f, 4.0f}}},                                // a small white Y
+};
+constexpr int BadgeBase = 0x100;   // (albw_glyph_sheet's numbers for them: past the icon sheets')
+// The game's font sheet (font_glyphs.cpp): its spare cells drawn with the PlayStation symbols and the keys
+constexpr int FontSheet = 0x80;
+extern "C" int albw_font_sheet(const uint8_t* level0, uint32_t w, uint32_t h, int fmt);
+extern "C" void albw_font_sheet_patch(uint8_t* rgba, uint32_t w, uint32_t h);
+extern "C" unsigned albw_font_version(void);
+extern "C" int albw_font_sheet_cells(uint32_t w, uint32_t h, void (*emit)(void* ctx, int x, int y, int cw, int ch, const uint8_t* rgba), void* ctx);
+
+// what a face's badge shows now: a PlayStation symbol, or a letter (another button's, a key's); neither: the game's
+void BadgeMark(u32 face, u32& symbol, char& letter) {
+    symbol = 0; letter = 0;
+    const u32 dev = G::device.load(std::memory_order_relaxed);
+    if (dev == G::PlayStation) symbol = G::SymbolOf(G::symbols.load(), face);
+    else if (dev == G::Xbox || dev == G::Nintendo) {
+        const u32 f = G::Shown(G::shown.load(), face);
+        if (f != face) letter = "ABXY"[f];
+    } else if (dev == G::Keyboard) letter = G::LetterOf(G::letters.load(), face);
+}
+
+void PatchBadge(const Badge& b, uint8_t* rgba, uint32_t w, uint32_t h) {
+    if (w % b.w || h % b.h || w / b.w != h / b.h || !w) return;
+    const float k = static_cast<float>(w / b.w);   // (a pack's: a whole multiple)
+    const auto px = [&](int x, int y) { return rgba + (static_cast<std::size_t>(h - 1 - static_cast<uint32_t>(y)) * w + static_cast<uint32_t>(x)) * 4; };
+    const auto lum = [](const uint8_t* p) { return (p[0] * 2 + p[1] * 5 + p[2]) / 8.f; };
+    for (int i = 0; i < b.n; i++) {
+        const BadgeDisc& d = b.d[i];
+        u32 symbol; char letter;
+        BadgeMark(d.face, symbol, letter);
+        const std::vector<float>& strokes = G::LetterStrokes(letter);
+        if (!symbol && strokes.empty()) continue;
+        const float cx = d.x * k, cy = d.y * k, hs = d.half * k, reach = hs * 1.3f;
+        const int x0 = std::max(0, static_cast<int>(cx - reach)), x1 = std::min(static_cast<int>(w) - 1, static_cast<int>(cx + reach));
+        const int y0 = std::max(0, static_cast<int>(cy - reach)), y1 = std::min(static_cast<int>(h) - 1, static_cast<int>(cy + reach));
+        // the disc's color (the brighter half of what is about the letter) and the letter's (its darkest tenth)
+        std::vector<std::pair<float, const uint8_t*>> seen;
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+                if (std::hypot(x + .5f - cx, y + .5f - cy) < reach && px(x, y)[3] > 128) seen.push_back({lum(px(x, y)), px(x, y)});
+        if (seen.size() < 16) continue;
+        std::sort(seen.begin(), seen.end(), [](const auto& a, const auto& c) { return a.first < c.first; });
+        float base[4] = {}, ink[4] = {};
+        const std::size_t n = seen.size(), dark = std::max<std::size_t>(1, n / 10);
+        for (std::size_t j = n / 2; j < n; j++) for (int c = 0; c < 4; c++) base[c] += seen[j].second[c] / static_cast<float>(n - n / 2);
+        for (std::size_t j = 0; j < dark; j++) for (int c = 0; c < 4; c++) ink[c] += seen[j].second[c] / static_cast<float>(dark);
+        const float base_l = (base[0] * 2 + base[1] * 5 + base[2]) / 8.f, ink_l = (ink[0] * 2 + ink[1] * 5 + ink[2]) / 8.f;
+        if (base_l - ink_l < 24.f) continue;   // (no letter there: another texture of that hash?)
+        // the mark: a letter in the stroke font (4 x 6 units, its height the old letter's), or a symbol
+        const float unit = 2.f * hs / 6.f, lx = cx - 2.f * unit, ly = cy - 3.f * unit, width = hs * .17f;
+        const auto seg = [](float qx, float qy, float ax, float ay, float bx, float by) {
+            const float dx = bx - ax, dy = by - ay, t = std::clamp(((qx - ax) * dx + (qy - ay) * dy) / (dx * dx + dy * dy), 0.f, 1.f);
+            return std::hypot(qx - ax - t * dx, qy - ay - t * dy);
+        };
+        const auto distance = [&](float qx, float qy) {
+            if (!strokes.empty()) {
+                float best = 1e9f;
+                for (std::size_t j = 0; j + 3 < strokes.size(); j += 2) {
+                    if (strokes[j] < 0.f) { j -= 1; continue; }
+                    if (strokes[j + 2] < 0.f) { j += 1; continue; }
+                    best = std::min(best, seg(qx, qy, lx + strokes[j] * unit, ly + strokes[j + 1] * unit, lx + strokes[j + 2] * unit, ly + strokes[j + 3] * unit));
+                }
+                return best;
+            }
+            const float a = hs * .72f;
+            switch (symbol) {
+            case G::Cross: return std::min(seg(qx, qy, cx - a, cy - a, cx + a, cy + a), seg(qx, qy, cx - a, cy + a, cx + a, cy - a));
+            case G::Circle: return std::fabs(std::hypot(qx - cx, qy - cy) - hs * .72f);
+            case G::Square: {
+                const float q = hs * .64f;
+                return std::min({seg(qx, qy, cx - q, cy - q, cx + q, cy - q), seg(qx, qy, cx + q, cy - q, cx + q, cy + q),
+                                 seg(qx, qy, cx + q, cy + q, cx - q, cy + q), seg(qx, qy, cx - q, cy + q, cx - q, cy - q)});
+            }
+            default: {   // Triangle, point up
+                const float r = hs * .86f, ty = cy + hs * .1f;
+                const float ax = cx, ay = ty - r, bx = cx + r * .866f, by = ty + r * .5f, ex = cx - r * .866f, ey = ty + r * .5f;
+                return std::min({seg(qx, qy, ax, ay, bx, by), seg(qx, qy, bx, by, ex, ey), seg(qx, qy, ex, ey, ax, ay)});
+            }
+            }
+        };
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++) {
+                uint8_t* p = px(x, y);
+                const float r = std::hypot(x + .5f - cx, y + .5f - cy);
+                if (r >= reach || p[3] <= 128) continue;
+                // the old letter faded into the disc (the darker a pixel, the more), less toward the reach's edge
+                const float t = std::clamp((base_l - lum(p)) / (base_l - ink_l), 0.f, 1.f) * std::clamp((reach - r) / (hs * .2f), 0.f, 1.f);
+                float v[4];
+                for (int c = 0; c < 4; c++) v[c] = p[c] + (base[c] - p[c]) * t;
+                float cover = 0.f;   // 4 x 4 samples a pixel
+                for (int j = 0; j < 4; j++)
+                    for (int m = 0; m < 4; m++) cover += distance(x + (m + .5f) / 4.f, y + (j + .5f) / 4.f) < width ? 1.f / 16 : 0.f;
+                for (int c = 0; c < 3; c++) p[c] = static_cast<uint8_t>(std::lround(v[c] + (ink[c] - v[c]) * cover));
+            }
+    }
+}
+
+// pica_vk.c: whether a texture is one of the game's icon sheets (1-3) or its button badges (BadgeBase + i), 0 if not;
+// by its size, format and the CityHash64 of its bytes (only computed for the sheets' sizes). PWR_ALBW_TRACE lists the
+// hashes of textures of a sheet's size that are not it (a sheet of another release).
 extern "C" int albw_glyph_sheet(const uint8_t* level0, uint32_t w, uint32_t h, int fmt) {
     static const int bits[16] = {32, 24, 16, 16, 16, 16, 16, 8, 8, 8, 4, 4, 4, 8, 0, 0};
     static const bool trace = std::getenv("PWR_ALBW_TRACE") != nullptr;
+    if (albw_font_sheet(level0, w, h, fmt)) return FontSheet;
+    for (std::size_t i = 0; i < sizeof kBadges / sizeof kBadges[0]; ++i) {
+        const Badge& b = kBadges[i];
+        if (w != b.w || h != b.h || fmt != b.fmt) continue;
+        if (Common::CityHash64(reinterpret_cast<const char*>(level0), std::size_t{w} * h * bits[fmt & 15] / 8) == b.hash) {
+            static unsigned told;
+            if (!(told >> i & 1)) { told |= 1u << i; std::fprintf(stderr, "albw: button badge %zu (%016llx) found: drawn for the device\n", i, static_cast<unsigned long long>(b.hash)); }
+            return BadgeBase + static_cast<int>(i);
+        }
+    }
     for (std::size_t i = 0; i < G::Sheets.size(); ++i) {
         const auto& sheet = G::Sheets[i];
         if (w != sheet.width || h != sheet.height || static_cast<u32>(fmt) != sheet.format) continue;
@@ -288,6 +413,11 @@ extern "C" int albw_glyph_sheet(const uint8_t* level0, uint32_t w, uint32_t h, i
 }
 // the face cells of an upload of sheet (1-3), RGBA rows bottom first, the game's size or a whole multiple (a pack)
 extern "C" void albw_glyph_patch(int sheet, uint8_t* rgba, uint32_t w, uint32_t h) {
+    if (sheet == FontSheet) { albw_font_sheet_patch(rgba, w, h); return; }
+    if (sheet >= BadgeBase && sheet < BadgeBase + static_cast<int>(sizeof kBadges / sizeof kBadges[0])) {
+        PatchBadge(kBadges[sheet - BadgeBase], rgba, w, h);
+        return;
+    }
     if (sheet < 1 || sheet > static_cast<int>(G::Sheets.size())) return;
     const auto& s = G::Sheets[static_cast<std::size_t>(sheet - 1)];
     const G::Image image{rgba, w, h, 4};
@@ -302,6 +432,13 @@ extern "C" void albw_glyph_patch(int sheet, uint8_t* rgba, uint32_t w, uint32_t 
     G::WriteDpad(s, image, icons, dpad);
 }
 extern "C" unsigned albw_glyph_version(void) { return version.load(std::memory_order_relaxed); }
+// the version a sheet's drawing has: the font sheet's changes only with what its spares hold (font_glyphs.cpp), so the
+// menus' layout coming and going (a dialog over play) never uploads ALBW 4K's 4096 x 8192 font again
+// pica_vk.c: a sheet's cells alone, drawn again in place (the font sheet's: font_glyphs.cpp); 0: the sheet whole again
+extern "C" int albw_glyph_cells(int sheet, uint32_t w, uint32_t h, void (*emit)(void* ctx, int x, int y, int cw, int ch, const uint8_t* rgba), void* ctx) {
+    return sheet == FontSheet ? albw_font_sheet_cells(w, h, emit, ctx) : 0;
+}
+extern "C" unsigned albw_glyph_version_of(int sheet) { return sheet == FontSheet ? albw_font_version() : albw_glyph_version(); }
 
 // compositor.cpp: the face icon showing the pad button play binds a control to (albw.h). A pad's face icons show, each,
 // the button its face is bound to in the layout the icons follow now (Apply: the menus' in menus), so the one that shows

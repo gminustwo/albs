@@ -673,7 +673,7 @@ static void set_next(void) {
 /* ---------------- textures ---------------- */
 typedef struct { uint32_t addr, w, h; int fmt, levels; Img im; uint64_t hash; uint32_t hgen, checked_list, used_batch, last_batch;
                  uint64_t rep_key; Img rep; int rep_extra; int find_pending; unsigned dump_gen;
-                 int glyph_sheet; unsigned glyph_ver; } Tex;   /* glyph_sheet: one of the game's face-button icon sheets (albw/glyphs.cpp) */   /* rep: a texture pack's replacement (albw/textures.cpp), rep_extra
+                 int glyph_sheet; unsigned glyph_ver; uint32_t rep_w, rep_h, rep_levels; } Tex;   /* glyph_sheet: one of the game's face-button icon sheets (albw/glyphs.cpp) */   /* rep: a texture pack's replacement (albw/textures.cpp), rep_extra
                                                                           more mip levels than the game's (its scale, as a power of two) */
 static int tex_lod_extra[3];   /* per unit, for sampler_for: the replacement's extra levels */
 static int tex_packed[3];      /* per unit, for sampler_for: a texture pack's replacement is bound (smooth_packs) */
@@ -1001,10 +1001,49 @@ static void tex_replace(Tex *t) {
         vkCmdBlitImage(cb_up, t->rep.img, VK_IMAGE_LAYOUT_GENERAL, t->rep.img, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR);
     }
     t->rep_extra = extra;
+    t->rep_w = rw; t->rep_h = rh; t->rep_levels = levels;   /* (glyph_cells_in_place) */
     g_vk_tex_uploads++;
     static int trace = -1; if (trace < 0) trace = getenv("PWR_TEXPACK_TRACE") != NULL;
     if (trace) fprintf(stderr, "texpack: %08x %ux%u fmt %d levels %d -> %ux%u (%u levels%s) key %016llX\n", t->addr, t->w, t->h, t->fmt, t->levels, rw, rh, levels,
                        prepared ? ", prepared" : "", (unsigned long long)t->rep_key);
+}
+
+/* The font sheet's four button cells drawn again into the pack's sheet shown, in place, and their mip levels made from
+   them again (albw/font_glyphs.cpp: the menus' layout came or went): ALBW 4K's sheet is 4096 x 8192, and sending it whole
+   at each dialog over play would stall. 0 when they cannot be (the sheet is sent whole) */
+typedef struct { Tex *t; int ok, n; int r[8][4]; } CellUp;
+static void glyph_cell_emit(void *ctx, int x, int y, int cw, int ch, const uint8_t *rgba) {
+    CellUp *c = ctx; Tex *t = c->t;
+    if (!c->ok || c->n == 8 || x < 0 || y < 0 || cw < 1 || ch < 1 || (uint32_t)(x + cw) > t->rep_w || (uint32_t)(y + ch) > t->rep_h) { c->ok = 0; return; }
+    VkBuffer ub; VkDeviceSize off;
+    uint8_t *dst = up_alloc((VkDeviceSize)cw * ch * 4, &ub, &off);
+    if (!dst) { c->ok = 0; return; }
+    memcpy(dst, rgba, (size_t)cw * ch * 4);
+    VkBufferImageCopy cp = { .bufferOffset = off, .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                             .imageOffset = { x, y, 0 }, .imageExtent = { (uint32_t)cw, (uint32_t)ch, 1 } };
+    vkCmdCopyBufferToImage(cb_up, ub, t->rep.img, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
+    c->r[c->n][0] = x; c->r[c->n][1] = y; c->r[c->n][2] = cw; c->r[c->n][3] = ch; c->n++;
+}
+static int glyph_cells_in_place(Tex *t) {
+    extern int albw_glyph_cells(int sheet, uint32_t w, uint32_t h, void (*emit)(void *ctx, int x, int y, int cw, int ch, const uint8_t *rgba), void *ctx);
+    if (!t->rep.img || !t->rep_w || !t->rep_levels) return 0;
+    CellUp c = { t, 1, 0, {{0}} };
+    barrier_all(cb_up, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+    if (!albw_glyph_cells(t->glyph_sheet, t->rep_w, t->rep_h, glyph_cell_emit, &c) || !c.ok) return 0;   /* (the sheet whole, over what was sent) */
+    for (uint32_t l = 1; l < t->rep_levels; l++) {   /* the cells' places in the smaller levels, each from the one above */
+        barrier_all(cb_up, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+        for (int i = 0; i < c.n; i++) {
+            const int32_t x0 = c.r[i][0] >> (l - 1), y0 = c.r[i][1] >> (l - 1), x1 = (c.r[i][0] + c.r[i][2]) >> (l - 1), y1 = (c.r[i][1] + c.r[i][3]) >> (l - 1);
+            if (x1 - x0 < 2 || y1 - y0 < 2) continue;
+            VkImageBlit b = { .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1 }, .srcOffsets = { { x0, y0, 0 }, { x1, y1, 1 } },
+                              .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1 }, .dstOffsets = { { x0 / 2, y0 / 2, 0 }, { x1 / 2, y1 / 2, 1 } } };
+            vkCmdBlitImage(cb_up, t->rep.img, VK_IMAGE_LAYOUT_GENERAL, t->rep.img, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_LINEAR);
+        }
+    }
+    barrier_all(cb_up, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT);
+    { static int told; if (!told) { told = 1; fprintf(stderr, "pica_vk: the font's button cells drawn again in place (%ux%u, %u levels)\n", t->rep_w, t->rep_h, t->rep_levels); } }
+    return 1;
 }
 
 /* image view for a texture unit's current registers; NULL when the upload ring is full (caller flushes) */
@@ -1073,7 +1112,9 @@ static VkImageView tex_get_(int unit, int *full) {
             }
         }
     }
-    if (!need && t->glyph_sheet && t->glyph_ver != albw_glyph_version()) {   /* another device's face-button icons: again */
+    if (!need && t->glyph_sheet && t->glyph_ver != albw_glyph_version_of(t->glyph_sheet) && t->rep.img && t->rep_w && glyph_cells_in_place(t))
+        t->glyph_ver = albw_glyph_version_of(t->glyph_sheet);   /* (the font's cells alone, in the pack's sheet) */
+    if (!need && t->glyph_sheet && t->glyph_ver != albw_glyph_version_of(t->glyph_sheet)) {   /* another device's face-button icons: again */
         need = 1;
         if (t->used_batch == batch_no) {
             img_retire(&t->im);
@@ -1082,7 +1123,7 @@ static VkImageView tex_get_(int unit, int *full) {
         }
     }
     if (need) {   /* new bytes: a texture pack may replace them (looked up by their hash, albw/textures.cpp) */
-        t->glyph_sheet = albw_glyph_sheet(g_mem + addr, w, h, fmt); t->glyph_ver = albw_glyph_version();
+        t->glyph_sheet = albw_glyph_sheet(g_mem + addr, w, h, fmt); t->glyph_ver = albw_glyph_version_of(t->glyph_sheet);
         static int ptrace = -1; if (ptrace < 0) ptrace = getenv("PWR_TEXPACK_TRACE") != NULL;
         if (ptrace && t->rep.img) fprintf(stderr, "texpack: %08x %ux%u fmt %d changed: its replacement dropped\n", addr, w, h, fmt);
         if (t->rep.img) img_retire(&t->rep);

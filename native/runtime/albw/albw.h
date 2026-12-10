@@ -172,6 +172,7 @@ int albw_menu_confirm_right(void);
 int albw_glyph_sheet(const uint8_t *level0, uint32_t w, uint32_t h, int fmt);   /* pica_vk.c: one of the face-button icon sheets (1, 2) or 0 */
 void albw_glyph_patch(int sheet, uint8_t *rgba, uint32_t w, uint32_t h);
 unsigned albw_glyph_version(void);
+unsigned albw_glyph_version_of(int sheet);   // a sheet's own (the font sheet's: its spares only)
 /* The pause's Controls page names play's buttons in a menu (compositor.cpp ControlsIcons): the game's face icon (0-3:
    A, B, X, Y) that shows now the pad button play binds control (C_*) to, -1 when none does (pad_button: that button,
    -1 unbound), -2 when the icons need no change (the keyboard's and an unknown device's follow the bindings) */

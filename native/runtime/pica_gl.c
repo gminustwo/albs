@@ -715,9 +715,9 @@ static GLuint tex_get(int unit, int *flush) {
         const uint64_t hh = hash_mem(addr, size);
         if (hh != t->hash) { t->hash = hh; need = 1; }
     }
-    if (!need && t->glyph_sheet && t->glyph_ver != albw_glyph_version()) need = 1;   /* another device's face-button icons */
+    if (!need && t->glyph_sheet && t->glyph_ver != albw_glyph_version_of(t->glyph_sheet)) need = 1;   /* another device's face-button icons */
     if (need) {   /* new bytes: a texture pack may replace them (looked up by their hash, albw/textures.cpp) */
-        t->glyph_sheet = albw_glyph_sheet(g_mem + addr, w, h, fmt); t->glyph_ver = albw_glyph_version();
+        t->glyph_sheet = albw_glyph_sheet(g_mem + addr, w, h, fmt); t->glyph_ver = albw_glyph_version_of(t->glyph_sheet);
         tex_delete(&t->rep);
         t->rep_extra = 0; t->find_pending = 0;
         t->rep_key = albw_textures_active() ? albw_texture_find(g_mem + addr, w, h, fmt, t->hash, &t->find_pending) : 0;

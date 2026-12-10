@@ -2236,7 +2236,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                  "the lower right stays the action prompt's.");
             row("Hearts and energy size");
             player_changed |= ImGui::SliderFloat("##heartssize", &p.hearts_size, .5f, 1.f, "%.2f");
-            Note("Smaller toward their corner (1: as the game draws them; half by default).");
+            Note("Smaller toward their corner (1: as the game draws them; 0.7 by default).");
             row("Counters");
             {
                 static constexpr std::array<const char*, 3> places{"Top middle", "Upper left", "Upper right (the game's)"};

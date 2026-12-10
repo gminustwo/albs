@@ -409,6 +409,9 @@ bool SkipShown() {
 // (the bell drawn in its row in the touch screen's last frame: not on the weathervanes' map Irene's bell opens, where the
 // bell has slid out below the screen and the row is that map's own button)
 std::atomic<bool> bell_row{false}, bell_row_now{false};
+// (the map's own row of buttons, its plates each narrower than 200 pixels, drawn in the last frame: the map itself, where
+// B puts the touch screen away; elsewhere with it up (Irene's weathervane map: a Cancel bar across) B is the game's)
+std::atomic<bool> map_row{false}, map_row_now{false};
 bool BellMoved() {
     return bell_row.load(std::memory_order_relaxed) && MapPanelShown() && !P::original.load(std::memory_order_relaxed);
 }
@@ -549,7 +552,10 @@ extern "C" int albw_overlay_whole_kept(uint32_t) { return 0; }
 // for a moment as Items or Gear opens (the user's clip at 1:40), its text with it (the font's at the screen's bottom,
 // after one of its bands in that frame: a dialog's text there has none)
 namespace {
-constexpr uint32_t kEquipTop[4] = {0x0ad232ea, 0x8e9b045d, 0x0aaa61d5, 0xce6f327e};
+// (and Irene's weathervane map's "Where do you want to go?": its band and its two ends, a dark fill and text inside;
+// behind the map its ends stuck out at its sides, and with the map put away it stayed alone: 2026-12-10, the user's clip
+// at 34 and 42 s)
+constexpr uint32_t kEquipTop[7] = {0x0ad232ea, 0x8e9b045d, 0x0aaa61d5, 0xce6f327e, 0xd679ff32, 0xb062767a, 0x00c81e93};
 constexpr uint32_t kRupeeCount[2] = {0xb0f2a040, 0x4f7f6d7c};   // the top screen's rupee count: its frame, its reels
 unsigned equip_strip_frame = ~0u;
 }
@@ -569,7 +575,9 @@ extern "C" int albw_top_ui_hidden(uint32_t key, float x0, float x1, float y0, fl
             equip_strip_frame = g_pica_ui_frame;
             return 1;
         }
-        if (key == kFont && x1 < -.7f && (EquipScreen() != Equip::None || equip_strip_frame == g_pica_ui_frame)) return 1;   // the strip's text
+        const bool strip = equip_strip_frame == g_pica_ui_frame || equip_strip_frame + 1 == g_pica_ui_frame;   // (a band this frame or the one before)
+        if (key == kFont && ((x1 < -.7f && EquipScreen() != Equip::None) || (x1 < -.5f && strip))) return 1;   // the strip's text
+        if (key == kBlankFill && x1 < -.5f && strip) return 1;                                                // (its dark fill)
     }
     return 0;
 }
@@ -618,14 +626,16 @@ extern "C" int albw_overlay_place(float place[4], float* dim) {
     }
     return 1;
 }
-extern "C" void albw_overlay_frame_begin(void) { back_seen_now = false; bell_row_now = false; }
+extern "C" void albw_overlay_frame_begin(void) { back_seen_now = false; bell_row_now = false; map_row_now = false; }
 extern "C" void albw_overlay_draw_seen(uint32_t key, float x0, float x1, float y0, float) {
     if (key == kBackButton && x1 > 0.f && x0 < 320.f) back_seen_now = true;
     if (key == kBell && y0 >= kRowTop && y0 < 235.f) bell_row_now = true;
+    if (key == 0xa4258a8bu && y0 >= kRowTop && y0 < 235.f && x1 - x0 < 200.f) map_row_now = true;
 }
 extern "C" void albw_overlay_frame_end(void) {
     back_seen = back_seen_now.load();
     bell_row = bell_row_now.load();
+    map_row = map_row_now.load();
     static int was = -1;
     const int list = FileList() ? 1 : 0;
     if (list != was && (list || was == 1)) std::fprintf(stderr, "[state] %s\n", list ? "the file select's list of files (its plates alone over the picture)" : "the file select's list left");
@@ -635,6 +645,7 @@ extern "C" int albw_overlay_focus_box(float[4]) { return 0; }
 // pica.c: the pointer, a ring on the touch screen's menu or map (touch-screen pixels: its middle and radius)
 extern "C" int albw_overlay_focus_ring(float ring[3]) {
     if (!PointerShown()) return 0;
+    if (pointer_x.load(std::memory_order_relaxed) >= 320.f && !BellMoved()) return 0;   // (left where the bell was: nothing there now)
     ring[0] = pointer_x.load(std::memory_order_relaxed);
     ring[1] = pointer_y.load(std::memory_order_relaxed);
     ring[2] = pointer_down.load(std::memory_order_relaxed) ? 5.f : 7.f;
@@ -792,7 +803,7 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
         if (zl_tap) {
             shown = !shown;
             std::fprintf(stderr, "[input] the touch screen %s (ZL: the pad's Back)\n", shown ? "pulled up" : "put away");
-        } else if (shown && back && !b_was) {
+        } else if (shown && back && !b_was && map_row.load(std::memory_order_relaxed)) {
             shown = false;
             b_held = true;
             std::fprintf(stderr, "[input] the touch screen put away (B)\n");
@@ -858,7 +869,8 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
     // first hours' layout and the later one, where Irene's bell is left of them)
     static bool l_was, r_was;
     const bool l = (b & (1u << 9)) != 0, r = (b & (1u << 8)) != 0;
-    if (modal && ((l && !l_was) || (r && !r_was))) {
+    const bool own_map = map_row.load(std::memory_order_relaxed);   // (the map itself: not Irene's weathervane map)
+    if (modal && own_map && ((l && !l_was) || (r && !r_was))) {
         tap_x = l && !l_was ? 112 : 240;
         tap_y = 225;
         tap_until = now + 0.12;
@@ -872,7 +884,7 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
         return 1;
     }
     const bool touch = (b & kZR) || (modal && (b & kA));
-    if (modal) *buttons &= ~(kA | kB | kDpad | kCircle | (1u << 2) | (1u << 3) | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 11));
+    if (modal) *buttons &= ~(kA | (own_map ? kB : 0u) | kDpad | kCircle | (1u << 2) | (1u << 3) | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 11));   // (B the game's off the map itself: Cancel)
     pointer_down = touch;
     if (touch) {
         pointer_moved = now;

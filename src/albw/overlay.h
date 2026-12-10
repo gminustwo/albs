@@ -45,7 +45,7 @@ struct PlayerSettings {
     bool hud_within_16_9 = false; ///< Ultrawide: the HUD at the corners of the view's middle 16:9
     bool show_hud = true; ///< The HUD in play (hearts, energy, rupees, the action prompt, counters); off: left out
     bool show_items = true; ///< The equipped items (the touch screen's X and Y) in a row by the rupees in play
-    float hearts_size = .5f; ///< The hearts and the energy gauge at this size (.5 to 1), toward their corner
+    float hearts_size = .7f; ///< The hearts and the energy gauge at this size (.5 to 1), toward their corner
     bool hearts_top = true; ///< The hearts and the energy gauge at the upper left (else the lower left, the rupees and items above)
     int counters_place = 0; ///< The game's counters: 0 the top's middle, 1 the upper left, 2 the upper right
     float panel_scale = 1.f;

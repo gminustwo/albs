@@ -1096,10 +1096,11 @@ static float hud_tr[4]; static unsigned hud_tr_frame = ~0u;   /* the HUD's upper
 /* The port's HUD layout (albw/screen.cpp albw_hud_layout), from the frame before: the top of the lower left's pieces as
    placed (the energy gauge's, or the hearts' without it), and the right edge of what the upper left holds (clip y) */
 static float ll_top = -1e9f, ll_top_now = -1e9f, ll_bot = 1e9f, ll_bot_now = 1e9f, tl_edge = 1e9f, tl_edge_now = 1e9f;
-/* ...and the hearts' top as placed (their rows' or the beating heart's, the higher), held as the highest of the last 90 to
-   180 frames that drew them: the beating heart grows and shrinks, and the rows would go up and down with it */
-static float hh_top_now = -1e9f, hh_cur = -1e9f, hh_prev = -1e9f, hh_hold = -1e9f;
-static int hh_frames;
+/* ...and the hearts' top as placed, the frame before's (their rows', not the beating heart's: it grows and shrinks over the
+   rows' top, and they would go up and down with it). (Held as the highest of the last 3 seconds, it kept the file select's
+   hearts' place after a file was loaded, and the hearts sat in the middle of the view for seconds: 2026-12-10, the user's
+   clip at 13 s.) */
+static float hh_top = -1e9f, hh_top_now = -1e9f;
 static unsigned ll_frame = ~0u;
 /* the Items or Gear screen's description panel placed in this frame or the one before (pica.c overlay_replay: the game
    behind the menus darkened all but it) */
@@ -1120,12 +1121,7 @@ static void hud_layout_frame(void) {
     if (panel_box_now[1] > panel_box_now[0]) memcpy(panel_box, panel_box_now, sizeof panel_box);
     panel_box_now[0] = panel_box_now[2] = 1e9f; panel_box_now[1] = panel_box_now[3] = -1e9f;
     ll_bot = ll_bot_now; ll_bot_now = 1e9f;
-    if (hh_top_now > -1e8f) {
-        if (hh_top_now > hh_cur) hh_cur = hh_top_now;
-        if (++hh_frames >= 90) { hh_prev = hh_cur; hh_cur = -1e9f; hh_frames = 0; }
-        hh_hold = hh_cur > hh_prev ? hh_cur : hh_prev;
-    }
-    hh_top_now = -1e9f;
+    hh_top = hh_top_now; hh_top_now = -1e9f;
     tl_edge = tl_edge_now; tl_edge_now = 1e9f;
 }
 /* pica.c hud_replay (albw/screen.cpp albw_hud_anchor): the touch screen's rupees and items, at the upper left, end there */
@@ -1534,11 +1530,12 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
                 const int gauge = (y0 + y1) * .5f >= .8f;
                 if (!g_fi_replaying) {
                     const float top = x1 * *msx + *mox, bot = x0 * *msx + *mox;
+                    const int beating = (R(0x08E) & 15) == 9 && R(0x082) == 0x00200010u;   /* (the beating heart: 32 x 16, LA4) */
                     if (gauge) { if (top > ll_top_now) ll_top_now = top; }
-                    else if (top > hh_top_now) hh_top_now = top;
+                    else if (!beating && top > hh_top_now) hh_top_now = top;
                     if (bot < ll_bot_now) ll_bot_now = bot;
                 }
-                const float at = gauge ? ll_top : hh_hold;
+                const float at = gauge ? ll_top : hh_top;
                 if (hearts_top && at > -1e8f) {
                     *mox += ex - margin - at;
                     if (!g_fi_replaying) { const float right = y0 * *msy + *moy; if (right < tl_edge_now) tl_edge_now = right; }

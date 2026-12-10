@@ -871,6 +871,7 @@ void FrustumHook(CPU* c) {
 }
 }  // namespace
 extern "C" void albw_sm3dl_fixes_install(void) {
+    { extern void albw_rumble_install(void); albw_rumble_install(); }   // (rumble_glue.cpp: the sound-effect cues)
     // (the function's first instructions as this game has them: push {r4-r7, lr}; mov r4, r0)
     const char* cull = std::getenv("PWR_ALBW_WIDE_CULLING");
     if (cull && *cull == '0') std::fprintf(stderr, "albw: the game culls for the 3DS's view (PWR_ALBW_WIDE_CULLING=0)\n");

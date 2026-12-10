@@ -488,6 +488,21 @@ int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) 
     const float X0 = (x0 + 1.f) * ov_vp[0] + ov_vp[2], X1 = (x1 + 1.f) * ov_vp[0] + ov_vp[2];
     const float Y0 = (y0 + 1.f) * ov_vp[1] + ov_vp[3], Y1 = (y1 + 1.f) * ov_vp[1] + ov_vp[3];
     const float tx0 = 320.f - Y1, tx1 = 320.f - Y0, ty0 = 240.f - X1, ty1 = 240.f - X0;
+    {   /* PWR_ALBW_OVAT=<x>,<y>: the draws over that touch-screen pixel, each new one (a test) */
+        static int at = -1, told; static float ax, ay; static uint32_t seen[64]; static int nseen;
+        if (at < 0) { const char *e = getenv("PWR_ALBW_OVAT"); at = e && sscanf(e, "%f,%f", &ax, &ay) == 2; }
+        if (at && count && ax >= tx0 && ax <= tx1 && ay >= ty0 && ay <= ty1 && told < 60) {
+            const uint32_t sig = key ^ (uint32_t)(tx0 * 7 + ty0 * 131 + tx1 * 1009);
+            int dup = 0; for (int i = 0; i < nseen; i++) dup |= seen[i] == sig;
+            if (!dup && nseen < 64) { seen[nseen++] = sig; told++;
+                extern uint64_t albw_texture_new_hash(const uint8_t *level0, uint32_t w, uint32_t h, int fmt);
+                extern uint32_t pa_to_va(uint32_t pa);
+                const uint32_t ta = pa_to_va((regs[0x085] & 0x0fffffffu) << 3), tw = regs[0x082] >> 16 & 0x7ff, th = regs[0x082] & 0x7ff;
+                fprintf(stderr, "ovat: %08x touch x %.1f..%.1f y %.1f..%.1f (%u vertices) tex %08x %ux%u fmt %u (hash %016llX), units %x, tev0 %08x %08x\n", key, tx0, tx1, ty0, ty1, count,
+                        (regs[0x085] & 0x0fffffffu) << 3, tw, th, regs[0x08E] & 15,
+                        ta ? (unsigned long long)albw_texture_new_hash(g_mem + ta, tw, th, (int)(regs[0x08E] & 15)) : 0ull, regs[0x080] & 7, regs[0x0C0], regs[0x0C1]); }
+        }
+    }
     if (dbg_now && told < 400) { told++; fprintf(stderr, "ovkeys: %08x box x %.2f..%.2f y %.2f..%.2f, touch x %.0f..%.0f y %.0f..%.0f (%u vertices) tex %08x %ux%u fmt %u units %x stencil %08x\n", key, x0, x1, y0, y1,
                                                  tx0, tx1, ty0, ty1, count, (regs[0x085] & 0x0fffffffu) << 3, regs[0x082] >> 16 & 0x7ff, regs[0x082] & 0x7ff, regs[0x08E] & 15, regs[0x080] & 7, regs[0x105]); }
     extern int albw_overlay_menu_texture(uint32_t key);

@@ -37,6 +37,8 @@ void OverlayPlace(float place[4]);         // (the touch screen's menu's place i
 float StripShift(const float place[4]);    // (the Items and Gear screens' Close bar moved along, buffer pixels; below)
 constexpr float kStripTop = 200.f;         // (that bar and its text: below this touch-screen line)
 bool BellMoved();                          // (the map's bell beside the touch screen; below)
+bool HudLayoutNow();                       // (in play, or a menu of play's on the touch screen; below)
+bool SkipShown();                          // (a cutscene's Skip button; below)
 // The map pulled up in play: its bottom row (Irene's bell, Gear, Items: plates from touch-screen line 205 down) is not
 // drawn, and the bell's picture goes beside the touch screen's upper right in a ring of its own, where touching it
 // touches the bell (2026-12-10, the user's zelda3.png); Gear and Items keep LT and RT (LB and RB with the map up)
@@ -254,14 +256,17 @@ extern "C" void albw_compose(const uint8_t* bottom, double now_s, unsigned butto
         view_aspect = view_aspect < want ? std::min(want, view_aspect + step) : std::max(want, view_aspect - step);
     }
     P::view_aspect.store(view_aspect, std::memory_order_relaxed);
-    {   // the camera zoom (DISPLAY's Camera zoom): in play, eased (~0.3 s), the game's own framing elsewhere
-        const float want_zoom = kind == FramePlay && !P::original.load(std::memory_order_relaxed)
-                                    ? std::clamp(P::zoom.load(std::memory_order_relaxed), .5f, 2.f) : 1.f;
+    {   // the camera zoom (DISPLAY's Camera zoom): in play and through play's menus on the touch screen (Items, Gear, the
+        // map's), eased (~0.3 s); the game's own framing in cutscenes, the title and the file select. (Back to the
+        // game's framing as a menu opened and out again as it closed, the game behind them zoomed in and out: a
+        // "heartbeat", 2026-12-10, the user.)
+        const bool zoomed = (kind == FramePlay || HudLayoutNow()) && !SkipShown() && !P::original.load(std::memory_order_relaxed);
+        const float want_zoom = zoomed ? std::clamp(P::zoom.load(std::memory_order_relaxed), .5f, 2.f) : 1.f;
         static float zoom = 1.f;
         zoom = dt > 0.0 ? zoom + (want_zoom - zoom) * (1.f - std::exp(-8.f * static_cast<float>(dt))) : want_zoom;
         if (std::fabs(want_zoom - zoom) < .001f) zoom = want_zoom;
         static float told = 1.f;
-        if (zoom == want_zoom && std::fabs(zoom - told) > .001f) { told = zoom; std::fprintf(stderr, "[settings] camera zoom %.2f%s\n", zoom, kind == FramePlay ? "" : " (out of play: the game's own)"); }
+        if (zoom == want_zoom && std::fabs(zoom - told) > .001f) { told = zoom; std::fprintf(stderr, "[settings] camera zoom %.2f%s\n", zoom, zoomed ? "" : " (out of play: the game's own)"); }
         P::world_zoom.store(zoom, std::memory_order_relaxed);
     }
     // the pad's layout: an Xbox or PlayStation pad chooses with its bottom face button where the game waits for a
@@ -459,8 +464,11 @@ extern "C" int albw_equip_panel(float* k, float* oy, float* ox) {
     const float s = std::clamp((ceil_x - floor_x) / h, .3f, fit), hh = h * .5f * s;
     const float tx = std::clamp(sp.side > 0 ? 0.f : cx * sx * s, floor_x + hh, std::max(floor_x + hh, ceil_x - hh));
     const float half = (kPanelY1 - kPanelY0) * .5f * sy * s, m = kSplitMargin / 200.f;
-    const float menu_right = place[1] / 200.f - 1.f;   // (the menu's right edge, clip y: the buffer's along runs right to left)
-    const float ty = sp.side > 0 ? menu_right - 2.f * m - half : 1.f - m - half;   // (its middle across)
+    // across: beside the menu, a gap between (Items' too: at the view's left edge it sat far from the menu, 2026-12-10,
+    // the user's zelda7.png)
+    const float menu_right = place[1] / 200.f - 1.f;                        // (clip y: the buffer's along runs right to left)
+    const float menu_left = (place[1] + 320.f * place[3]) / 200.f - 1.f;
+    const float ty = sp.side > 0 ? menu_right - 2.f * m - half : std::min(1.f - m - half, menu_left + 2.f * m + half);   // (its middle)
     *k = s;
     *oy = ty - cy * sy * s;
     *ox = tx - cx * sx * s;
@@ -604,10 +612,10 @@ extern "C" int albw_overlay_place(float place[4], float* dim) {
         static float shown = -1.f;
         static double last;
         const double now = Seconds();
-        // (nothing darkened behind Items and Gear beside their descriptions: the 3DS's top screen is not darkened there,
-        // and the darkening easing in, a hole in it round the description flashing bright as the description faded, and it
-        // dropping as the menu closed were a "heartbeat", 2026-12-10, the user)
-        const float want = list || SkipShown() || EquipSplit().side ? 0.f : std::clamp(P::menu_backdrop.load(std::memory_order_relaxed), 0.f, 1.f);
+        // (nothing darkened behind play's menus on the touch screen (Items, Gear, the map's, the shops'...): the game
+        // behind them is left as it is, as on the 3DS's top screen, 2026-12-10, the user: "don't do anything weird with
+        // the game in the background"; the title's and the file select's keep "Behind the menus")
+        const float want = list || SkipShown() || HudLayoutNow() ? 0.f : std::clamp(P::menu_backdrop.load(std::memory_order_relaxed), 0.f, 1.f);
         if (shown < 0.f || now - last > .5) shown = want;
         else {
             const float step = static_cast<float>((now - last) / .2);

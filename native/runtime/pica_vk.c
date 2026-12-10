@@ -2714,6 +2714,40 @@ static void pica_vk_draw_(const Vtx *vcache, const uint32_t *vlist_index, const 
         if (vx & 0x200) vx -= 0x400; if (vy & 0x200) vy -= 0x400;
         float S = (float)cur_scale;
         rc->vp = (VkViewport){ (float)vx * S, (float)vy * S, 2 * vw * S, 2 * vh * S, 0, 1 };
+        {   /* a neighbouring area's terrain (albw/neighbours.cpp: its vertices in its block): behind whatever the game draws
+               itself, its depth range drawn toward the far end by a quarter (the far end as the game's depth test has it:
+               0 for "greater", 1 for "less"), so where both draw (the strips the game's own area reaches past its square,
+               its low-detail copies of the areas around) the game's pixels stay */
+            extern int albw_neighbour_draw(uint32_t va);
+            /* (any of its vertex buffers, or of its textures: frame interpolation's pictures draw from copies of some vertex
+               buffers, and a mesh can take some of its attributes from a buffer of the game's own) */
+            uint32_t va = 0;
+            const uint32_t nld = (R(0x201) >> 28 & 0) + 12;
+            for (uint32_t l = 0; l < nld && !va; l++) {
+                if (!(R(0x205 + 3 * l) >> 16 & 0xff) && !R(0x203 + 3 * l)) continue;   /* (a loader with nothing) */
+                const uint32_t a = pa_to_va(((R(0x200) & 0x1fffffffu) << 3) + R(0x203 + 3 * l));
+                if (a && albw_neighbour_draw(a)) va = a;
+            }
+            static const uint16_t treg[3] = { 0x085, 0x095, 0x09D };
+            for (int u = 0; u < 3 && !va; u++) if (R(0x080) >> u & 1) { const uint32_t a = pa_to_va(R(treg[u]) << 3); if (a && albw_neighbour_draw(a)) va = a; }
+            if (!va) va = pa_to_va(((R(0x200) & 0x1fffffffu) << 3) + R(0x203));
+            {   /* PWR_ALBW_NEIGHBOUR_DRAWLOG=1: each second, the draws from the block by their depth test (a test) */
+                static int dl = -1; static unsigned nb[9], other; static double last;
+                if (dl < 0) dl = getenv("PWR_ALBW_NEIGHBOUR_DRAWLOG") != NULL;
+                if (dl) {
+                    if (va && albw_neighbour_draw(va)) nb[(R(0x107) & 1) ? (R(0x107) >> 4 & 7) : 8]++; else other++;
+                    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); const double now = ts.tv_sec + ts.tv_nsec * 1e-9;
+                    if (now - last > 1.) { last = now; fprintf(stderr, "nbdraw: block draws by depth func: never %u always %u eq %u ne %u lt %u le %u gt %u ge %u, no test %u; others %u\n",
+                                                               nb[0], nb[1], nb[2], nb[3], nb[4], nb[5], nb[6], nb[7], nb[8], other); memset(nb, 0, sizeof nb); other = 0; }
+                }
+            }
+            if ((R(0x107) & 1) && va && albw_neighbour_draw(va)) {
+                static float push = -1.f; if (push < 0.f) { const char *e = getenv("PWR_ALBW_NEIGHBOUR_PUSH"); push = e ? (float)atof(e) : .25f; }
+                const uint32_t fn = R(0x107) >> 4 & 7;
+                if (fn == 6 || fn == 7) rc->vp.maxDepth = 1.f - push;   /* greater: the far end is 0 */
+                else if (fn == 4 || fn == 5) rc->vp.minDepth = push;    /* less: the far end is 1 */
+            }
+        }
         rc->sc = (VkRect2D){ { 0, 0 }, { cur_c->w * (uint32_t)cur_scale, cur_c->h * (uint32_t)cur_scale } };
         if (R(0x065) & 3) {
             int ax = (int)(R(0x066) & 0x3ff), ay = (int)(R(0x066) >> 16 & 0x3ff), bx = (int)(R(0x067) & 0x3ff), by = (int)(R(0x067) >> 16 & 0x3ff);

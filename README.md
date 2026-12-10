@@ -39,7 +39,9 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
   the TEXTURES tab downloads its 4K or its 1080p version and puts it in place.
 - Widescreen, 16:10 and ultrawide views, the whole view drawn (the game culls for it: no
   pop-in at the sides), the HUD kept at its shape in the corners or hidden; a camera zoom (pulled
-  back to show more of the world, 0.7 by default and down to 0.5, or closer); a 4:3 mode;
+  back to show more of the world, 0.7 by default and down to 0.5, or closer); past the edge of
+  the overworld area you're in, the land of the areas around it is drawn (their terrain: no
+  people or enemies), where the 3DS would never show it; a 4:3 mode;
   stereoscopic 3D (side by side), V-Sync, an FPS counter. The new game's opening nightmare is shown
   at 16:9 at most: its backdrop doesn't reach further.
 - A launcher, a settings menu in the game's colors (F1, or Back + Start on a controller),
@@ -234,8 +236,9 @@ aLinkBetweenScreens is built on [3DNewLand](https://github.com/gminustwo/3DNewLa
 Samus Returns* ports: their recompiler, 3DS runtime, renderer, launcher and menus. The ALBW 4K
 texture pack the TEXTURES tab downloads is Henriko Magnifico's; it comes from their server and is
 not part of aLinkBetweenScreens. The rumble is [albw-native](https://github.com/spacestate1/albw-native)'s
-(its cues and what starts them, `native/third_party/albw-native`, MIT), as is what this port
-knows of the game's player and camera data.
+(its cues and what starts them, `native/third_party/albw-native`, MIT), as is the land drawn past
+the area's edge (its way of making the areas' terrain models, and its BCH reader), and what this
+port knows of the game's player, camera and scene data.
 
 ## License
 

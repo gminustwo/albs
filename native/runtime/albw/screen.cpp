@@ -566,8 +566,20 @@ extern "C" int albw_top_ui_hidden(uint32_t key, float x0, float x1, float y0, fl
     }
     if (HudLayoutNow()) {
         // the game's rolling rupee count (its wooden frame, reels and rupee, sliding in at the upper right as the rupees
-        // change): the rupees are at the lower left already (2026-12-10, the user: "remove it from the game")
-        if (key == kRupeeCount[0] || key == kRupeeCount[1] || (key == kRupee && x0 > .3f && y1 < -.3f)) return 1;
+        // change): the rupees are at the lower left already (2026-12-10, the user: "remove it from the game"). Its reels
+        // and rupee only within its frame (this frame's or the one before's): the other counts (the monster parts'
+        // boxes) turn the same reels, and they were left empty (2026-12-10, the user's clip at 7 s).
+        static float frame_box[4];
+        static unsigned frame_at = ~0u - 8;
+        if (key == kRupeeCount[0]) {
+            frame_box[0] = x0; frame_box[1] = x1; frame_box[2] = y0; frame_box[3] = y1;
+            frame_at = g_pica_ui_frame;
+            return 1;
+        }
+        if ((key == kRupeeCount[1] || key == kRupee) && (frame_at == g_pica_ui_frame || frame_at + 1 == g_pica_ui_frame)) {
+            constexpr float m = .03f;
+            if (x0 >= frame_box[0] - m && x1 <= frame_box[1] + m && y0 >= frame_box[2] - m && y1 <= frame_box[3] + m) return 1;
+        }
         if (std::find(std::begin(kEquipTop), std::end(kEquipTop), key) != std::end(kEquipTop)) {
             equip_strip_frame = g_pica_ui_frame;
             return 1;
@@ -746,20 +758,16 @@ extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy
     float ex = 1.f, ey = 1.f;
     albw_ui_edges(&ex, &ey);   // (with "HUD within 16:9", the middle 16:9's edge)
     const bool low = P::hearts_top.load(std::memory_order_relaxed);
-    // the slots in a row to the right of the rupees (not above them: 2026-12-10, the user), the rupees' middle on the
-    // row's, the row kHudBottom from the view's edge; X at the left (the rupees are placed first: hud_replay's group 0)
-    static float rupee_right = 0.f;   // (the rupees' right edge, clip y)
-    const float ring = 2.f * 25.f * kSlotScale / 120.f;                       // the X ring's height (clip)
-    const float mid = (kHudBottom / 120.f + ring * .5f) * (low ? 1.f : -1.f) + (low ? -1.f : 1.f);   // the row's middle
-    if (group == 1 || group == 2) {
-        const float pitch = 70.f * kSlotScale / 200.f * uy;                   // slot to slot (clip, across)
-        *dx0 = mid - h * .5f;
-        *dy0 = rupee_right - 10.f / 200.f * uy - (group - 1) * pitch - wy;   // (its left edge, a pitch on from the one before)
-    } else {
-        *dx0 = mid - h * .5f;
-        *dy0 = ey - kHudSide / 200.f * uy - wy;   // (its left edge kHudSide in from the view's left)
-        rupee_right = *dy0;
+    if (group == 1 || group == 2) {   // the slots in a row at the view's upper right, X then Y, Y against the right edge
+        // (2026-12-10, the user: "put the weapons on the top right"; the lower right stays the action prompt's)
+        const float ring = 2.f * 25.f * kSlotScale / 120.f;                // the X ring's height (clip)
+        const float pitch = 70.f * kSlotScale / 200.f * uy;                // slot to slot (clip, across)
+        *dx0 = 1.f - kHudBottom / 120.f - ring * .5f - h * .5f;           // (the row's middle half a ring below the top margin)
+        *dy0 = -ey + kHudSide / 200.f * uy + (2 - group) * pitch;          // (its right edge: Y's at the right margin, X's a pitch in)
+        return;
     }
+    *dx0 = low ? -1.f + kHudBottom / 120.f : 1.f - kHudBottom / 120.f - h;   // (kHudBottom from the bottom or the top)
+    *dy0 = ey - kHudSide / 200.f * uy - wy;                                   // (its left edge kHudSide in from the view's left)
     if (!low) pica_hud_top_left_note(*dy0);
 }
 

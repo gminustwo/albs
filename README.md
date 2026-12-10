@@ -25,7 +25,7 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
   panel at the left with the description beside it, Items the other way round), with the Close
   bar in the middle; the game behind play's menus is left as it is (no darkening, no change of the camera's zoom); the file select's three files over the game's picture, above the panel of
   the chosen file. In play the energy gauge and the hearts run along the view's top at its left
-  (70% size), the rupees are at the lower left with the items on X and Y beside them, the game's
+  (70% size), the items on X and Y at the upper right, the rupees at the lower left, the game's
   counters (its own rupee count left out) at the top's middle, and its prompts keep the lower
   right. A cutscene's **Skip** (Start brings it up) shows over the picture, and **A** or **Start**
   takes it. **Back** pulls the touch screen up over the view (the map, its pins and zoom; Irene's
@@ -119,8 +119,8 @@ The settings menu (F1, Back + Start) has these tabs:
   view and the graphics API (Vulkan or OpenGL).
 - **HUD**: the HUD shown or hidden; the hearts and the energy gauge at the upper left or the lower
   left, and their size; the game's counters at the top's middle, the upper left or the upper right;
-  the equipped items (the touch screen's X and Y slots, with their buttons' symbols) in a row by
-  the rupees, on by default; the HUD within the middle 16:9 on ultrawide screens; the
+  the equipped items (the touch screen's X and Y slots, with their buttons' symbols) in a row at
+  the upper right, on by default; the HUD within the middle 16:9 on ultrawide screens; the
   size of the touch-screen menus drawn over the game and how much the picture behind the title's
   and the file select's menus is darkened (menus in play leave the game as it is).
 - **TEXTURES**: texture packs (in `user/mods/textures/`, the first listed wins), the ALBW 4K

@@ -2252,7 +2252,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                  "the like). Upper left: beside what is there.");
             row("Equipped items");
             player_changed |= OnOff("##showitems", &p.show_items);
-            Note("The items on X and Y, from the touch screen, in a row to the right of the rupees.");
+            Note("The items on X and Y, from the touch screen, in a row at the upper right.");
             if (e.ultrawide_option) {
                 row("HUD within 16:9");
                 player_changed |= OnOff("##hud169", &p.hud_within_16_9);

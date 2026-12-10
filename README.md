@@ -89,7 +89,10 @@ sees one.
 
 In menus, an Xbox or PlayStation controller chooses with its bottom button (A, Cross) and goes
 back with its right one; in play its buttons keep the game's layout by position. The game's own
-button symbols follow the device (a PlayStation controller's, the keyboard's keys). A Nintendo
+button symbols follow the device and the bindings, in its text and on the X and Y badges of the
+map and Items screens: an Xbox controller's letters (in play the game's A is its B), a
+PlayStation controller's symbols, or the keyboard's keys. With a texture pack the pack's font
+stays (the symbols are drawn into it). A Nintendo
 layout for menus, rebinding every control, the trigger press point and the stick's dead zone
 (5% by default) are on the settings' CONTROLS tab.
 

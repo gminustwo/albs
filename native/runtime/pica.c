@@ -356,6 +356,7 @@ static void put_f24x4(float x, float y, float z, float w) {
    moves at the end of the program memory, immediate-mode vertices, the primary color through the combiner, alpha
    blending, no textures, depth or culling (recomp-force's overlay card) */
 static void overlay_tris(const float *xy, int n, const float c[4]);
+static void overlay_tris_rgba(const float *xy, int n, const float *c, int per_vertex);
 static void overlay_card(const float r[4], const float c[4]) {
     if (!(c[3] > 0.f) || r[2] <= r[0] || r[3] <= r[1]) return;
     const float x0 = r[0] / 120.f - 1.f, y0 = r[1] / 200.f - 1.f, x1 = r[2] / 120.f - 1.f, y1 = r[3] / 200.f - 1.f;
@@ -363,8 +364,10 @@ static void overlay_card(const float r[4], const float c[4]) {
     overlay_tris(xy, 6, c);
 }
 /* triangles (n vertices, a list; xy: clip x across the 240, y along the 400) of one color, as overlay_card's */
-static void overlay_tris(const float *xy, int n, const float c[4]) {
-    if (!(c[3] > 0.f) || n < 3) return;
+static void overlay_tris(const float *xy, int n, const float c[4]) { overlay_tris_rgba(xy, n, c, 0); }
+/* ...or each vertex its own color (c: four a vertex, blended between them) */
+static void overlay_tris_rgba(const float *xy, int n, const float *c, int per_vertex) {
+    if ((!per_vertex && !(c[3] > 0.f)) || n < 3) return;
     static const uint32_t prog[3] = { 0x4C00007Fu,    /* mov o0, v0 */
                                       0x4C20107Fu,    /* mov o1, v1 */
                                       0x88000000u };  /* end */
@@ -389,7 +392,10 @@ static void overlay_tris(const float *xy, int n, const float c[4]) {
     write_reg(0x112, 0xF, 0xf); write_reg(0x113, 0xF, 0xf); write_reg(0x114, 0, 0xf); write_reg(0x115, 0, 0xf);
     write_reg(0x25E, regs[0x25E] & ~0x300u, 0xf);   /* a triangle list */
     write_reg(0x232, 0xF, 0xf);
-    for (int i = 0; i < n; i++) { put_f24x4(xy[2 * i], xy[2 * i + 1], 0.f, 1.f); put_f24x4(c[0], c[1], c[2], c[3]); }
+    for (int i = 0; i < n; i++) {
+        const float *v = per_vertex ? c + 4 * i : c;
+        put_f24x4(xy[2 * i], xy[2 * i + 1], 0.f, 1.f); put_f24x4(v[0], v[1], v[2], v[3]);
+    }
     write_reg(0x245, 1, 0xf);   /* back to configuration: the vertices are drawn */
     write_reg(0x245, 0, 0xf);
 }
@@ -603,6 +609,50 @@ static void overlay_slot_ring(const float ring[3], const float place[4]) {
         overlay_tris(xy, SEG * 6, col[l]);
     }
 }
+/* A card under a piece of the touch screen (screen.cpp albw_overlay_card: the title's prompt), its corners rounded and its
+   edge soft (b: touch-screen pixels, x0, x1 across, y0, y1 down; place: the touch screen's in the buffer, as
+   overlay_replay's, so it keeps its shape in the view): a fan from its middle to its rounded outline, then a band 3 pixels
+   out from that, fading to nothing */
+static void overlay_round_card(const float b[4], const float c[4], const float place[4]) {
+    enum { ARC = 6, N = 4 * (ARC + 1) };
+    static float px[2][N], py[2][N], xy[N * 12], col[N * 24];
+    const float soft = 3.f;
+    float rad = 6.f;
+    if (rad > (b[1] - b[0]) * .5f) rad = (b[1] - b[0]) * .5f;
+    if (rad > (b[3] - b[2]) * .5f) rad = (b[3] - b[2]) * .5f;
+    if (!(rad > 0.f) || !(c[3] > 0.f)) return;
+    const float cx[4] = { b[0] + rad, b[1] - rad, b[1] - rad, b[0] + rad }, cy[4] = { b[2] + rad, b[2] + rad, b[3] - rad, b[3] - rad };
+    for (int k = 0; k < 4; k++)   /* the corners from the upper left round (y down: from the left, up, right, down) */
+        for (int i = 0; i <= ARC; i++) {
+            const float a = 3.1415927f * (1.f + .5f * (float)k + .5f * (float)i / ARC);
+            for (int e = 0; e < 2; e++) {
+                const float r = rad + (e ? soft : 0.f);
+                px[e][k * (ARC + 1) + i] = cx[k] + r * cosf(a);
+                py[e][k * (ARC + 1) + i] = cy[k] + r * sinf(a);
+            }
+        }
+    /* touch pixels -> the touch screen's buffer (240 across = 240 - y, 320 along = 320 - x) -> placed -> clip */
+#define CARD_XY(k, X, Y) (xy[2 * (k)] = (place[0] + (240.f - (Y)) * place[2]) / 120.f - 1.f, xy[2 * (k) + 1] = (place[1] + (320.f - (X)) * place[3]) / 200.f - 1.f)
+    const float mx = (b[0] + b[1]) * .5f, my = (b[2] + b[3]) * .5f;
+    int k = 0;
+    for (int i = 0; i < N; i++) {
+        const int j = (i + 1) % N;
+        CARD_XY(k, mx, my); k++; CARD_XY(k, px[0][i], py[0][i]); k++; CARD_XY(k, px[0][j], py[0][j]); k++;
+    }
+    overlay_tris(xy, k, c);
+    k = 0;
+    for (int i = 0; i < N; i++) {
+        const int j = (i + 1) % N;
+        const int e[6] = { 0, 1, 1, 0, 1, 0 }, at[6] = { i, i, j, i, j, j };
+        for (int v = 0; v < 6; v++) {
+            CARD_XY(k, px[e[v]][at[v]], py[e[v]][at[v]]);
+            col[4 * k] = c[0]; col[4 * k + 1] = c[1]; col[4 * k + 2] = c[2]; col[4 * k + 3] = e[v] ? 0.f : c[3];
+            k++;
+        }
+    }
+#undef CARD_XY
+    overlay_tris_rgba(xy, k, col, 1);
+}
 static void overlay_focus_ring(const float ring[3]) {
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     const float t = (float)((double)ts.tv_sec + ts.tv_nsec * 1e-9), pulse = 1.2f + 1.2f * sinf(t * 6.2832f * .9f);
@@ -673,6 +723,9 @@ static void overlay_replay(void) {
         extern int albw_overlay_slot_ring(float ring[3]);
         float ring[3];
         if (albw_overlay_slot_ring(ring)) overlay_slot_ring(ring, place);
+        extern int albw_overlay_card(float box[4], float color[4]);
+        float card[4], card_c[4];
+        if (albw_overlay_card(card, card_c)) overlay_round_card(card, card_c, place);
         overlay_card_drawing = 0;
     }
     {   /* the card's shader and settings undone: the touch screen's lists set only what they change */

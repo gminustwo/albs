@@ -20,8 +20,9 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
 
 ## Features
 
-- **One screen**: the touch screen's menus (its dialogs, the file select's screens) are drawn in
-  the middle of the view while they're open; Items and Gear sit beside their descriptions (Gear's
+- **One screen**: the title's "Press A" sits below the logo on a small card, and the touch
+  screen's menus (its dialogs, the file select's screens) are drawn in the middle of the view
+  while they're open; Items and Gear sit beside their descriptions (Gear's
   panel at the left with the description beside it, Items the other way round), with the Close
   bar in the middle; the game behind play's menus is left as it is (no darkening, no change of the camera's zoom); the file select's three files over the game's picture, above the panel of
   the chosen file. In play the energy gauge and the hearts run along the view's top at its left
@@ -121,8 +122,9 @@ The settings menu (F1, Back + Start) has these tabs:
   left, and their size; the game's counters at the top's middle, the upper left or the upper right;
   the equipped items (the touch screen's X and Y slots, with their buttons' symbols) in a row at
   the upper right, on by default; the HUD within the middle 16:9 on ultrawide screens; the
-  size of the touch-screen menus drawn over the game and how much the picture behind the title's
-  and the file select's menus is darkened (menus in play leave the game as it is).
+  size of the touch-screen menus drawn over the game, how much the picture behind the file
+  select's menus is darkened and how dark the card under the title's "Press A" is (menus in play
+  leave the game as it is).
 - **TEXTURES**: texture packs (in `user/mods/textures/`, the first listed wins), the ALBW 4K
   download (4K, 526 MB, or 1080p, 192 MB) into that folder, preloading (every pack texture loaded
   from the start, so none pops in; about 2 GB of memory for ALBW 4K). Every texture the game draws
@@ -144,8 +146,6 @@ into the build that made them.
 - In 21:9 and 32:9 the view shows everything the game draws beyond the 3DS's own view: in the
   places tried the land goes on to the edges. Something that appears late, or a gap, at the far
   left or right is worth a report.
-- The title screen's "Press A" is on the touch screen and is not shown: press A or Start on
-  the title.
 - The save import has not been tried yet.
 - Only the USA release can be built.
 

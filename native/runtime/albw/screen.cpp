@@ -33,6 +33,9 @@ namespace {
 
 void ApplyCheats();   // (the CHEATS tab's, below: each presented frame)
 bool Dimmed();       // (the touch screen dimmed by the game: its dialogs and cutscenes; below)
+void OverlayPlace(float place[4]);         // (the touch screen's menu's place in the top screen's buffer; below)
+float StripShift(const float place[4]);    // (the Items and Gear screens' Close bar moved along, buffer pixels; below)
+constexpr float kStripTop = 200.f;         // (that bar and its text: below this touch-screen line)
 
 double Seconds() {
     using namespace std::chrono;
@@ -177,11 +180,14 @@ extern "C" int albw_overlay_place(float place[4], float* dim);
 extern "C" int albw_panel_touch(float mx, float my, float ww, float wh, int* fx, int* fy) {
     (void)ww; (void)wh;
     if (!OverlayShown() || last_top[2] < 1.f || last_top[3] < 1.f) return 0;
-    float place[4], dim;
-    if (!albw_overlay_place(place, &dim) || place[2] <= 0.f || place[3] <= 0.f) return 0;
+    float place[4];
+    OverlayPlace(place);
+    if (place[2] <= 0.f || place[3] <= 0.f) return 0;
     const float sx = (mx - last_top[0]) / last_top[2] * 400.f, sy = (my - last_top[1]) / last_top[3] * 240.f;   // the top screen's pixels
     const float by = 400.f - sx, bx = 240.f - sy;                                                          // its buffer's (turned)
-    const float ty = 240.f - (bx - place[0]) / place[2], tx = 320.f - (by - place[1]) / place[3];
+    const float ty = 240.f - (bx - place[0]) / place[2];
+    float tx = 320.f - (by - place[1]) / place[3];
+    if (const float dy = StripShift(place); dy != 0.f && ty >= kStripTop) tx = 320.f - (by - place[1] - dy) / place[3];   // (the Close bar, moved)
     if (tx < 0.f || tx >= 320.f || ty < 0.f || ty >= 240.f) return 0;
     *fx = static_cast<int>(tx);
     *fy = static_cast<int>(ty);
@@ -366,7 +372,78 @@ Equip EquipScreen() {
     if (HasKey(kItemPlate) && HasKey(kXYFrame)) return Equip::Items;
     return Equip::None;
 }
+// The port's HUD layout (pica_sw.c, albw_hud_anchor below) applies in play, and over the touch screen's menus in play
+// (Items, Gear and the game's others), where the game draws its HUD as in play and it stays where it is in play (drawn
+// at the 3DS's places there, it moved back behind the Items and Gear screens, 2026-12-09, the user's clip at 1:37); not
+// on the title or the file select, whose top screen is not the HUD
+bool HudLayoutNow() {
+    if (P::original.load(std::memory_order_relaxed)) return false;
+    const Frame k = FrameKind();
+    return k == FramePlay || (k == FrameMenu && !FileSelect());
+}
+// A cutscene's Skip button (Start shows it on the touch screen, the rest of it the black the cutscenes leave there): the
+// button alone over the picture, the black left out and nothing darkened (it came up as a black box over the new game's
+// opening, 2026-12-09, the user's clip), and A or Start touches it (albw_injected_touch)
+constexpr uint32_t kSkipButton = 0x2e188e0b;
+bool SkipShown() {
+    if (FrameKind() != FrameMenu) return false;
+    std::lock_guard<std::mutex> g(keys_lock);
+    return HasKey(kBlankFill) && HasKey(kSkipButton);
+}
+// The Items and Gear screens beside their description (2026-12-09, the user's clip at 1:37 and 1:43: the description,
+// the top screen's panel in its middle, was hidden behind the menu): the menu at one side of the view and the panel at
+// the other (Gear: the menu at the left, Items: at the right), both at one scale that fits them side by side with a
+// margin each side and between; the Close bar and its text stay in the view's middle (StripShift). The panel's frame
+// lies at y -0.878..0.828 and x -0.499..0.981 in the top screen's clip units (x up, y from the right). Narrower than
+// they fit at 55% (16:9 at full size fits them at 65%), the menu stays in the middle over the panel.
+constexpr float kPanelY0 = -.878f, kPanelY1 = .828f, kPanelX0 = -.499f, kPanelX1 = .981f;
+constexpr float kSplitMargin = 8.f;   // top-screen buffer pixels along its 400 (the view's width)
+struct Split { int side; float s; };  // side 1: the menu at the left (Gear), -1: at the right (Items), 0: not split
+Split EquipSplit() {
+    const Equip e = EquipScreen();
+    if (e == Equip::None || P::original.load(std::memory_order_relaxed)) return {0, 1.f};
+    float sx = 1.f, sy = 1.f;
+    albw_ui_scale(&sx, &sy);
+    const float size = std::clamp(P::panel_scale.load(std::memory_order_relaxed), .5f, 1.f);
+    const float menu_w = 320.f * .9f * size * sy, panel_w = (kPanelY1 - kPanelY0) * 200.f * sy;
+    const float s = std::min(1.f, (400.f - 3.f * kSplitMargin) / (menu_w + panel_w));
+    if (s < .55f) return {0, 1.f};
+    return {e == Equip::Gear ? 1 : -1, s};
+}
 }  // namespace
+// pica_sw.c pica_top_ui_scale: the description panel's scale and place there (clip units), 0 when not split
+extern "C" int albw_equip_panel(float* k, float* oy, float* ox) {
+    const Split sp = EquipSplit();
+    if (!sp.side) return 0;
+    float sx = 1.f, sy = 1.f;
+    albw_ui_scale(&sx, &sy);
+    // up and down: where the game has it, between the Close bar (in the view's middle, under it) and the view's top, or
+    // on the Items screen the hearts and the energy gauge at the upper left; smaller if it would not fit there
+    float place[4];
+    OverlayPlace(place);
+    const float bar_top = (place[0] + (240.f - 212.f) * place[2]) / 120.f - 1.f;   // (the Close bar's top: touch line 212)
+    const float floor_x = bar_top + 6.f / 120.f;
+    float ceil_x = 1.f - 4.f / 120.f;
+    if (sp.side < 0 && P::hearts_top.load(std::memory_order_relaxed))
+        ceil_x -= 8.f / 120.f + .83f * std::clamp(P::hearts_size.load(std::memory_order_relaxed), .5f, 1.f);   // (the gauge's height)
+    const float h = (kPanelX1 - kPanelX0) * sx, cx = (kPanelX0 + kPanelX1) * .5f, cy = (kPanelY0 + kPanelY1) * .5f;
+    const float s = std::clamp((ceil_x - floor_x) / h, .3f, sp.s), hh = h * .5f * s;
+    const float tx = std::clamp(cx * sx * s, floor_x + hh, std::max(floor_x + hh, ceil_x - hh));
+    const float half = (kPanelY1 - kPanelY0) * .5f * sy * s, m = kSplitMargin / 200.f;
+    const float ty = sp.side > 0 ? -1.f + m + half : 1.f - m - half;   // (its middle across: the right for Gear, the left for Items)
+    *k = s;
+    *oy = ty - cy * sy * s;
+    *ox = tx - cx * sx * s;
+    return 1;
+}
+// pica.c pica_overlay_skip: a draw of the touch screen moved along on its own (top-screen buffer pixels along the 400):
+// the Items and Gear screens' Close bar and its text, in the view's middle while the menu is at a side
+extern "C" float albw_overlay_draw_shift(uint32_t, float, float, float y0, float) {
+    if (y0 < kStripTop) return 0.f;
+    float place[4];
+    OverlayPlace(place);
+    return StripShift(place);
+}
 // Draws of the touch screen left out of it on the top screen (its box in touch-screen pixels): the file list's all but its
 // plates (above); the Items and Gear screens' wood
 extern "C" int albw_overlay_hidden_texture(uint32_t key, float x0, float x1, float y0, float y1, int) {
@@ -385,6 +462,7 @@ extern "C" int albw_overlay_hidden_texture(uint32_t key, float x0, float x1, flo
         }
     }
     if (std::find(test.begin(), test.end(), key) != test.end()) return 1;
+    if (key == kBlankFill && SkipShown()) return 1;
     if (FileList()) {
         if (key == kMenuBackdrop || key == kBackButton || std::find(std::begin(kHeader), std::end(kHeader), key) != std::end(kHeader)) return 1;
         if ((y0 + y1) * .5f < kHeaderBottom || x1 <= 0.f || x0 >= 320.f) return 1;   // the header's text; anything out of sight
@@ -409,20 +487,29 @@ extern "C" int albw_overlay_whole_kept(uint32_t) { return 0; }
 // pica_sw.c pica_top_ui_scale: the top screen's 2D left out (its texture's key and box in clip units: x up the screen, y
 // from the right): the file select's ticker; albw_top_ui_hiding first says whether anything may be (the key is a hash of
 // the texture: not made for every draw)
-// ...and while the Items or Gear screen is up, the top screen's strip pointing down to it ("Equip your items.", "View
-// your gear.": its two bands, arrows and text, at the screen's bottom) and the frame round the whole screen
-// (2026-12-09, the user: "remove the background popups ... and the box that appears above it")
-namespace { constexpr uint32_t kEquipTop[4] = {0x0ad232ea, 0x8e9b045d, 0x0aaa61d5, 0xce6f327e}; }
-extern "C" int albw_top_ui_hiding(void) { return FileSelect() || EquipScreen() != Equip::None ? 1 : 0; }
+// ...and in play and over its menus, the top screen's strip pointing down to the touch screen ("Equip your items.",
+// "View your gear.": its two bands, arrows and text, at the screen's bottom) and the frame round the whole screen
+// (2026-12-09, the user: "remove the background popups ... and the box that appears above it"); in play it comes up
+// for a moment as Items or Gear opens (the user's clip at 1:40), its text with it (the font's at the screen's bottom,
+// after one of its bands in that frame: a dialog's text there has none)
+namespace {
+constexpr uint32_t kEquipTop[4] = {0x0ad232ea, 0x8e9b045d, 0x0aaa61d5, 0xce6f327e};
+unsigned equip_strip_frame = ~0u;
+}
+extern "C" int albw_top_ui_hiding(void) { return FileSelect() || HudLayoutNow() ? 1 : 0; }
 extern "C" int albw_top_ui_hidden(uint32_t key, float x0, float x1, float y0, float y1) {
     (void)y0; (void)y1;
+    extern unsigned g_pica_ui_frame;   // (pica_sw.c: the touch screen's frames)
     if (FileSelect()) {   // the ticker: its band and marks, and its text (the font's, in the band)
         if (key == kTicker[0] || key == kTicker[1]) return 1;
         if (key == kFont && x0 > .75f) return 1;
     }
-    if (EquipScreen() != Equip::None) {
-        if (std::find(std::begin(kEquipTop), std::end(kEquipTop), key) != std::end(kEquipTop)) return 1;
-        if (key == kFont && x1 < -.7f) return 1;   // the strip's text
+    if (HudLayoutNow()) {
+        if (std::find(std::begin(kEquipTop), std::end(kEquipTop), key) != std::end(kEquipTop)) {
+            equip_strip_frame = g_pica_ui_frame;
+            return 1;
+        }
+        if (key == kFont && x1 < -.7f && (EquipScreen() != Equip::None || equip_strip_frame == g_pica_ui_frame)) return 1;   // the strip's text
     }
     return 0;
 }
@@ -433,21 +520,34 @@ extern "C" int albw_top_ui_hidden(uint32_t key, float x0, float x1, float y0, fl
 // (above): its plates (touch-screen lines 16 to 232) from 8 pixels below the top screen's top to just above the game's
 // panel of the file chosen (from line 178), the picture as it is; the darkening eased in and out (0.2 s) as it comes and
 // goes.
-extern "C" int albw_overlay_place(float place[4], float* dim) {
+// The Items and Gear screens (EquipSplit): the menu at the left (its left edge a margin in from the view's) or right.
+namespace {
+void OverlayPlace(float place[4]) {
     float sx = 1.f, sy = 1.f;
     albw_ui_scale(&sx, &sy);
     const float size = std::clamp(P::panel_scale.load(std::memory_order_relaxed), .5f, 1.f);
     const bool list = FileList();
-    const float k = (list ? 0.75f : 0.9f) * size;
+    const Split sp = list ? Split{0, 1.f} : EquipSplit();
+    const float k = (list ? 0.75f : 0.9f) * size * sp.s;
     place[2] = k * sx;                  // across: 240 -> 240 * k
     place[3] = k * sy;                  // along: the touch screen's 320 at the top screen's scale, squeezed to its shape
     place[0] = list ? 232.f - 224.f * place[2] : (240.f - 240.f * place[2]) * .5f;
-    place[1] = (400.f - 320.f * place[3]) * .5f;
+    place[1] = sp.side > 0 ? 400.f - kSplitMargin - 320.f * place[3] : sp.side < 0 ? kSplitMargin : (400.f - 320.f * place[3]) * .5f;
+}
+// ...the Close bar's shift: from the menu's middle to the view's (the buffer's along: 0 the view's right, 400 its left)
+float StripShift(const float place[4]) {
+    if (!EquipSplit().side) return 0.f;
+    return 200.f - (place[1] + 160.f * place[3]);
+}
+}  // namespace
+extern "C" int albw_overlay_place(float place[4], float* dim) {
+    const bool list = FileList();
+    OverlayPlace(place);
     {
         static float shown = -1.f;
         static double last;
         const double now = Seconds();
-        const float want = list ? 0.f : std::clamp(P::menu_backdrop.load(std::memory_order_relaxed), 0.f, 1.f);
+        const float want = list || SkipShown() ? 0.f : std::clamp(P::menu_backdrop.load(std::memory_order_relaxed), 0.f, 1.f);
         if (shown < 0.f || now - last > .5) shown = want;
         else {
             const float step = static_cast<float>((now - last) / .2);
@@ -505,11 +605,19 @@ extern "C" int albw_course_hud_on_top(void) {
 // shows no HUD then), the top screen's 2D that goes to the view's sides is left out (pica_sw.c pica_top_ui_scale: the
 // hearts and the energy gauge at the left, the action prompt at the lower right, the counters at the upper right; a
 // dialog stays in the middle), and the rupees are not drawn there (albw_course_hud_on_top)
-// "HUD size" (the HUD tab): the scale pica_sw.c gives the top screen's 2D at the view's sides in play, and the rupees'
-// size (albw_hud_reference); 1 elsewhere
+// "Hearts and energy size" (the HUD tab, half by default: 2026-12-09, the user): the scale pica_sw.c gives the top
+// screen's 2D at the view's left side in play and behind its menus (HudLayoutNow); 1 elsewhere
 extern "C" float albw_hud_size_now(void) {
-    if (P::original.load(std::memory_order_relaxed) || FrameKind() != FramePlay || Dimmed()) return 1.f;
-    return std::clamp(P::hud_size.load(std::memory_order_relaxed), .5f, 1.f);
+    if (!HudLayoutNow()) return 1.f;
+    return std::clamp(P::hearts_size.load(std::memory_order_relaxed), .5f, 1.f);
+}
+// ...and the layout (pica_sw.c pica_top_ui_scale): the hearts and the energy gauge at the upper left (1) or the lower
+// left, as the game has them (0); the counters at the top's middle (0), at the upper left (1) or the upper right (2)
+extern "C" int albw_hud_layout(int* hearts_top, int* counters) {
+    if (!HudLayoutNow()) return 0;
+    *hearts_top = P::hearts_top.load(std::memory_order_relaxed) ? 1 : 0;
+    *counters = std::clamp(P::counters_place.load(std::memory_order_relaxed), 0, 2);
+    return EquipScreen() != Equip::None ? 2 : 1;   // (2: the Items or Gear screen, its description panel placed too)
 }
 extern "C" int albw_hud_hidden(void) {
     return !P::show_hud.load(std::memory_order_relaxed) && !P::original.load(std::memory_order_relaxed) &&
@@ -518,14 +626,16 @@ extern "C" int albw_hud_hidden(void) {
 // pica.c hud_replay: its size (box[1] - box[0]: the groups' height in the top screen's clip units, up the screen)
 extern "C" int albw_hud_reference(float box[4]) {
     box[0] = 0.f;
-    box[1] = kHudPx / 120.f * albw_hud_size_now();
+    box[1] = kHudPx / 120.f;
     box[2] = box[3] = 0.f;
     return 1;
 }
 // ...the group of a touch-screen draw (its texture's key, its box in clip units: x up, y from the right), -1 none: the
-// rupee and its count (the font's draws) in the upper right; and with "Equipped items" (the HUD tab) the X, Y and B slots
-// down its right side (1, 2, 3: each ring, its item, its button badge and count, by where they are on the touch screen;
-// the places are albw-native's, platform.c item_slots; the wood behind them, larger, left out)
+// rupee and its count (the font's draws) in the upper right; and with "Equipped items" (the HUD tab) the X and Y slots
+// down its right side (1, 2: each ring, its item, its button badge and count, by where they are on the touch screen;
+// the places are albw-native's, platform.c item_slots; the wood behind them, larger, left out). The sword on B is not
+// shown (2026-12-09, the user), nor are the slots while the Items or Gear screen comes in (its plates and frames where
+// the rings were: square plates in the HUD for a moment, the user's clip at 1:40).
 namespace {
 struct Slot { float x, y, r; };
 constexpr Slot kSlots[3] = {{289.f, 72.f, 36.f}, {289.f, 137.f, 36.f}, {299.f, 191.f, 22.f}};   // X, Y, B (touch-screen pixels, y down)
@@ -534,37 +644,46 @@ constexpr float kSlotScale = .6f;   // a slot's size on the top screen: 60% of t
 extern "C" int albw_hud_group(uint32_t key, const float b[4]) {
     if ((key == kRupeeIcon || key == kFont) && b[0] > .7f && b[3] < -.55f) return 0;
     if (!P::show_items.load(std::memory_order_relaxed)) return -1;
+    {
+        std::lock_guard<std::mutex> g(keys_lock);
+        if (HasKey(kItemPlate) || HasKey(kXYFrame) || HasKey(kGearWood)) return -1;
+    }
     // the box in touch-screen pixels (x across 320, y down 240)
     const float tx0 = 320.f - (b[3] + 1.f) * 160.f, tx1 = 320.f - (b[2] + 1.f) * 160.f;
     const float ty0 = 240.f - (b[1] + 1.f) * 120.f, ty1 = 240.f - (b[0] + 1.f) * 120.f;
     if (tx1 - tx0 > 66.f || ty1 - ty0 > 66.f || tx1 - tx0 < .5f || ty1 - ty0 < .5f) return -1;   // (the wood, the panels)
     const float cx = (tx0 + tx1) * .5f, cy = (ty0 + ty1) * .5f;
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 2; i++)
         if (std::hypot(cx - kSlots[i].x, cy - kSlots[i].y) < kSlots[i].r) return 1 + i;
     return -1;
 }
 // ...its scale of its own (0: the reference's height, the rupees')
 extern "C" float albw_hud_group_scale(int group) {
-    return group >= 1 && group <= 3 ? kSlotScale * albw_hud_size_now() : 0.f;
+    return group >= 1 && group <= 2 ? kSlotScale : 0.f;
 }
-// ...and where it goes: its bottom edge (clip x) and right edge (clip y, from the right) in the top screen
+// ...and where it goes: its bottom edge (clip x) and right edge (clip y, from the right) in the top screen. With the
+// hearts and the energy gauge at the upper left (the default), the rupees at the lower left with the X and Y slots in a
+// row above them; with those at the lower left, as the game has them, the rupees at the upper left with the row below.
+// (The lower right stays the action prompt's.)
+extern "C" void pica_hud_top_left_note(float right_edge);   // (pica_sw.c: the counters placed beside them)
 extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy, float* dx0, float* dy0) {
     (void)ref;
     float ux = 1.f, uy = 1.f;
     albw_ui_scale(&ux, &uy);
     float ex = 1.f, ey = 1.f;
     albw_ui_edges(&ex, &ey);   // (with "HUD within 16:9", the middle 16:9's edge)
-    const float size = albw_hud_size_now();
-    if (group >= 1 && group <= 3) {   // the slots in a row under the rupees, their middles on one line, X at the left
-        const float ring = 2.f * 25.f * kSlotScale * size / 120.f;                          // the X ring's height (clip)
-        const float mid = 1.f - (kHudBottom + kHudPx * size + 6.f) / 120.f - ring * .5f;   // the row's middle
-        const float pitch = 70.f * kSlotScale * size / 200.f * uy;                          // slot to slot (clip, across)
-        *dx0 = mid - h * .5f;
+    const bool low = P::hearts_top.load(std::memory_order_relaxed);
+    if (group == 1 || group == 2) {   // the slots in a row by the rupees, their middles on one line, X at the left
+        const float ring = 2.f * 25.f * kSlotScale / 120.f;                // the X ring's height (clip)
+        const float off = (kHudBottom + kHudPx + 6.f) / 120.f + ring * .5f;   // the row's middle from the edge
+        const float pitch = 70.f * kSlotScale / 200.f * uy;                // slot to slot (clip, across)
+        *dx0 = (low ? -1.f + off : 1.f - off) - h * .5f;
         *dy0 = ey - kHudSide / 200.f * uy - (group - 1) * pitch - wy;   // (its left edge, a pitch on from the one before)
-        return;
+    } else {
+        *dx0 = low ? -1.f + kHudBottom / 120.f : 1.f - kHudBottom / 120.f - h;   // (kHudBottom from the bottom or the top)
+        *dy0 = ey - kHudSide / 200.f * uy - wy;   // (its left edge kHudSide in from the view's left)
     }
-    *dx0 = 1.f - kHudBottom / 120.f - h;   // (its top kHudBottom below the screen's top)
-    *dy0 = ey - kHudSide / 200.f * uy - wy;   // (its left edge kHudSide in from the view's left)
+    if (!low) pica_hud_top_left_note(*dy0);
 }
 
 // ---- the touch screen's controls on buttons (input.c, each VBlank) ----
@@ -578,7 +697,7 @@ extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy
 //   moves the pointer and ZR touches.
 // The mouse touches either directly (video.c, albw_panel_touch).
 namespace {
-constexpr uint32_t kA = 1u << 0, kB = 1u << 1, kZL = 1u << 14, kZR = 1u << 15, kGear = 1u << 13;   // (Gear: input.c's B_GEAR)
+constexpr uint32_t kA = 1u << 0, kB = 1u << 1, kStart = 1u << 3, kZL = 1u << 14, kZR = 1u << 15, kGear = 1u << 13;   // (Gear: input.c's B_GEAR)
 constexpr uint32_t kChord = 0xF0Fu;   // A, B, Select, Start, R, L, X, Y: a button pressed with ZL (Back) makes it a chord
 constexpr uint32_t kDpad = 0xF0u, kCircle = 0xF0000000u;
 }
@@ -632,6 +751,16 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
         std::fprintf(stderr, "[input] the touch screen's Gear (the Gear control: LT)\n");
     }
     gear_was = gear;
+    // a cutscene's Skip button up (SkipShown): A or Start touches it (2026-12-09, the user: Start or A goes straight on)
+    static bool skip_keys_was = true;
+    const bool skip_keys = (b & (kA | kStart)) != 0;
+    if (skip_keys && !skip_keys_was && !original && !settings && SkipShown()) {
+        tap_x = 160;   // (on the touch screen: "Skip" at x 140 to 180 in the button, y 88 to 152)
+        tap_y = 120;
+        tap_until = now + 0.12;
+        std::fprintf(stderr, "[input] the cutscene's Skip touched (A or Start)\n");
+    }
+    skip_keys_was = skip_keys;
     // the pointer, while the touch screen shows over the view
     const bool overlay = OverlayShown() && !original && !settings;
     const bool modal = overlay && shown && kind == FramePlay;   // (the map up: the pad is the pointer's)

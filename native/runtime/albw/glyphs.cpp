@@ -276,15 +276,20 @@ extern "C" int albw_menu_confirm_right(void) { return confirm_right.load() ? 1 :
 // disc's letter faded into the disc's own color (its grain kept) and the button's mark drawn in the letter's color: the
 // letter of the pad's button bound to it (an Xbox pad's, a Nintendo pad's), the PlayStation symbol, or the bound key
 // (as the text's icons, font_glyphs.cpp). A texture pack's replacement gets the same at its size.
-struct BadgeDisc { u32 face; float x, y, half; int turn = 0; };   // the letter's middle (pixels, the dump's rows top first), half its size, how the texture holds it (quarter turns; +4: mirrored)
+struct BadgeDisc { u32 face; float x, y, half; int turn = 0; float fade = 0.f; bool emboss = false; };   // the letter's middle (pixels, the dump's rows top first), half its size, how the texture holds it (quarter turns; +4: mirrored), the radius the old letter is faded in (0: 1.3 times half its size), and whether it is raised (its light strokes faded too)
 struct Badge { u64 hash; u32 w, h; int fmt; int n; BadgeDisc d[2]; };
 constexpr Badge kBadges[] = {
     {0xC2786B1A0B977061ull, 64, 64, 13, 2, {{G::Y, 23.7f, 12.0f, 6.0f}, {G::X, 12.9f, 25.2f, 6.0f}}},   // the map's X and Y
-    {0x301CC1A247C6B985ull, 32, 32, 13, 1, {{G::X, 11.4f, 13.2f, 6.5f}}},                             // Items: X's plug
-    {0xA426BE6772D91BAEull, 32, 32, 13, 1, {{G::Y, 11.6f, 13.3f, 6.5f}}},                             // Items: Y's plug
+    // the Items screen's X and Y plugs: a raised letter (light strokes, dark shadows) in a bowl (its middle 12, 13; its
+    // own shadow 5.5 pixels out), held turned a quarter the other way (the Y's stem to the texture's right)
+    {0x301CC1A247C6B985ull, 32, 32, 13, 1, {{G::X, 12.0f, 13.0f, 6.0f, 1, 5.5f, true}}},
+    {0xA426BE6772D91BAEull, 32, 32, 13, 1, {{G::Y, 12.0f, 13.0f, 6.0f, 1, 5.5f, true}}},
     {0x60F8A3B6430D28EAull, 64, 64, 4, 1, {{G::A, 45.3f, 32.1f, 9.0f}}},                              // the wooden A button
-    {0x969C37CFBA767552ull, 16, 16, 9, 1, {{G::X, 9.0f, 8.1f, 4.0f}}},                                // a small white X
-    {0x94173EAB6934D653ull, 16, 16, 9, 1, {{G::Y, 9.6f, 8.1f, 4.0f}}},                                // a small white Y
+    // small white X and Y discs (the slots' in play): the texture holds its letter turned a quarter (its top to the
+    // screen's left: the PlayStation triangle came out pointing left, 2026-12-09, the user); the old letter's arms
+    // reach 5.7 pixels from the disc's middle (its faint outline was left behind a symbol)
+    {0x969C37CFBA767552ull, 16, 16, 9, 1, {{G::X, 8.0f, 8.0f, 4.2f, 3, 6.2f}}},
+    {0x94173EAB6934D653ull, 16, 16, 9, 1, {{G::Y, 8.0f, 8.0f, 4.2f, 3, 6.2f}}},
     // the map's B beside the sword (a dark disc, its letter golden as drawn: the texture's B lies on its side)
     {0xF893D3AABB260972ull, 16, 16, 13, 1, {{G::B, 7.9f, 7.9f, 4.0f, 1 + 4}}},
 };
@@ -320,7 +325,8 @@ void PatchBadge(const Badge& b, uint8_t* rgba, uint32_t w, uint32_t h) {
         BadgeMark(d.face, symbol, letter);
         const std::vector<float>& strokes = G::LetterStrokes(letter);
         if (!symbol && strokes.empty()) continue;
-        const float cx = d.x * k, cy = d.y * k, hs = d.half * k, reach = hs * 1.3f;
+        const float cx = d.x * k, cy = d.y * k, hs = d.half * k, reach = d.fade > 0.f ? d.fade * k : hs * 1.3f;
+        const float soft = d.fade > 0.f ? .4f * k : hs * .2f;   // (the fade thinning out toward the reach's edge)
         const int x0 = std::max(0, static_cast<int>(cx - reach)), x1 = std::min(static_cast<int>(w) - 1, static_cast<int>(cx + reach));
         const int y0 = std::max(0, static_cast<int>(cy - reach)), y1 = std::min(static_cast<int>(h) - 1, static_cast<int>(cy + reach));
         // the disc's color (the brighter half of what is about the letter) and the letter's (its darkest tenth)
@@ -332,10 +338,14 @@ void PatchBadge(const Badge& b, uint8_t* rgba, uint32_t w, uint32_t h) {
         std::sort(seen.begin(), seen.end(), [](const auto& a, const auto& c) { return a.first < c.first; });
         float base[4] = {}, ink[4] = {};
         const std::size_t n = seen.size(), dark = std::max<std::size_t>(1, n / 10);
-        for (std::size_t j = n / 2; j < n; j++) for (int c = 0; c < 4; c++) base[c] += seen[j].second[c] / static_cast<float>(n - n / 2);
+        if (d.emboss) {   // (a raised letter: the bowl's color the middle fifth's, between its strokes' light and shadow)
+            const std::size_t a = n * 2 / 5, z = std::max(a + 1, n * 3 / 5);
+            for (std::size_t j = a; j < z; j++) for (int c = 0; c < 4; c++) base[c] += seen[j].second[c] / static_cast<float>(z - a);
+        } else
+            for (std::size_t j = n / 2; j < n; j++) for (int c = 0; c < 4; c++) base[c] += seen[j].second[c] / static_cast<float>(n - n / 2);
         for (std::size_t j = 0; j < dark; j++) for (int c = 0; c < 4; c++) ink[c] += seen[j].second[c] / static_cast<float>(dark);
         const float base_l = (base[0] * 2 + base[1] * 5 + base[2]) / 8.f, ink_l = (ink[0] * 2 + ink[1] * 5 + ink[2]) / 8.f;
-        if (base_l - ink_l < 24.f) continue;   // (no letter there: another texture of that hash?)
+        if (base_l - ink_l < (d.emboss ? 12.f : 24.f)) continue;   // (no letter there: another texture of that hash?)
         // the mark: a letter in the stroke font (4 x 6 units, its height the old letter's), or a symbol
         const float unit = 2.f * hs / 6.f, lx = cx - 2.f * unit, ly = cy - 3.f * unit, width = hs * .17f;
         const auto seg = [](float qx, float qy, float ax, float ay, float bx, float by) {
@@ -379,7 +389,8 @@ void PatchBadge(const Badge& b, uint8_t* rgba, uint32_t w, uint32_t h) {
                 const float r = std::hypot(x + .5f - cx, y + .5f - cy);
                 if (r >= reach || p[3] <= 128) continue;
                 // the old letter faded into the disc (the darker a pixel, the more), less toward the reach's edge
-                const float t = std::clamp((base_l - lum(p)) / (base_l - ink_l), 0.f, 1.f) * std::clamp((reach - r) / (hs * .2f), 0.f, 1.f);
+                const float off = d.emboss ? std::fabs(base_l - lum(p)) : base_l - lum(p);   // (raised: lighter too)
+                const float t = std::clamp(off / (base_l - ink_l), 0.f, 1.f) * std::clamp((reach - r) / soft, 0.f, 1.f);
                 float v[4];
                 for (int c = 0; c < 4; c++) v[c] = p[c] + (base[c] - p[c]) * t;
                 float cover = 0.f;   // 4 x 4 samples a pixel

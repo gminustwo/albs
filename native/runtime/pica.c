@@ -449,6 +449,11 @@ static int ov_report;      /* overlay_replay of the game's frame (not the pictur
    part"). pica_vk.c / pica_gl.c draw with the clip space's x turned (g_overlay_mirror) and moved (g_overlay_mirror_mox). */
 static int ov_mirror_pending, ov_in_mirror; static float ov_mirror_axis, ov_mirror_top;   /* (touch-screen lines) */
 int g_overlay_mirror; float g_overlay_mirror_mox;
+/* A draw of the touch screen's moved along the 400 on its own (screen.cpp albw_overlay_draw_shift: the Items and Gear
+   screens' Close bar in the view's middle while the menu is at a side): its viewport and scissor moved (from the viewport
+   as placed, ov_068: a bar's mirrored half is drawn again after it, the registers as the first half left them). Moved in
+   clip space instead, it went past its viewport and was clipped there: only the part over the menu's place showed. */
+static uint32_t ov_068;
 int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) {
     if (!overlay_replaying || overlay_card_drawing || !shaded) return 0;
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
@@ -523,6 +528,21 @@ int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) 
             if ((int)(regs[0x066] & 0x3ff) < px0) write_reg(0x066, (regs[0x066] & ~0x3ffu) | ((uint32_t)px0 & 0x3ff), 0xf);
         }
     }
+    if (count) {   /* a draw moved along on its own (above), its viewport and scissor */
+        extern float albw_overlay_draw_shift(uint32_t key, float x0, float x1, float y0, float y1);
+        const float dy = albw_overlay_draw_shift(key, tx0, tx1, ty0, ty1);
+        if (dy != 0.f) {
+            const int d = (int)lroundf(dy);
+            int vy = (int)(ov_068 >> 16 & 0x3ff); if (vy & 0x200) vy -= 0x400;
+            write_reg(0x068, (ov_068 & ~0x03ff0000u) | ((uint32_t)(vy + d) & 0x3ff) << 16, 0xf);
+            if (regs[0x065] & 3) {
+                int a = (int)(regs[0x066] >> 16 & 0x3ff) + d, b = (int)(regs[0x067] >> 16 & 0x3ff) + d;
+                if (a < 0) a = 0; if (a > 0x3ff) a = 0x3ff; if (b < 0) b = 0; if (b > 0x3ff) b = 0x3ff;
+                write_reg(0x066, (regs[0x066] & ~0x03ff0000u) | (uint32_t)a << 16, 0xf);
+                write_reg(0x067, (regs[0x067] & ~0x03ff0000u) | (uint32_t)b << 16, 0xf);
+            }
+        }
+    }
     return albw_overlay_hidden_texture(key, tx0, tx1, ty0, ty1, ov_menu_seen);
 }
 /* the replays leave out the touch screen's writes to its color and depth buffers' places, sizes and formats and their
@@ -561,6 +581,8 @@ static void overlay_focus_ring(const float ring[3]) {
     const float t = (float)((double)ts.tv_sec + ts.tv_nsec * 1e-9), pulse = 1.2f + 1.2f * sinf(t * 6.2832f * .9f);
     enum { SEG = 40 };
     static float xy[SEG * 12];
+    extern float albw_overlay_draw_shift(uint32_t key, float x0, float x1, float y0, float y1);
+    const float ring_dy = albw_overlay_draw_shift(0, ring[0], ring[0], ring[1], ring[1]);   /* (over the Close bar, moved) */
     for (int pass = 0; pass < 2; pass++) {   /* the rim (orange, a pixel wider each side), then the ring (dark red) */
         const float g = pass ? 0.f : 1.f, r0 = ring[2] + pulse - g, r1 = ring[2] + pulse + 3.f + g;
         const float c[4] = { pass ? .40f : .70f, pass ? .02f : .32f, 0.f, 1.f };
@@ -571,7 +593,7 @@ static void overlay_focus_ring(const float ring[3]) {
                                     { ring[0] + r1 * cosf(a1), ring[1] + r1 * sinf(a1) }, { ring[0] + r0 * cosf(a1), ring[1] + r0 * sinf(a1) } };
             static const int tri[6] = { 0, 1, 2, 0, 2, 3 };
             for (int v = 0; v < 6; v++) {   /* touch pixels -> the touch screen's buffer -> placed -> clip */
-                const float bx = ov_x0 + (240.f - p[tri[v]][1]) * ov_sx, by = ov_y0 + (320.f - p[tri[v]][0]) * ov_sy;
+                const float bx = ov_x0 + (240.f - p[tri[v]][1]) * ov_sx, by = ov_y0 + (320.f - p[tri[v]][0]) * ov_sy + ring_dy;
                 xy[k++] = bx / 120.f - 1.f; xy[k++] = by / 200.f - 1.f;
             }
         }
@@ -647,7 +669,7 @@ static void overlay_replay(void) {
                                                 rec_ready_base_rows, ov_x0, ov_y0, ov_sx, ov_sy); }
             write_reg(0x041, overlay_reg(0x041, L041), 0xf);
             write_reg(0x043, overlay_reg(0x043, L043), 0xf);
-            write_reg(0x068, overlay_reg(0x068, L068), 0xf);
+            write_reg(0x068, ov_068 = overlay_reg(0x068, L068), 0xf);
             overlay_scissor(L065, L066, L067, 0);
             {   int ox = (int)(L068 & 0x3ff), oy = (int)(L068 >> 16 & 0x3ff);
                 if (ox & 0x200) ox -= 0x400; if (oy & 0x200) oy -= 0x400;

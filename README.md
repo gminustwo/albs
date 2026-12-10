@@ -20,11 +20,14 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
 
 ## Features
 
-- **One screen**: the touch screen's menus (Items, Gear, its dialogs) are drawn in the middle
-  of the view while they're open (Items and Gear as their panels alone, over the game, with a
-  rounded Close bar), and the file select's three files over the game's picture, above the panel
-  of the chosen file; in play the rupee counter is drawn in the
-  view's upper left (the game's own prompts keep the lower right). **Back** pulls the whole touch screen up over the
+- **One screen**: the touch screen's menus (its dialogs, the file select's screens) are drawn in
+  the middle of the view while they're open; Items and Gear sit beside their descriptions (Gear's
+  panel at the left with the description at the right, Items the other way round) with the Close
+  bar in the middle; the file select's three files over the game's picture, above the panel of
+  the chosen file. In play the hearts and the energy gauge are at the view's upper left (half
+  size), the rupees at the lower left with the items on X and Y above them, the game's counters at
+  the top's middle, and its prompts keep the lower right. A cutscene's **Skip** (Start brings it
+  up) shows over the picture, and **A** or **Start** takes it. **Back** pulls the whole touch screen up over the
   view (the map, its pins and zoom, Gear and Items) and **Back** or **B** puts it away; **RT** opens Items and
   **LT** Gear. A pointer moved by the right stick touches anything there (**L3** to touch; with the map up, either
   stick and **A**), and so does the mouse: nothing the touch screen does is out of reach.
@@ -112,8 +115,10 @@ The settings menu (F1, Back + Start) has these tabs:
   resolution, anisotropic filtering, upscaling, frame rate (60, 90, 120, 144), V-Sync, the FPS
   counter, the menu's size; for slower computers, power-saving waits, drawing only the 3DS's
   view and the graphics API (Vulkan or OpenGL).
-- **HUD**: the HUD shown or hidden, and its size; the equipped items (the touch screen's X, Y
-  and B slots, with their buttons' symbols) in a row under the rupees in play, on by default; the HUD within the middle 16:9 on ultrawide screens; the
+- **HUD**: the HUD shown or hidden; the hearts and the energy gauge at the upper left or the lower
+  left, and their size; the game's counters at the top's middle, the upper left or the upper right;
+  the equipped items (the touch screen's X and Y slots, with their buttons' symbols) in a row by
+  the rupees, on by default; the HUD within the middle 16:9 on ultrawide screens; the
   size of the touch-screen menus drawn over the game and how much the game behind them is
   darkened.
 - **TEXTURES**: texture packs (in `user/mods/textures/`, the first listed wins), the ALBW 4K
@@ -139,7 +144,7 @@ into the build that made them.
   left or right is worth a report.
 - The title screen's "Press A" is on the touch screen and is not shown: press A or Start on
   the title.
-- The save import and the Items and Gear menus with items in them have not been tried yet.
+- The save import has not been tried yet.
 - Only the USA release can be built.
 
 ## Reporting a problem

@@ -1089,6 +1089,7 @@ int main(int argc, char **argv) {
         stage_set(STAGE_MAIN, "applying the cheats and the camera");
         albw_cheats_frame(now_s());   /* Samus Returns' cheats and the extras' patches (albw/cheats.cpp) */
         { extern void albw_font_glyphs_frame(void); albw_font_glyphs_frame(); }   /* the pad's symbols in the game's text (albw/font_glyphs.cpp) */
+        { extern void albw_rumble_frame(void); albw_rumble_frame(); }             /* the controller's rumble (albw/rumble_glue.cpp) */
         { extern void albw_memscan_tick(void); albw_memscan_tick(); }   /* PWR_ALBW_MEMSCAN, PWR_ALBW_POKE: tests (state.c) */
         { extern void albw_watch_tick(void); albw_watch_tick(); }   /* PWR_ALBW_WATCH: a test (dispatch.cpp) */
         albw_camera_frame(now_s());   /* the camera zoom: the game's field of view widened for it (albw/camera_fov.cpp) */

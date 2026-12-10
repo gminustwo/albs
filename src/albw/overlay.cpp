@@ -1179,6 +1179,21 @@ void Overlay::DrawControls(float scale, float label_width,
             Act(OverlayAction::Kind::RightStickDpad, on ? 1 : 0);
         }
     }
+    // aLinkBetweenScreens: the controller's rumble (the 3DS has none: albw-native's cues, from what happens to Link, the
+    // camera's shakes and the game's actions), and its heartbeat while the hearts run low
+    if (snapshot.rumble_option) {
+        static const char* const levels[] = {"Off", "Low", "Medium", "High"};
+        int level = std::clamp(snapshot.rumble_level, 0, 3);
+        Label("Rumble", label_width);
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        if (ImGui::SliderInt("##rumble", &level, 0, 3, levels[std::clamp(level, 0, 3)])) {
+            Act(OverlayAction::Kind::RumbleLevel, level);
+        }
+        bool beat = snapshot.rumble_heartbeat;
+        if (OnOff("Heartbeat rumble while the hearts are low", &beat)) {
+            Act(OverlayAction::Kind::RumbleHeartbeat, beat ? 1 : 0);
+        }
+    }
     // alinkbetweenscreens: menus choose with the game's A as bound below (on: the 3DS's layout, A on the right), not with A /
     // Cross, the bottom button (off, the default)
     if (snapshot.menu_layout_option) {

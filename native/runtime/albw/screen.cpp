@@ -692,6 +692,20 @@ constexpr uint32_t kRupees = 0x168B5FA8, kMaiamai = 0x168B5FB4, kEnergy = 0x168B
 bool cheats_ok;
 uint16_t Rd16(uint32_t a) { uint16_t v; std::memcpy(&v, g_mem + a, 2); return v; }
 void ApplyCheats() {
+    {   // PWR_ALBW_PLAYERDBG=1: the player's data each second (a test)
+        static int dbg = -1; static double last;
+        if (dbg < 0) dbg = std::getenv("PWR_ALBW_PLAYERDBG") != nullptr;
+        if (dbg && Seconds() - last >= 1.0) {
+            last = Seconds();
+            const uint32_t pd = k_region_state(0x0070FB60u) ? rd32(0x0070FB60u) : 0;
+            const uint32_t pl = pd && k_region_state(pd) ? rd32(pd + 0x10) : 0, ac = pd && k_region_state(pd) ? rd32(pd + 0x14) : 0;
+            std::fprintf(stderr, "playerdbg: PlayerData %08x player %08x action %08x", pd, pl, ac);
+            if (pl && k_region_state(pl + 0x598)) std::fprintf(stderr, " hp %u of %u", g_mem[pl + 0x598], g_mem[pl + 0x599]);
+            if (ac && k_region_state(ac + 0x42)) std::fprintf(stderr, " action id %d", static_cast<int16_t>(rd16(ac + 0x42)));
+            const uint32_t cm = k_region_state(0x00708998u) ? rd32(0x00708998u) : 0;
+            std::fprintf(stderr, " camera mgr %08x\n", cm);
+        }
+    }
     if (!cheats_ok) return;
     const uint32_t on = ALBW::Cheats::enabled.load(std::memory_order_relaxed);
     static uint32_t told;

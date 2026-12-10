@@ -245,6 +245,9 @@ struct ControlsSnapshot {
     bool trigger_option = false;     ///< alinkbetweenscreens: the triggers are buttons with a press point (#35)
     int trigger_press = 50;          ///< How far a trigger is pulled to press it, % of its travel (10..90)
     int stick_deadzone = 5;          ///< aLinkBetweenScreens: the left stick's dead zone, % of its travel (0..30)
+    bool rumble_option = false;      ///< aLinkBetweenScreens: the controller rumbles (albw-native's cues)
+    int rumble_level = 3;            ///< 0 off, 1 low, 2 medium, 3 high
+    bool rumble_heartbeat = false;   ///< A heartbeat while the hearts are low
     /// alinkbetweenscreens: gamepad combos for Quick save and Quick load, rows ComboRow and ComboRow + 1 ("Back + RB", "" for
     /// none). A capture takes whatever is held when its count ends: combo_until (steady clock, seconds).
     static constexpr int ComboRow = 200;
@@ -390,6 +393,8 @@ struct OverlayAction {
         MenuConfirmRight, ///< alinkbetweenscreens: the Nintendo menu layout (`value` 0 or 1)
         TriggerPress,     ///< alinkbetweenscreens: the triggers' press point (`value` %)
         StickDeadzone,    ///< aLinkBetweenScreens: the left stick's dead zone (`value` %)
+        RumbleLevel,      ///< aLinkBetweenScreens: rumble off, low, medium, high (`value` 0..3)
+        RumbleHeartbeat,  ///< aLinkBetweenScreens: the low-hearts heartbeat (`value` 0 or 1)
         FrameRate,        ///< The frame rate changed: apply the CPU clock and presentation
         GameMod,          ///< Enable or disable game mod `value` (an index in ModsSnapshot)
         GameModUp,        ///< Raise game mod `value`'s priority

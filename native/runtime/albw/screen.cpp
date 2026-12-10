@@ -50,12 +50,17 @@ double last_now = 0.0;
 
 // The view's aspect for a window: with widescreen, the window's own between 16:10 and 32:9 (ultrawide and 16:10 as the
 // settings allow, else 16:9); in 4:3 mode 4:3; without either, the 3DS's 5:3.
+// The new game's opening (Demo1, Link's nightmare): its red smoke is one backdrop made for the 3DS's view and a margin,
+// and in a view wider than 16:9 it ended in a straight edge at the right (2026-12-09, the user's clip at 42 s). There the
+// view is at most 16:9 (albw_scene_note).
+std::atomic<bool> scene_narrow{false};
+
 float ViewAspectWanted(float ww, float wh) {
     if (P::aspect_4_3.load(std::memory_order_relaxed)) return P::FourThreeAspect;
     if (!P::widescreen.load(std::memory_order_relaxed)) return P::NativeAspect;
     if (wh <= 0.f) return P::WideAspect;
     const float lo = P::fill_16_10.load(std::memory_order_relaxed) ? P::TallAspect : P::WideAspect;
-    const float hi = P::ultrawide.load(std::memory_order_relaxed) ? P::UltraAspect : P::WideAspect;
+    const float hi = P::ultrawide.load(std::memory_order_relaxed) && !scene_narrow.load(std::memory_order_relaxed) ? P::UltraAspect : P::WideAspect;
     return std::clamp(ww / wh, lo, hi);
 }
 
@@ -82,19 +87,24 @@ constexpr uint32_t kPlayKeys[] = {0x3625a3c8, 0x03059b48, 0x063ed1f0, 0x4fe11039
 // The title's: its backdrop and "Press A" in the game's font (not shown: the title's logo is where it would go, and A
 // or Start goes on)
 constexpr uint32_t kTitleBackdrop = 0xe23c07a2, kFont = 0x7a9729cc;
+// A plain fill over the whole touch screen (an 8x8 I4 texture): in the cutscenes, alone, the touch screen black (the
+// new game's opening, 2026-12-09: a black box over the middle of the view)
+constexpr uint32_t kBlankFill = 0xdc38d7a7;
 
 enum Frame { FrameNone, FramePlay, FrameTitle, FrameMenu };
 Frame FrameKind() {
     std::lock_guard<std::mutex> g(keys_lock);
     if (frame_key_count <= 0) return FrameNone;
-    int play = 0, other = 0;
+    int play = 0, other = 0, blank = 0;
     for (int i = 0; i < frame_key_count; i++) {
         const uint32_t k = frame_keys[i];
         bool known = false;
         for (uint32_t p : kPlayKeys) if (p == k) { play++; known = true; }
+        if (k == kBlankFill) { blank++; known = true; }
         if (!known && k != kTitleBackdrop && k != kFont) other++;
     }
     if (play >= 3) return FramePlay;
+    if (blank == frame_key_count) return FrameNone;   // (nothing shown there)
     if (!other) return FrameTitle;
     return FrameMenu;
 }
@@ -144,6 +154,7 @@ extern "C" void albw_scene_note(const char* path) {
         scene_name = name;
     }
     scene_kind.store(name.rfind("Demo", 0) == 0 ? ALBW_SCENE_DEMO : ALBW_SCENE_COURSE, std::memory_order_relaxed);
+    scene_narrow.store(name == "Demo1", std::memory_order_relaxed);
 }
 extern "C" int albw_scene(void) { return scene_kind.load(std::memory_order_relaxed); }
 extern "C" int albw_scene_name(char* out, int size) {
@@ -793,7 +804,7 @@ void WidenCulling(CPU* c) {
     }
     if (!culling_widened.fetch_add(1)) std::fprintf(stderr, "albw: the game culls for the whole view (%.2f times the 3DS's width)\n", across);
 }
-// The camera zoom (DISPLAY's Camera zoom, 0.7 to 1.5, in play): the game's own world camera made 1/zoom as wide and as
+// The camera zoom (DISPLAY's Camera zoom, 0.5 to 1.5, in play; 0.7 by default): the game's own world camera made 1/zoom as wide and as
 // tall, so the game draws the world (and its effects, shadows and passes) as for a camera pulled back or brought closer,
 // and culls for it (WidenCulling, which takes the zoom too). Each frame the game gives the camera its frustum at the near
 // plane as arguments, s0-s3 = top, bottom, left, right: to 0x494EAC, which keeps them, and to 0x57EFC0, which builds the

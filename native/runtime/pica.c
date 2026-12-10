@@ -814,11 +814,13 @@ static int hud_replay(void) {
             hud_place[g][0] = 0.f;
             const float *s = gb[g];
             if (!(s[1] > s[0]) || !(s[3] > s[2]) || !(h > 0.f)) continue;
-            const float sx = h / (s[1] - s[0]), sy = sx * uy / ux;
+            float sx = h / (s[1] - s[0]);
+            { extern float albw_hud_group_scale(int group); const float fs = albw_hud_group_scale(g); if (fs > 0.f) sx = fs; }   /* (a scale of its own) */
+            const float sy = sx * uy / ux, hg = (s[1] - s[0]) * sx;
             const float wy = (s[3] - s[2]) * 160.f * sy / 200.f;   /* its width in the top screen's clip units */
             float dx0 = -tb[1], dy0 = -wy * .5f;   /* its bottom edge (clip x) and its right edge (clip y: from the right) */
             { extern void albw_hud_anchor(int group, const float ref[4], float h, float wy, float *dx0, float *dy0);
-              albw_hud_anchor(g, tb, h, wy, &dx0, &dy0); }
+              albw_hud_anchor(g, tb, hg, wy, &dx0, &dy0); }
             hud_place[g][0] = sx; hud_place[g][1] = sy;
             hud_place[g][2] = (dx0 + 1.f) * 120.f - (s[0] + 1.f) * 120.f * sx;
             hud_place[g][3] = (dy0 + 1.f) * 200.f - (s[2] + 1.f) * 160.f * sy;

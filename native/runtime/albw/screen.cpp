@@ -523,18 +523,46 @@ extern "C" int albw_hud_reference(float box[4]) {
     return 1;
 }
 // ...the group of a touch-screen draw (its texture's key, its box in clip units: x up, y from the right), -1 none: the
-// rupee and its count (the font's draws) in the upper right
+// rupee and its count (the font's draws) in the upper right; and with "Equipped items" (the HUD tab) the X, Y and B slots
+// down its right side (1, 2, 3: each ring, its item, its button badge and count, by where they are on the touch screen;
+// the places are albw-native's, platform.c item_slots; the wood behind them, larger, left out)
+namespace {
+struct Slot { float x, y, r; };
+constexpr Slot kSlots[3] = {{289.f, 72.f, 36.f}, {289.f, 137.f, 36.f}, {299.f, 191.f, 22.f}};   // X, Y, B (touch-screen pixels, y down)
+constexpr float kSlotScale = .6f;   // a slot's size on the top screen: 60% of the touch screen's (the X ring ~30 pixels)
+}
 extern "C" int albw_hud_group(uint32_t key, const float b[4]) {
     if ((key == kRupeeIcon || key == kFont) && b[0] > .7f && b[3] < -.55f) return 0;
+    if (!P::show_items.load(std::memory_order_relaxed)) return -1;
+    // the box in touch-screen pixels (x across 320, y down 240)
+    const float tx0 = 320.f - (b[3] + 1.f) * 160.f, tx1 = 320.f - (b[2] + 1.f) * 160.f;
+    const float ty0 = 240.f - (b[1] + 1.f) * 120.f, ty1 = 240.f - (b[0] + 1.f) * 120.f;
+    if (tx1 - tx0 > 66.f || ty1 - ty0 > 66.f || tx1 - tx0 < .5f || ty1 - ty0 < .5f) return -1;   // (the wood, the panels)
+    const float cx = (tx0 + tx1) * .5f, cy = (ty0 + ty1) * .5f;
+    for (int i = 0; i < 3; i++)
+        if (std::hypot(cx - kSlots[i].x, cy - kSlots[i].y) < kSlots[i].r) return 1 + i;
     return -1;
+}
+// ...its scale of its own (0: the reference's height, the rupees')
+extern "C" float albw_hud_group_scale(int group) {
+    return group >= 1 && group <= 3 ? kSlotScale * albw_hud_size_now() : 0.f;
 }
 // ...and where it goes: its bottom edge (clip x) and right edge (clip y, from the right) in the top screen
 extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy, float* dx0, float* dy0) {
-    (void)group; (void)ref;
+    (void)ref;
     float ux = 1.f, uy = 1.f;
     albw_ui_scale(&ux, &uy);
     float ex = 1.f, ey = 1.f;
     albw_ui_edges(&ex, &ey);   // (with "HUD within 16:9", the middle 16:9's edge)
+    const float size = albw_hud_size_now();
+    if (group >= 1 && group <= 3) {   // the slots in a row under the rupees, their middles on one line, X at the left
+        const float ring = 2.f * 25.f * kSlotScale * size / 120.f;                          // the X ring's height (clip)
+        const float mid = 1.f - (kHudBottom + kHudPx * size + 6.f) / 120.f - ring * .5f;   // the row's middle
+        const float pitch = 70.f * kSlotScale * size / 200.f * uy;                          // slot to slot (clip, across)
+        *dx0 = mid - h * .5f;
+        *dy0 = ey - kHudSide / 200.f * uy - (group - 1) * pitch - wy;   // (its left edge, a pitch on from the one before)
+        return;
+    }
     *dx0 = 1.f - kHudBottom / 120.f - h;   // (its top kHudBottom below the screen's top)
     *dy0 = ey - kHudSide / 200.f * uy - wy;   // (its left edge kHudSide in from the view's left)
 }

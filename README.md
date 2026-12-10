@@ -24,13 +24,15 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
   the middle of the view while they're open; Items and Gear sit beside their descriptions (Gear's
   panel at the left with the description at the right, Items the other way round) with the Close
   bar in the middle; the file select's three files over the game's picture, above the panel of
-  the chosen file. In play the hearts and the energy gauge are at the view's upper left (half
-  size), the rupees at the lower left with the items on X and Y above them, the game's counters at
-  the top's middle, and its prompts keep the lower right. A cutscene's **Skip** (Start brings it
-  up) shows over the picture, and **A** or **Start** takes it. **Back** pulls the whole touch screen up over the
-  view (the map, its pins and zoom, Gear and Items) and **Back** or **B** puts it away; **RT** opens Items and
-  **LT** Gear. A pointer moved by the right stick touches anything there (**L3** to touch; with the map up, either
-  stick and **A**), and so does the mouse: nothing the touch screen does is out of reach.
+  the chosen file. In play the energy gauge and the hearts run along the view's top at its left
+  (half size), the rupees are at the lower left with the items on X and Y above them, the game's
+  counters (its own rupee count left out) at the top's middle, and its prompts keep the lower
+  right. A cutscene's **Skip** (Start brings it up) shows over the picture, and **A** or **Start**
+  takes it. **Back** pulls the touch screen up over the view (the map, its pins and zoom; Irene's
+  bell in a ring beside it, the row of buttons under the map left out) and **Back** or **B** puts it
+  away; **RT** opens Items and **LT** Gear (**RB** and **LB** with the map up). A pointer moved by the right stick touches
+  anything there (**L3** to touch; with the map up, either stick and **A**), and so does the mouse: nothing the
+  touch screen does is out of reach.
   A new file's **Rename** opens a name box over the game (the 3DS's keyboard, typed on yours).
   **3DS mode** shows the game as the 3DS does instead: both screens, the mouse as the stylus.
 - **60 FPS as the game runs it, and 90, 120 or 144 FPS** by frame interpolation (pictures

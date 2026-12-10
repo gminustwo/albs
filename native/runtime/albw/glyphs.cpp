@@ -276,15 +276,25 @@ extern "C" int albw_menu_confirm_right(void) { return confirm_right.load() ? 1 :
 // disc's letter faded into the disc's own color (its grain kept) and the button's mark drawn in the letter's color: the
 // letter of the pad's button bound to it (an Xbox pad's, a Nintendo pad's), the PlayStation symbol, or the bound key
 // (as the text's icons, font_glyphs.cpp). A texture pack's replacement gets the same at its size.
-struct BadgeDisc { u32 face; float x, y, half; int turn = 0; float fade = 0.f; bool emboss = false; };   // the letter's middle (pixels, the dump's rows top first), half its size, how the texture holds it (quarter turns; +4: mirrored), the radius the old letter is faded in (0: 1.3 times half its size), and whether it is raised (its light strokes faded too)
+// the letter's middle (pixels, the dump's rows top first), half its size, how the texture holds it (quarter turns; +4:
+// mirrored), the radius the old letter is faded in (0: 1.3 times half its size), whether it is raised (its light strokes
+// faded too), and a box (x0, y0, x1, y1) drawn again instead, each column from the pixels just above and below it (wood
+// whose grain runs down the texture: its stripes go on through)
+struct BadgeDisc { u32 face; float x, y, half; int turn = 0; float fade = 0.f; bool emboss = false; float box[4] = {0.f, 0.f, 0.f, 0.f}; };
 struct Badge { u64 hash; u32 w, h; int fmt; int n; BadgeDisc d[2]; };
 constexpr Badge kBadges[] = {
-    {0xC2786B1A0B977061ull, 64, 64, 13, 2, {{G::Y, 23.7f, 12.0f, 6.0f}, {G::X, 12.9f, 25.2f, 6.0f}}},   // the map's X and Y
+    // the map's X and Y, and the Items cursor's (two discs, raised letters), held turned and mirrored: the PlayStation
+    // triangle pointed left (2026-12-10, the user's zelda5.png)
+    {0xC2786B1A0B977061ull, 64, 64, 13, 2, {{G::Y, 24.8f, 12.6f, 5.0f, 1 + 4, 5.6f, true}, {G::X, 11.8f, 26.6f, 5.0f, 1 + 4, 5.6f, true}}},
     // the Items screen's X and Y plugs: a raised letter (light strokes, dark shadows) in a bowl (its middle 12, 13; its
-    // own shadow 5.5 pixels out), held turned a quarter the other way (the Y's stem to the texture's right)
-    {0x301CC1A247C6B985ull, 32, 32, 13, 1, {{G::X, 12.0f, 13.0f, 6.0f, 1, 5.5f, true}}},
-    {0xA426BE6772D91BAEull, 32, 32, 13, 1, {{G::Y, 12.0f, 13.0f, 6.0f, 1, 5.5f, true}}},
-    {0x60F8A3B6430D28EAull, 64, 64, 4, 1, {{G::A, 45.3f, 32.1f, 9.0f}}},                              // the wooden A button
+    // own shadow 5.5 pixels out), held turned and mirrored as the cursor's (a test letter F, 2026-12-10: mirrored with
+    // a quarter turn alone, on its side with a half turn)
+    {0x301CC1A247C6B985ull, 32, 32, 13, 1, {{G::X, 12.0f, 13.0f, 6.0f, 1 + 4, 5.5f, true}}},
+    {0xA426BE6772D91BAEull, 32, 32, 13, 1, {{G::Y, 12.0f, 13.0f, 6.0f, 1 + 4, 5.5f, true}}},
+    // the wooden A button (the action prompt's, "Pick up"): the A carved in it, its light bevel too, drawn again from the
+    // wood above and below it (its "A" showed through the mark, 2026-12-10, the user's clip); held turned a quarter (the
+    // A's top to the texture's right)
+    {0x60F8A3B6430D28EAull, 64, 64, 4, 1, {{G::A, 45.3f, 32.1f, 9.0f, 3, 0.f, false, {35.f, 21.f, 57.f, 44.f}}}},
     // small white X and Y discs (the slots' in play): the texture holds its letter turned a quarter (its top to the
     // screen's left: the PlayStation triangle came out pointing left, 2026-12-09, the user); the old letter's arms
     // reach 5.7 pixels from the disc's middle (its faint outline was left behind a symbol)
@@ -346,6 +356,21 @@ void PatchBadge(const Badge& b, uint8_t* rgba, uint32_t w, uint32_t h) {
         for (std::size_t j = 0; j < dark; j++) for (int c = 0; c < 4; c++) ink[c] += seen[j].second[c] / static_cast<float>(dark);
         const float base_l = (base[0] * 2 + base[1] * 5 + base[2]) / 8.f, ink_l = (ink[0] * 2 + ink[1] * 5 + ink[2]) / 8.f;
         if (base_l - ink_l < (d.emboss ? 12.f : 24.f)) continue;   // (no letter there: another texture of that hash?)
+        const bool refill = d.box[2] > d.box[0];
+        if (refill) {   // the box drawn again: each column from its pixels just above and below the box, in between
+            const int bx0 = std::max(0, static_cast<int>(d.box[0] * k)), bx1 = std::min(static_cast<int>(w), static_cast<int>(d.box[2] * k));
+            const int by0 = std::max(1, static_cast<int>(d.box[1] * k)), by1 = std::min(static_cast<int>(h) - 1, static_cast<int>(d.box[3] * k));
+            for (int x = bx0; x < bx1; x++) {
+                uint8_t top[4], bot[4];
+                std::memcpy(top, px(x, by0 - 1), 4);
+                std::memcpy(bot, px(x, by1), 4);
+                for (int y = by0; y < by1; y++) {
+                    const float f = static_cast<float>(y - by0 + 1) / static_cast<float>(by1 - by0 + 1);
+                    uint8_t* p = px(x, y);
+                    for (int c = 0; c < 4; c++) p[c] = static_cast<uint8_t>(std::lround(top[c] + (bot[c] - top[c]) * f));
+                }
+            }
+        }
         // the mark: a letter in the stroke font (4 x 6 units, its height the old letter's), or a symbol
         const float unit = 2.f * hs / 6.f, lx = cx - 2.f * unit, ly = cy - 3.f * unit, width = hs * .17f;
         const auto seg = [](float qx, float qy, float ax, float ay, float bx, float by) {
@@ -390,7 +415,7 @@ void PatchBadge(const Badge& b, uint8_t* rgba, uint32_t w, uint32_t h) {
                 if (r >= reach || p[3] <= 128) continue;
                 // the old letter faded into the disc (the darker a pixel, the more), less toward the reach's edge
                 const float off = d.emboss ? std::fabs(base_l - lum(p)) : base_l - lum(p);   // (raised: lighter too)
-                const float t = std::clamp(off / (base_l - ink_l), 0.f, 1.f) * std::clamp((reach - r) / soft, 0.f, 1.f);
+                const float t = refill ? 0.f : std::clamp(off / (base_l - ink_l), 0.f, 1.f) * std::clamp((reach - r) / soft, 0.f, 1.f);
                 float v[4];
                 for (int c = 0; c < 4; c++) v[c] = p[c] + (base[c] - p[c]) * t;
                 float cover = 0.f;   // 4 x 4 samples a pixel

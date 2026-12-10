@@ -1,4 +1,4 @@
-# Test driver: runs build\alinkbetweenscreens.exe from test\ in the background (never the foreground, no console), captures its
+# Test driver: runs build\albs.exe from test\ in the background (never the foreground, no console), captures its
 # window after -Seconds, then posts -Keys (comma-separated steps) and captures again at each "shot", then stops it.
 # Only the process it started is stopped: a game running from run\ (the same exe) is safe.
 #   .\tools\dev\shot.ps1 -Seconds 14 -Shot tag -GameArgs '--mute --layout=single --scale=3 --resolution=2 --fps=60' -Keys '...'
@@ -18,16 +18,16 @@
 # The test folder is set up like run\ (user\albw\game-path.txt, user\albw\recomp\albw_aot.dll, user\native-save, ...).
 # Posted mouse input: the background window gets WM_MOUSELEAVE, so SDL may put the pointer at 0,0 between steps.
 # -Folder: another test folder (e.g. test-build\, an empty user folder for the launcher's first build)
-# -Exe: another alinkbetweenscreens.exe, e.g. an unpacked release; it runs as a player's would: its own DLLs only (no MSYS2 in
+# -Exe: another albs.exe, e.g. an unpacked release; it runs as a player's would: its own DLLs only (no MSYS2 in
 #   PATH) and its own portable user folder beside it (no ALBW_NATIVE_HOME); -Folder defaults to its folder
-# -Direct: alinkbetweenscreens-direct.exe beside the program instead, without arguments (the launcher writes it once the native
-#   code is built: the game without the launcher). The game is its grandchild (it runs alinkbetweenscreens.exe --direct).
-# -Build: the alinkbetweenscreens.exe of another build folder (e.g. build-dev), run as build's is: MSYS2's DLLs, the test folder
+# -Direct: albs-direct.exe beside the program instead, without arguments (the launcher writes it once the native
+#   code is built: the game without the launcher). The game is its grandchild (it runs albs.exe --direct).
+# -Build: the albs.exe of another build folder (e.g. build-dev), run as build's is: MSYS2's DLLs, the test folder
 param([int]$Seconds = 15, [string]$Shot = 'n', [string]$GameArgs = '--mute', [string]$Keys = '', [int]$After = 0, [string]$Folder = '',
       [string]$Exe = '', [switch]$Direct, [string]$Build = '')
 $root = Split-Path (Split-Path $PSScriptRoot)
-$program = if ($Exe) { $Exe } elseif ($Build) { Join-Path (Join-Path $root $Build) 'alinkbetweenscreens.exe' } else { Join-Path $root 'build\alinkbetweenscreens.exe' }   # not $exe: PowerShell names ignore case, that is -Exe
-if ($Direct) { $program = Join-Path (Split-Path $program) 'alinkbetweenscreens-direct.exe'; $GameArgs = '' }
+$program = if ($Exe) { $Exe } elseif ($Build) { Join-Path (Join-Path $root $Build) 'albs.exe' } else { Join-Path $root 'build\albs.exe' }   # not $exe: PowerShell names ignore case, that is -Exe
+if ($Direct) { $program = Join-Path (Split-Path $program) 'albs-direct.exe'; $GameArgs = '' }
 $run = if ($Folder) { $Folder } elseif ($Exe) { Split-Path $Exe } else { Join-Path $root 'test' }
 $out = Join-Path $run 'shots'
 New-Item -ItemType Directory -Force $out | Out-Null
@@ -68,7 +68,7 @@ if ($Exe) { Remove-Item Env:ALBW_NATIVE_HOME -ErrorAction SilentlyContinue } els
 $start = @{ FilePath = $program; WorkingDirectory = $run; PassThru = $true; NoNewWindow = $true; RedirectStandardError = (Join-Path $run 'shot.log') }
 if ($GameArgs -ne '') { $start.ArgumentList = $GameArgs }
 $p = Start-Process @start
-# its children, theirs and so on, parents first (-Direct: alinkbetweenscreens.exe --direct, then the game it started)
+# its children, theirs and so on, parents first (-Direct: albs.exe --direct, then the game it started)
 function Kids { $all = @(); $level = @($p.Id)
   for ($depth = 0; $depth -lt 4 -and $level.Count; $depth++) {
     $next = @(foreach ($id in $level) { Get-CimInstance Win32_Process -Filter "ParentProcessId=$id" -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessId } })

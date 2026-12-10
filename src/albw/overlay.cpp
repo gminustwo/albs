@@ -2148,6 +2148,8 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                 p.frame_rate = choices[rate];
                 player_changed = true;
             }
+            Note("Above 60, pictures are made between the game's frames: experimental (some effects and moving "
+                 "pieces may flicker or jump).");
             row("V-Sync");
             emulator_changed |= OnOff("##vsync", &e.vsync);
             row("Show FPS");
@@ -2250,7 +2252,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                  "the like). Upper left: beside what is there.");
             row("Equipped items");
             player_changed |= OnOff("##showitems", &p.show_items);
-            Note("The items on X and Y, from the touch screen, in a row by the rupees.");
+            Note("The items on X and Y, from the touch screen, in a row to the right of the rupees.");
             if (e.ultrawide_option) {
                 row("HUD within 16:9");
                 player_changed |= OnOff("##hud169", &p.hud_within_16_9);

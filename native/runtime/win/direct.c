@@ -1,9 +1,9 @@
-/* alinkbetweenscreens-direct.exe: the game without the launcher. The launcher writes it beside alinkbetweenscreens.exe once the native
- * code is built (launcher.cpp, the direct start: this program is in alinkbetweenscreens.exe as resource 200). It starts
- * alinkbetweenscreens.exe --direct from its own folder and waits for it, so a shortcut, Steam or a frontend sees the game run
- * until it ends; alinkbetweenscreens.exe --direct plays (the launcher's Play, its Restart too) or, while the game cannot start
+/* albs-direct.exe: the game without the launcher. The launcher writes it beside albs.exe once the native
+ * code is built (launcher.cpp, the direct start: this program is in albs.exe as resource 200). It starts
+ * albs.exe --direct from its own folder and waits for it, so a shortcut, Steam or a frontend sees the game run
+ * until it ends; albs.exe --direct plays (the launcher's Play, its Restart too) or, while the game cannot start
  * yet, opens the launcher. Windows' libraries only (linked statically), so a copy left by an older version still works
- * with a newer alinkbetweenscreens.exe. */
+ * with a newer albs.exe. */
 #include <windows.h>
 
 #define LONGEST 32768   /* a path's longest, in UTF-16 units */
@@ -16,7 +16,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command_line, i
     while (n > 0 && folder[n - 1] != L'\\' && folder[n - 1] != L'/') n--;   /* the folder, with its separator */
     folder[n] = 0;
     lstrcpyW(program, folder);
-    lstrcatW(program, L"alinkbetweenscreens.exe");
+    lstrcatW(program, L"albs.exe");
     lstrcpyW(command, L"\"");   /* a path has no quotes */
     lstrcatW(command, program);
     lstrcatW(command, L"\" --direct");
@@ -24,9 +24,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous, LPSTR command_line, i
     si.cb = sizeof si;
     PROCESS_INFORMATION pi = {0};
     if (!CreateProcessW(program, command, NULL, NULL, FALSE, 0, NULL, n ? folder : NULL, &si, &pi)) {
-        lstrcpyW(text, L"alinkbetweenscreens.exe could not be started:\n");
+        lstrcpyW(text, L"albs.exe could not be started:\n");
         lstrcatW(text, program);
-        lstrcatW(text, L"\n\nThis program starts the game with alinkbetweenscreens.exe from its own folder.");
+        lstrcatW(text, L"\n\nThis program starts the game with albs.exe from its own folder.");
         MessageBoxW(NULL, text, L"alinkbetweenscreens", MB_OK | MB_ICONERROR);
         return 1;
     }

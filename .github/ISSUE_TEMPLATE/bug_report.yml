@@ -57,7 +57,7 @@ body:
       description: |
         **A bug report needs the log of the play session where the problem happened.** Every start of the game writes a new log, named by the date and time it started (`alinkbetweenscreens_2026-11-20_09-43-50.log`), and the newest 10 are kept. If you started the game again after the problem, the newest log is from that later start: pick the one from the session where it happened, by its date and time. Drag it into this box.
         It's in the `logs` folder of your user folder (**Open the user folder** on the launcher's Game tab opens it):
-        - **Windows**: `user\logs` next to `alinkbetweenscreens.exe` (or `%LOCALAPPDATA%\alinkbetweenscreens\user\logs` if that folder can't be written)
+        - **Windows**: `user\logs` next to `albs.exe` (or `%LOCALAPPDATA%\alinkbetweenscreens\user\logs` if that folder can't be written)
         - **Steam Deck / Linux**: `user/logs` beside the AppImage (or `~/.local/share/alinkbetweenscreens/user/logs` if that folder can't be written)
         - **Android**: `Android/data/io.github.gminustwo.albw/files/user/logs` (if the game didn't start at all, `launcher.log` in the `user` folder too)
 

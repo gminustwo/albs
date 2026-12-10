@@ -5,7 +5,7 @@
  * Started on its own (no options) it is the launcher (albw/launcher.cpp): the settings menu with the game file, the native
  * code's build and Play, which starts this program again with --play and the options below; with the launcher's Skip
  * the launcher on, Play at once, as --direct. --launcher: the launcher always.
- * --direct (alinkbetweenscreens-direct.exe's): Play without the launcher, which opens only when the game cannot start yet, a
+ * --direct (albs-direct.exe's): Play without the launcher, which opens only when the game cannot start yet, a
  * newer release waits, the game crashed, or its menu's Quit to the launcher asked. RecompLauncher's start
  * (recomplauncher.json) adds --game=<dump>, kept as the launcher's choice; options after it go to the game.
  * --prepare [--game=<dump>] [--done=<file>]: RecompLauncher's setup step, with no window: the dump checked and the

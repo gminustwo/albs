@@ -4,7 +4,7 @@
 # Compilers: GCC or Clang (MinGW-w64 on Windows). Needs SDL2, Vulkan headers and loader, glslc.
 cmake_minimum_required(VERSION 3.16)
 project(albw_native C CXX)
-set(ALBW_NATIVE_VERSION "0.1.0p")   # the launcher shows it; the native code's module.json records it
+set(ALBW_NATIVE_VERSION "0.1.0q")   # the launcher shows it; the native code's module.json records it
 # Where the launcher looks for newer releases (GitHub owner/repository; its releases must be public): their packages,
 # as tools/package names them, update the installation in place (launcher.cpp)
 set(ALBW_UPDATE_REPO "gminustwo/aLinkBetweenScreens" CACHE STRING "GitHub repository whose releases the launcher offers as updates")
@@ -400,13 +400,15 @@ if(WIN32)
   target_link_libraries(alinkbetweenscreens PRIVATE winmm shell32 dxgi dwmapi comdlg32 ole32 uuid ws2_32)   # ws2_32: soc.c   # ole32, uuid: the folder dialog
   # a window program: no console opens with it (the launcher logs to user/launcher.log, the game to the file it is given)
   set_target_properties(alinkbetweenscreens PROPERTIES WIN32_EXECUTABLE TRUE)
-  # alinkbetweenscreens-direct.exe (runtime/win/direct.c): the game without the launcher. It is inside alinkbetweenscreens.exe (resource
+  # the program is albs.exe on Windows (A Link Between Screens; 2026-12-10, the user), its direct start albs-direct.exe
+  set_target_properties(alinkbetweenscreens PROPERTIES OUTPUT_NAME albs)
+  # albs-direct.exe (runtime/win/direct.c): the game without the launcher. It is inside albs.exe (resource
   # 200), and the launcher writes it beside the program once the native code is built. Windows' libraries only.
   add_executable(alinkbetweenscreens-direct WIN32 runtime/win/direct.c runtime/win/direct.rc)
-  set_target_properties(alinkbetweenscreens-direct PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/direct)
+  set_target_properties(alinkbetweenscreens-direct PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/direct OUTPUT_NAME albs-direct)
   set_source_files_properties(runtime/win/direct.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/runtime/win/pwr.manifest;${CMAKE_CURRENT_SOURCE_DIR}/runtime/win/alinkbetweenscreens.ico")
   target_link_options(alinkbetweenscreens-direct PRIVATE -static -s)
-  set(ALBW_DIRECT_EXE ${CMAKE_CURRENT_BINARY_DIR}/direct/alinkbetweenscreens-direct.exe)
+  set(ALBW_DIRECT_EXE ${CMAKE_CURRENT_BINARY_DIR}/direct/albs-direct.exe)
   configure_file(runtime/win/direct_embed.rc.in ${CMAKE_CURRENT_BINARY_DIR}/direct_embed.rc @ONLY)
   target_sources(alinkbetweenscreens PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/direct_embed.rc)
   set_source_files_properties(${CMAKE_CURRENT_BINARY_DIR}/direct_embed.rc PROPERTIES OBJECT_DEPENDS ${ALBW_DIRECT_EXE})

@@ -46,6 +46,9 @@ std::atomic<bool> menu_input{true}, menu_icons{true};
 std::atomic<bool> confirm_right{false};
 // the top screen's atlas (Sheets[2], the dialogs' A and B): its faces always in the menus' layout
 std::atomic<u32> dialog_shown{G::Identity}, dialog_symbols{0};
+// ...and play's layout, the button badges' (the sword's B, the items' X and Y, the action prompt's A: buttons of play,
+// whatever menu is up; with the map pulled up the sword's B showed the menus' back, Circle, 2026-12-10, the user)
+std::atomic<u32> play_shown{G::Identity}, play_symbols{0};
 constexpr int DialogSheet = 3;
 
 u32 DeviceOf(int sdl_type) {
@@ -173,6 +176,7 @@ const char* KeyName(u32 control) {
 // menus' layout; the dialogs' sheet always)
 void Apply(u32 dev) {
     u32 shown = G::Identity, symbols = 0, letters = 0, shoulders = 0, dpad = 0, dshown = G::Identity, dsymbols = 0;
+    u32 pshown = G::Identity, psymbols = 0;
     if (dev == G::Xbox || dev == G::Nintendo || dev == G::PlayStation) {
         static const u32 nintendo_letter[4] = {G::B, G::A, G::Y, G::X};   // south, east, west, north
         static const u32 ps_symbol[4] = {G::Cross, G::Circle, G::Square, G::Triangle};
@@ -187,6 +191,7 @@ void Apply(u32 dev) {
         };
         faces(MenuLayout(dev, true), shown, symbols);
         faces(MenusLayoutFor(dev), dshown, dsymbols);
+        faces(false, pshown, psymbols);
     }
     if (dev == G::Keyboard) {
         for (u32 face = 0; face < G::FaceCount; ++face) {
@@ -217,7 +222,8 @@ void Apply(u32 dev) {
     const bool changed = device | G::shown.exchange(shown) != shown | G::symbols.exchange(symbols) != symbols |
                          G::letters.exchange(letters) != letters | G::shoulder_letters.exchange(shoulders) != shoulders |
                          G::dpad_letters.exchange(dpad) != dpad |
-                         dialog_shown.exchange(dshown) != dshown | dialog_symbols.exchange(dsymbols) != dsymbols;
+                         dialog_shown.exchange(dshown) != dshown | dialog_symbols.exchange(dsymbols) != dsymbols |
+                         play_shown.exchange(pshown) != pshown | play_symbols.exchange(psymbols) != psymbols;
     if (changed) version.fetch_add(1);
     if (device) {
         static const char* const names[] = {"unknown", "keyboard", "Xbox", "PlayStation", "Nintendo"};
@@ -279,8 +285,9 @@ extern "C" int albw_menu_confirm_right(void) { return confirm_right.load() ? 1 :
 // the letter's middle (pixels, the dump's rows top first), half its size, how the texture holds it (quarter turns; +4:
 // mirrored), the radius the old letter is faded in (0: 1.3 times half its size), whether it is raised (its light strokes
 // faded too), and a box (x0, y0, x1, y1) drawn again instead, each column from the pixels just above and below it (wood
-// whose grain runs down the texture: its stripes go on through)
-struct BadgeDisc { u32 face; float x, y, half; int turn = 0; float fade = 0.f; bool emboss = false; float box[4] = {0.f, 0.f, 0.f, 0.f}; };
+// whose grain runs down the texture: its stripes go on through); shape: the texture is the letter alone (light with a dark
+// edge, nothing round it), drawn again as the mark the same way
+struct BadgeDisc { u32 face; float x, y, half; int turn = 0; float fade = 0.f; bool emboss = false; float box[4] = {0.f, 0.f, 0.f, 0.f}; bool shape = false; };
 struct Badge { u64 hash; u32 w, h; int fmt; int n; BadgeDisc d[2]; };
 constexpr Badge kBadges[] = {
     // the map's X and Y, and the Items cursor's (two discs, raised letters), held turned and mirrored: the PlayStation
@@ -302,6 +309,9 @@ constexpr Badge kBadges[] = {
     {0x94173EAB6934D653ull, 16, 16, 9, 1, {{G::Y, 8.0f, 8.0f, 4.2f, 3, 6.2f}}},
     // the map's B beside the sword (a dark disc, its letter golden as drawn: the texture's B lies on its side)
     {0xF893D3AABB260972ull, 16, 16, 13, 1, {{G::B, 7.9f, 7.9f, 4.0f, 1 + 4}}},
+    // the Quick Equip's "Select" bubble's Y: the letter alone (white, a dark edge), held turned and mirrored as the
+    // Items cursor's (its Y showed whatever the pad, 2026-12-10, the user's clip at 44 s)
+    {0x6B6822068B041961ull, 16, 16, 13, 1, {{G::Y, 8.0f, 8.0f, 4.5f, 1 + 4, 7.5f, false, {0.f, 0.f, 0.f, 0.f}, true}}},
 };
 constexpr int BadgeBase = 0x100;   // (albw_glyph_sheet's numbers for them: past the icon sheets')
 // The game's font sheet (font_glyphs.cpp): its spare cells drawn with the PlayStation symbols and the keys
@@ -317,9 +327,9 @@ void BadgeMark(u32 face, u32& symbol, char& letter) {
     static const char* test = std::getenv("PWR_ALBW_BADGE_TEST");   // (a test: that letter in every badge)
     if (test && *test) { letter = *test; return; }
     const u32 dev = G::device.load(std::memory_order_relaxed);
-    if (dev == G::PlayStation) symbol = G::SymbolOf(G::symbols.load(), face);
+    if (dev == G::PlayStation) symbol = G::SymbolOf(play_symbols.load(), face);
     else if (dev == G::Xbox || dev == G::Nintendo) {
-        const u32 f = G::Shown(G::shown.load(), face);
+        const u32 f = G::Shown(play_shown.load(), face);
         if (f != face) letter = "ABXY"[f];
     } else if (dev == G::Keyboard) letter = G::LetterOf(G::letters.load(), face);
 }
@@ -408,6 +418,25 @@ void PatchBadge(const Badge& b, uint8_t* rgba, uint32_t w, uint32_t h) {
             }
             }
         };
+        if (d.shape) {   // the letter alone: cleared, and the mark drawn in its light color with its dark edge round it
+            const float wide = hs * .4f, edge = .6f * k;
+            for (int y = y0; y <= y1; y++)
+                for (int x = x0; x <= x1; x++) {
+                    uint8_t* p = px(x, y);
+                    if (std::hypot(x + .5f - cx, y + .5f - cy) >= reach) continue;
+                    float in = 0.f, out = 0.f;
+                    for (int j = 0; j < 4; j++)
+                        for (int m = 0; m < 4; m++) {
+                            const float dd = distance(x + (m + .5f) / 4.f, y + (j + .5f) / 4.f);
+                            if (dd < wide) in += 1.f / 16;
+                            if (dd < wide + edge) out += 1.f / 16;
+                        }
+                    if (out <= 0.f) { p[3] = 0; continue; }
+                    for (int c = 0; c < 3; c++) p[c] = static_cast<uint8_t>(std::lround((base[c] * in + ink[c] * (out - in)) / out));
+                    p[3] = static_cast<uint8_t>(std::lround(255.f * out));
+                }
+            continue;
+        }
         for (int y = y0; y <= y1; y++)
             for (int x = x0; x <= x1; x++) {
                 uint8_t* p = px(x, y);

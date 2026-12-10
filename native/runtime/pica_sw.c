@@ -1096,12 +1096,36 @@ static float hud_tr[4]; static unsigned hud_tr_frame = ~0u;   /* the HUD's upper
 /* The port's HUD layout (albw/screen.cpp albw_hud_layout), from the frame before: the top of the lower left's pieces as
    placed (the energy gauge's, or the hearts' without it), and the right edge of what the upper left holds (clip y) */
 static float ll_top = -1e9f, ll_top_now = -1e9f, ll_bot = 1e9f, ll_bot_now = 1e9f, tl_edge = 1e9f, tl_edge_now = 1e9f;
+/* ...and the hearts' top as placed (their rows' or the beating heart's, the higher), held as the highest of the last 90 to
+   180 frames that drew them: the beating heart grows and shrinks, and the rows would go up and down with it */
+static float hh_top_now = -1e9f, hh_cur = -1e9f, hh_prev = -1e9f, hh_hold = -1e9f;
+static int hh_frames;
 static unsigned ll_frame = ~0u;
+/* the Items or Gear screen's description panel placed in this frame or the one before (pica.c overlay_replay: the game
+   behind the menus darkened all but it) */
+static unsigned equip_panel_frame = ~0u - 8;
+static float panel_box[4], panel_box_now[4] = { 1e9f, -1e9f, 1e9f, -1e9f };   /* (its wide draws' box as placed: x0, x1, y0, y1) */
+int pica_equip_panel_shown(void) { return equip_panel_frame == g_pica_ui_frame || equip_panel_frame + 1 == g_pica_ui_frame; }
+/* ...and its box (top-screen buffer pixels: x0, y0 across and along, x1, y1), its frame's as drawn */
+int pica_equip_panel_box(float r[4]) {
+    if (!pica_equip_panel_shown() || !(panel_box[1] > panel_box[0])) return 0;
+    r[0] = (panel_box[0] + 1.f) * 120.f; r[2] = (panel_box[1] + 1.f) * 120.f;
+    r[1] = (panel_box[2] + 1.f) * 200.f; r[3] = (panel_box[3] + 1.f) * 200.f;
+    return 1;
+}
 static void hud_layout_frame(void) {
     if (ll_frame == g_pica_ui_frame) return;
     ll_frame = g_pica_ui_frame;
     ll_top = ll_top_now; ll_top_now = -1e9f;
+    if (panel_box_now[1] > panel_box_now[0]) memcpy(panel_box, panel_box_now, sizeof panel_box);
+    panel_box_now[0] = panel_box_now[2] = 1e9f; panel_box_now[1] = panel_box_now[3] = -1e9f;
     ll_bot = ll_bot_now; ll_bot_now = 1e9f;
+    if (hh_top_now > -1e8f) {
+        if (hh_top_now > hh_cur) hh_cur = hh_top_now;
+        if (++hh_frames >= 90) { hh_prev = hh_cur; hh_cur = -1e9f; hh_frames = 0; }
+        hh_hold = hh_cur > hh_prev ? hh_cur : hh_prev;
+    }
+    hh_top_now = -1e9f;
     tl_edge = tl_edge_now; tl_edge_now = 1e9f;
 }
 /* pica.c hud_replay (albw/screen.cpp albw_hud_anchor): the touch screen's rupees and items, at the upper left, end there */
@@ -1504,20 +1528,33 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
         if (layout) {
             const float margin = 4.f / 120.f;
             if (left_block) {
+                /* at the upper left the gauge and the hearts each along the view's top (the hearts beside the gauge's top,
+                   not its bottom, where the game has them: 2026-12-10, the user's clip at 22 s); the gauge is the column
+                   at the left edge (its pieces' middles 0.8 or more across from the middle), the rest the hearts */
+                const int gauge = (y0 + y1) * .5f >= .8f;
                 if (!g_fi_replaying) {
                     const float top = x1 * *msx + *mox, bot = x0 * *msx + *mox;
-                    if (top > ll_top_now) ll_top_now = top;
+                    if (gauge) { if (top > ll_top_now) ll_top_now = top; }
+                    else if (top > hh_top_now) hh_top_now = top;
                     if (bot < ll_bot_now) ll_bot_now = bot;
                 }
-                if (hearts_top && ll_top > -1e8f) {
-                    *mox += ex - margin - ll_top;
+                const float at = gauge ? ll_top : hh_hold;
+                if (hearts_top && at > -1e8f) {
+                    *mox += ex - margin - at;
                     if (!g_fi_replaying) { const float right = y0 * *msy + *moy; if (right < tl_edge_now) tl_edge_now = right; }
                 } else if (!hearts_top && ll_bot < 1e8f)
                     *mox += -ex + .044f * *msx - ll_bot;   /* (the hearts' bottom in play: 0.956 of the way down) */
             } else if (layout == 2 && cy >= -1.f / 3 && cy <= 1.f / 3) {   /* the Items and Gear screens' description */
                 extern int albw_equip_panel(float *k, float *oy, float *ox);
                 float k = 1.f, oy = 0.f, ox = 0.f;
-                if (albw_equip_panel(&k, &oy, &ox)) { *msy = sy * k; *msx = sx * k; *moy = oy; *mox = ox; }
+                if (albw_equip_panel(&k, &oy, &ox)) {
+                    *msy = sy * k; *msx = sx * k; *moy = oy; *mox = ox; equip_panel_frame = g_pica_ui_frame;
+                    if (y1 - y0 >= 1.f && !g_fi_replaying) {   /* (its frame: the box the darkening leaves out) */
+                        const float px0 = x0 * *msx + *mox, px1 = x1 * *msx + *mox, py0 = y0 * *msy + *moy, py1 = y1 * *msy + *moy;
+                        if (px0 < panel_box_now[0]) panel_box_now[0] = px0; if (px1 > panel_box_now[1]) panel_box_now[1] = px1;
+                        if (py0 < panel_box_now[2]) panel_box_now[2] = py0; if (py1 > panel_box_now[3]) panel_box_now[3] = py1;
+                    }
+                }
             } else if (ux > 1.f / 3 && cy < -1.f / 3 && counters != 2) {   /* the upper right */
                 if (counters == 0) *moy = -cy * *msy;   /* (its group's middle at the view's) */
                 else {
@@ -1701,9 +1738,20 @@ static int screen_quad_probe_last;   /* (pica_screen_quad: the draw being sent i
    view's lower right corner, piled up there frame after frame, bright and doubled, for two seconds after loading (the
    user's clip at 21:9, 2026-12-09; at 5:3 a sliver of it at the right edge). Such a draw (at most 8 vertices, every one at
    one w, together covering the 3DS's screen) is shaded on the CPU and laid across the whole view (pica_screen_quad). */
+static float screen_quad_k = 1.f;   /* (its scale across the view: 1 for one over the whole screen) */
+/* ...and a flat quad made to cover the camera's whole picture, centered on it and the same fraction of the screen both
+   ways (x and y in clip units), with or without depth test: the Hint Glasses' tint (4 vertices at one w, no depth test,
+   2026-12-10, the user's clip at 1:41). The camera's zoom (albw/screen.cpp ZoomOut, its frustum widened) shrank it to that
+   fraction of the view, a dark box in the middle of the picture; stretched by the fraction's inverse it covers the view
+   again. (Not the interface's: the layouts' camera, c0 (0, 0, cot, 0), w about 1508.) */
 static int screen_quad_probe(void) {
-    if (!albw_single() || !(R(0x107) & 1) || (R(0x100) & 3) == 3 || f24(R(0x041)) != 120.f || f24(R(0x043)) != 200.f ||
+    if (!albw_single() || (R(0x100) & 3) == 3 || f24(R(0x041)) != 120.f || f24(R(0x043)) != 200.f ||
         !nvlist || nvlist > 8 || pica_overlay_replaying()) return 0;
+    const int depth = R(0x107) & 1;
+    if (!depth) {
+        const V4 *c0 = &pica_vs_cf[0];
+        if (c0->x == 0.f && c0->y == 0.f && c0->z > 0.f && c0->w == 0.f) return 0;
+    }
     job_shade(0, 1);
     float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, w0 = 1e30f, w1 = 0.f;
     for (uint32_t i = 0; i < nvlist; i++) {
@@ -1714,10 +1762,20 @@ static int screen_quad_probe(void) {
         if (y < y0) y0 = y; if (y > y1) y1 = y;
         if (v->pos.w < w0) w0 = v->pos.w; if (v->pos.w > w1) w1 = v->pos.w;
     }
-    const int whole = x0 <= -.99f && x1 >= .99f && y0 <= -.99f && y1 >= .99f && w1 <= w0 * 1.01f;
+    const int flat = w1 <= w0 * 1.01f;
+    screen_quad_k = 1.f;
+    const int whole = depth && x0 <= -.99f && x1 >= .99f && y0 <= -.99f && y1 >= .99f && flat;
     {   static int told; if (whole && told < 3) { told++; fprintf(stderr, "pica: a flat quad over the whole top screen with depth test (x %.2f..%.2f y %.2f..%.2f, %u vertices): laid across the view\n", x0, x1, y0, y1, nvlist); } }
-    return whole;
+    if (whole) return 1;
+    const float hx = (x1 - x0) * .5f, hy = (y1 - y0) * .5f;
+    if (flat && w0 < 500.f && fabsf(x0 + x1) < .02f && fabsf(y0 + y1) < .02f && hx >= .3f && hx < .99f && fabsf(hx - hy) < .03f * hx) {
+        screen_quad_k = 2.f / (hx + hy);
+        static int told; if (told < 3) { told++; fprintf(stderr, "pica: a flat quad over the camera's whole picture, %.3f of the screen (%u vertices, %s depth test): stretched across the view\n", .5f * (hx + hy), nvlist, depth ? "with" : "no"); }
+        return 1;
+    }
+    return 0;
 }
+float pica_screen_quad_k(void) { return screen_quad_k; }
 int pica_screen_quad(void) { return screen_quad_probe_last; }
 static int ui_world_probe(void) {
     extern int albw_map_shown(void); extern int pica_overlay_replaying(void);

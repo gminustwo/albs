@@ -528,18 +528,22 @@ int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) 
             if ((int)(regs[0x066] & 0x3ff) < px0) write_reg(0x066, (regs[0x066] & ~0x3ffu) | ((uint32_t)px0 & 0x3ff), 0xf);
         }
     }
-    if (count) {   /* a draw moved along on its own (above), its viewport and scissor */
-        extern float albw_overlay_draw_shift(uint32_t key, float x0, float x1, float y0, float y1);
-        const float dy = albw_overlay_draw_shift(key, tx0, tx1, ty0, ty1);
-        if (dy != 0.f) {
-            const int d = (int)lroundf(dy);
-            int vy = (int)(ov_068 >> 16 & 0x3ff); if (vy & 0x200) vy -= 0x400;
-            write_reg(0x068, (ov_068 & ~0x03ff0000u) | ((uint32_t)(vy + d) & 0x3ff) << 16, 0xf);
-            if (regs[0x065] & 3) {
+    if (count) {   /* a draw moved on its own (above), its viewport and scissor */
+        extern float albw_overlay_draw_shift(uint32_t key, float x0, float x1, float y0, float y1, float *dx);
+        float dxf = 0.f;
+        const float dy = albw_overlay_draw_shift(key, tx0, tx1, ty0, ty1, &dxf);
+        if (dy != 0.f || dxf != 0.f) {
+            const int d = (int)lroundf(dy), e = (int)lroundf(dxf);
+            int vx = (int)(ov_068 & 0x3ff), vy = (int)(ov_068 >> 16 & 0x3ff);
+            if (vx & 0x200) vx -= 0x400; if (vy & 0x200) vy -= 0x400;
+            write_reg(0x068, (ov_068 & ~0x03ff03ffu) | ((uint32_t)(vy + d) & 0x3ff) << 16 | ((uint32_t)(vx + e) & 0x3ff), 0xf);
+            if ((regs[0x065] & 3) && !ov_in_mirror) {   /* (a bar's mirrored half: its scissor is the upper half's, moved already) */
                 int a = (int)(regs[0x066] >> 16 & 0x3ff) + d, b = (int)(regs[0x067] >> 16 & 0x3ff) + d;
+                int c = (int)(regs[0x066] & 0x3ff) + e, f = (int)(regs[0x067] & 0x3ff) + e;
                 if (a < 0) a = 0; if (a > 0x3ff) a = 0x3ff; if (b < 0) b = 0; if (b > 0x3ff) b = 0x3ff;
-                write_reg(0x066, (regs[0x066] & ~0x03ff0000u) | (uint32_t)a << 16, 0xf);
-                write_reg(0x067, (regs[0x067] & ~0x03ff0000u) | (uint32_t)b << 16, 0xf);
+                if (c < 0) c = 0; if (c > 0x3ff) c = 0x3ff; if (f < 0) f = 0; if (f > 0x3ff) f = 0x3ff;
+                write_reg(0x066, (uint32_t)a << 16 | (uint32_t)c, 0xf);
+                write_reg(0x067, (uint32_t)b << 16 | (uint32_t)f, 0xf);
             }
         }
     }
@@ -576,13 +580,37 @@ static void overlay_focus_marks(const float b[4]) {
 /* The world map's course ring (screen.cpp albw_overlay_focus_ring: touch-screen pixels, its middle and radius): a ring in
    the colors of the game's selection marks (dark red, an orange rim), breathing, about the track's circle chosen on
    the controller. The touch screen's pixels placed as its draws are (ov_x0, ov_sx...), so it stays round. */
+/* A ring a piece of the touch screen sits in where it was moved to (screen.cpp albw_overlay_slot_ring: the map's bell beside
+   the touch screen): dark wood inside a gold ring with a dark edge, as the item slots' (touch-screen pixels: its middle and
+   radius; place: the touch screen's in the buffer, as overlay_replay's) */
+static void overlay_slot_ring(const float ring[3], const float place[4]) {
+    enum { SEG = 48 };
+    static float xy[SEG * 12];
+    const float r[4] = { 0.f, ring[2] - 4.5f, ring[2], ring[2] + 1.5f };
+    static const float col[3][4] = { { .27f, .15f, .06f, 1.f }, { .80f, .58f, .17f, 1.f }, { .40f, .24f, .07f, 1.f } };
+    for (int l = 0; l < 3; l++) {
+        int k = 0;
+        for (int i = 0; i < SEG; i++) {
+            const float a0 = 6.2831853f * (float)i / SEG, a1 = 6.2831853f * (float)(i + 1) / SEG;
+            const float p[4][2] = { { ring[0] + r[l] * cosf(a0), ring[1] + r[l] * sinf(a0) }, { ring[0] + r[l + 1] * cosf(a0), ring[1] + r[l + 1] * sinf(a0) },
+                                    { ring[0] + r[l + 1] * cosf(a1), ring[1] + r[l + 1] * sinf(a1) }, { ring[0] + r[l] * cosf(a1), ring[1] + r[l] * sinf(a1) } };
+            static const int tri[6] = { 0, 1, 2, 0, 2, 3 };
+            for (int v = 0; v < 6; v++) {
+                const float bx = place[0] + (240.f - p[tri[v]][1]) * place[2], by = place[1] + (320.f - p[tri[v]][0]) * place[3];
+                xy[k++] = bx / 120.f - 1.f; xy[k++] = by / 200.f - 1.f;
+            }
+        }
+        overlay_tris(xy, SEG * 6, col[l]);
+    }
+}
 static void overlay_focus_ring(const float ring[3]) {
     struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     const float t = (float)((double)ts.tv_sec + ts.tv_nsec * 1e-9), pulse = 1.2f + 1.2f * sinf(t * 6.2832f * .9f);
     enum { SEG = 40 };
     static float xy[SEG * 12];
-    extern float albw_overlay_draw_shift(uint32_t key, float x0, float x1, float y0, float y1);
-    const float ring_dy = albw_overlay_draw_shift(0, ring[0], ring[0], ring[1], ring[1]);   /* (over the Close bar, moved) */
+    extern float albw_overlay_draw_shift(uint32_t key, float x0, float x1, float y0, float y1, float *dx);
+    float ring_dx = 0.f;
+    const float ring_dy = albw_overlay_draw_shift(0, ring[0], ring[0], ring[1], ring[1], &ring_dx);   /* (over the Close bar, moved) */
     for (int pass = 0; pass < 2; pass++) {   /* the rim (orange, a pixel wider each side), then the ring (dark red) */
         const float g = pass ? 0.f : 1.f, r0 = ring[2] + pulse - g, r1 = ring[2] + pulse + 3.f + g;
         const float c[4] = { pass ? .40f : .70f, pass ? .02f : .32f, 0.f, 1.f };
@@ -593,7 +621,7 @@ static void overlay_focus_ring(const float ring[3]) {
                                     { ring[0] + r1 * cosf(a1), ring[1] + r1 * sinf(a1) }, { ring[0] + r0 * cosf(a1), ring[1] + r0 * sinf(a1) } };
             static const int tri[6] = { 0, 1, 2, 0, 2, 3 };
             for (int v = 0; v < 6; v++) {   /* touch pixels -> the touch screen's buffer -> placed -> clip */
-                const float bx = ov_x0 + (240.f - p[tri[v]][1]) * ov_sx, by = ov_y0 + (320.f - p[tri[v]][0]) * ov_sy + ring_dy;
+                const float bx = ov_x0 + (240.f - p[tri[v]][1]) * ov_sx + ring_dx, by = ov_y0 + (320.f - p[tri[v]][0]) * ov_sy + ring_dy;
                 xy[k++] = bx / 120.f - 1.f; xy[k++] = by / 200.f - 1.f;
             }
         }
@@ -638,9 +666,29 @@ static void overlay_replay(void) {
     if (ov_report) albw_overlay_frame_begin();
     static const uint16_t fbr[5] = { 0x116, 0x117, 0x11C, 0x11D, 0x11E };
     for (int i = 0; i < 5; i++) if (regs[fbr[i]] != top_fb[i]) write_reg(fbr[i], top_fb[i], 0xf);
-    {   /* the game behind dimmed */
+    {   /* the game behind dimmed (all but the Items or Gear screen's description beside the menu: screen.cpp
+           albw_overlay_undimmed, the four strips round it) */
         const float all[4] = { 0.f, 0.f, 240.f, 400.f }, c[4] = { 0.f, 0.f, 0.f, dim };
-        overlay_card_drawing = 1; overlay_card(all, c); overlay_card_drawing = 0;
+        extern int albw_overlay_undimmed(float r[4], float cut[2]);
+        float h[4], cut[2];
+        overlay_card_drawing = 1;
+        if (dim > 0.f && albw_overlay_undimmed(h, cut)) {
+            const float s[4][4] = { { 0.f, 0.f, 240.f, h[1] }, { 0.f, h[3], 240.f, 400.f }, { 0.f, h[1], h[0], h[3] }, { h[2], h[1], 240.f, h[3] } };
+            for (int i = 0; i < 4; i++) overlay_card(s[i], c);
+            if (cut[0] > 0.f && cut[1] > 0.f) {   /* (its cut corners) */
+                float xy[24]; int k = 0;
+                for (int cx = 0; cx < 2; cx++) for (int cy = 0; cy < 2; cy++) {
+                    const float x = cx ? h[2] : h[0], y = cy ? h[3] : h[1], dx = cx ? -cut[0] : cut[0], dy = cy ? -cut[1] : cut[1];
+                    const float p[3][2] = { { x, y }, { x + dx, y }, { x, y + dy } };
+                    for (int v = 0; v < 3; v++) { xy[k++] = p[v][0] / 120.f - 1.f; xy[k++] = p[v][1] / 200.f - 1.f; }
+                }
+                overlay_tris(xy, 12, c);
+            }
+        } else overlay_card(all, c);
+        extern int albw_overlay_slot_ring(float ring[3]);
+        float ring[3];
+        if (albw_overlay_slot_ring(ring)) overlay_slot_ring(ring, place);
+        overlay_card_drawing = 0;
     }
     {   /* the card's shader and settings undone: the touch screen's lists set only what they change */
         SRd r = { saved.p, saved.n, 0, 0 };
@@ -687,11 +735,14 @@ static void overlay_replay(void) {
                 const float below = 2.f * ov_mirror_axis - ov_mirror_top;   /* (the bar's bottom, mirrored from its top) */
                 int px0 = (int)floorf(ov_x0 + (240.f - below) * ov_sx), px1 = (int)ceilf(xm) - 1;
                 if (px0 < 0) px0 = 0;
-                const int py0 = (int)floorf(ov_y0), py1 = (int)ceilf(ov_y0 + 320.f * ov_sy) - 1;
+                /* (along the 400: as the upper half was cut, the game's scissor within the touch screen, moved with it:
+                   cut at the touch screen's own edges instead, the lower half came out a pixel or two wider each side, a
+                   second bar behind the first, 2026-12-10, the user's zelda4.png) */
+                const int py0 = (int)(s066 >> 16 & 0x3ff), py1 = (int)(s067 >> 16 & 0x3ff);
                 write_reg(0x040, s040 & ~3u, 0xf);   /* (no culling: the turn reverses the triangles' winding) */
                 write_reg(0x065, 3, 0xf);
-                write_reg(0x066, (uint32_t)(py0 < 0 ? 0 : py0) << 16 | ((uint32_t)px0 & 0x3ff), 0xf);
-                write_reg(0x067, (uint32_t)(py1 > 0x3ff ? 0x3ff : py1) << 16 | ((uint32_t)(px1 < 0 ? 0 : px1) & 0x3ff), 0xf);
+                write_reg(0x066, (uint32_t)py0 << 16 | ((uint32_t)px0 & 0x3ff), 0xf);
+                write_reg(0x067, (uint32_t)py1 << 16 | ((uint32_t)(px1 < 0 ? 0 : px1) & 0x3ff), 0xf);
                 ov_in_mirror = 1;
                 write_reg(id, w->value, m);
                 ov_in_mirror = 0; g_overlay_mirror = 0;

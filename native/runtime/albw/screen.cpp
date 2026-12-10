@@ -36,6 +36,12 @@ bool Dimmed();       // (the touch screen dimmed by the game: its dialogs and cu
 void OverlayPlace(float place[4]);         // (the touch screen's menu's place in the top screen's buffer; below)
 float StripShift(const float place[4]);    // (the Items and Gear screens' Close bar moved along, buffer pixels; below)
 constexpr float kStripTop = 200.f;         // (that bar and its text: below this touch-screen line)
+bool BellMoved();                          // (the map's bell beside the touch screen; below)
+// The map pulled up in play: its bottom row (Irene's bell, Gear, Items: plates from touch-screen line 205 down) is not
+// drawn, and the bell's picture goes beside the touch screen's upper right in a ring of its own, where touching it
+// touches the bell (2026-12-10, the user's zelda3.png); Gear and Items keep LT and RT (LB and RB with the map up)
+constexpr uint32_t kBell = 0x967a08bb;
+constexpr float kRowTop = 205.f, kBellX = 343.f, kBellY = 34.f, kBellR = 22.f, kBellFromX = 29.f, kBellFromY = 227.f;
 
 double Seconds() {
     using namespace std::chrono;
@@ -188,6 +194,14 @@ extern "C" int albw_panel_touch(float mx, float my, float ww, float wh, int* fx,
     const float ty = 240.f - (bx - place[0]) / place[2];
     float tx = 320.f - (by - place[1]) / place[3];
     if (const float dy = StripShift(place); dy != 0.f && ty >= kStripTop) tx = 320.f - (by - place[1] - dy) / place[3];   // (the Close bar, moved)
+    if (BellMoved()) {   // (the bell beside the touch screen; its row not drawn, nothing to touch there)
+        if (std::hypot(tx - kBellX, ty - kBellY) <= kBellR) {
+            *fx = static_cast<int>(kBellFromX);
+            *fy = static_cast<int>(kBellFromY);
+            return 1;
+        }
+        if (ty >= kRowTop) return 0;
+    }
     if (tx < 0.f || tx >= 320.f || ty < 0.f || ty >= 240.f) return 0;
     *fx = static_cast<int>(tx);
     *fy = static_cast<int>(ty);
@@ -364,12 +378,14 @@ bool FileList() {
 // Items screen's item plates (a98b17d5) with its X and Y slots' frames (2093a6f0); the Gear screen's wood grain.
 constexpr uint32_t kItemPlate = 0xa98b17d5, kXYFrame = 0x2093a6f0, kGearWood = 0xa9d6226e, kWoodFrame = 0xe281d0be,
                    kCloseStrip = 0x91b40f6b, kRupee = 0xf897ddec;
+constexpr uint32_t kItemBoard[2] = {0x0d887fcb, 0xbb842864};   // the Items screen's board (its upper and lower halves)
 enum class Equip { None, Items, Gear };
 Equip EquipScreen() {
     if (FrameKind() != FrameMenu) return Equip::None;
     std::lock_guard<std::mutex> g(keys_lock);
     if (HasKey(kGearWood)) return Equip::Gear;
     if (HasKey(kItemPlate) && HasKey(kXYFrame)) return Equip::Items;
+    if (HasKey(kItemBoard[0]) && HasKey(kItemBoard[1])) return Equip::Items;   // (no items yet: its board alone)
     return Equip::None;
 }
 // The port's HUD layout (pica_sw.c, albw_hud_anchor below) applies in play, and over the touch screen's menus in play
@@ -390,6 +406,12 @@ bool SkipShown() {
     std::lock_guard<std::mutex> g(keys_lock);
     return HasKey(kBlankFill) && HasKey(kSkipButton);
 }
+// (the bell drawn in its row in the touch screen's last frame: not on the weathervanes' map Irene's bell opens, where the
+// bell has slid out below the screen and the row is that map's own button)
+std::atomic<bool> bell_row{false}, bell_row_now{false};
+bool BellMoved() {
+    return bell_row.load(std::memory_order_relaxed) && MapPanelShown() && !P::original.load(std::memory_order_relaxed);
+}
 // The Items and Gear screens beside their description (2026-12-09, the user's clip at 1:37 and 1:43: the description,
 // the top screen's panel in its middle, was hidden behind the menu): the menu at one side of the view and the panel at
 // the other (Gear: the menu at the left, Items: at the right), both at one scale that fits them side by side with a
@@ -400,8 +422,9 @@ constexpr float kPanelY0 = -.878f, kPanelY1 = .828f, kPanelX0 = -.499f, kPanelX1
 constexpr float kSplitMargin = 8.f;   // top-screen buffer pixels along its 400 (the view's width)
 struct Split { int side; float s; };  // side 1: the menu at the left (Gear), -1: at the right (Items), 0: not split
 Split EquipSplit() {
+    static const bool off = std::getenv("PWR_ALBW_NO_SPLIT") != nullptr;   // (a test: as before)
     const Equip e = EquipScreen();
-    if (e == Equip::None || P::original.load(std::memory_order_relaxed)) return {0, 1.f};
+    if (off || e == Equip::None || P::original.load(std::memory_order_relaxed)) return {0, 1.f};
     float sx = 1.f, sy = 1.f;
     albw_ui_scale(&sx, &sy);
     const float size = std::clamp(P::panel_scale.load(std::memory_order_relaxed), .5f, 1.f);
@@ -436,13 +459,45 @@ extern "C" int albw_equip_panel(float* k, float* oy, float* ox) {
     *ox = tx - cx * sx * s;
     return 1;
 }
-// pica.c pica_overlay_skip: a draw of the touch screen moved along on its own (top-screen buffer pixels along the 400):
-// the Items and Gear screens' Close bar and its text, in the view's middle while the menu is at a side
-extern "C" float albw_overlay_draw_shift(uint32_t, float, float, float y0, float) {
-    if (y0 < kStripTop) return 0.f;
+// pica.c overlay_replay: the description panel's box (top-screen buffer pixels: across the 240, along the 400), left out
+// of the darkening behind the menus while it is drawn (it was darkened with the game behind it, the menu beside it
+// bright: 2026-12-10, the user's clip at 47 s)
+// (its frame's box as pica_sw.c placed it, 3 pixels in: the frame's textures have a margin; and its corners cut at 45
+// degrees, about 18 of the 3DS's pixels each way, darkened too: cut, across and along)
+extern "C" int pica_equip_panel_box(float r[4]);
+extern "C" int albw_overlay_undimmed(float r[4], float cut[2]) {
+    float k = 1.f, oy = 0.f, ox = 0.f;
+    if (!pica_equip_panel_box(r) || !albw_equip_panel(&k, &oy, &ox)) return 0;
+    float sx = 1.f, sy = 1.f;
+    albw_ui_scale(&sx, &sy);
+    constexpr float in = 3.f;
+    r[0] += in; r[1] += in; r[2] -= in; r[3] -= in;
+    cut[0] = std::max(0.f, 18.f * sx * k - in);
+    cut[1] = std::max(0.f, 18.f * sy * k - in);
+    return r[2] > r[0] && r[3] > r[1];
+}
+// pica.c pica_overlay_skip: a draw of the touch screen moved on its own (top-screen buffer pixels: the return along the
+// 400, dx across the 240): the Items and Gear screens' Close bar and its text, in the view's middle while the menu is at a
+// side; the map's bell, beside the touch screen's upper right (BellMoved)
+extern "C" float albw_overlay_draw_shift(uint32_t key, float, float, float y0, float, float* dx) {
+    *dx = 0.f;
     float place[4];
+    if (key == kBell && BellMoved()) {
+        OverlayPlace(place);
+        *dx = (kBellFromY - kBellY) * place[2];   // (up the touch screen: up the buffer's 240)
+        return (kBellFromX - kBellX) * place[3];  // (right on the touch screen: down the buffer's 400)
+    }
+    if (y0 < kStripTop) return 0.f;
     OverlayPlace(place);
     return StripShift(place);
+}
+// ...and the ring the bell sits in there (touch-screen pixels: its middle and radius), drawn first
+extern "C" int albw_overlay_slot_ring(float ring[3]) {
+    if (!BellMoved()) return 0;
+    ring[0] = kBellX;
+    ring[1] = kBellY;
+    ring[2] = kBellR;
+    return 1;
 }
 // Draws of the touch screen left out of it on the top screen (its box in touch-screen pixels): the file list's all but its
 // plates (above); the Items and Gear screens' wood
@@ -463,6 +518,7 @@ extern "C" int albw_overlay_hidden_texture(uint32_t key, float x0, float x1, flo
     }
     if (std::find(test.begin(), test.end(), key) != test.end()) return 1;
     if (key == kBlankFill && SkipShown()) return 1;
+    if (y0 >= kRowTop && key != kBell && BellMoved()) return 1;   // (the map's bottom row)
     if (FileList()) {
         if (key == kMenuBackdrop || key == kBackButton || std::find(std::begin(kHeader), std::end(kHeader), key) != std::end(kHeader)) return 1;
         if ((y0 + y1) * .5f < kHeaderBottom || x1 <= 0.f || x0 >= 320.f) return 1;   // the header's text; anything out of sight
@@ -494,6 +550,7 @@ extern "C" int albw_overlay_whole_kept(uint32_t) { return 0; }
 // after one of its bands in that frame: a dialog's text there has none)
 namespace {
 constexpr uint32_t kEquipTop[4] = {0x0ad232ea, 0x8e9b045d, 0x0aaa61d5, 0xce6f327e};
+constexpr uint32_t kRupeeCount[2] = {0xb0f2a040, 0x4f7f6d7c};   // the top screen's rupee count: its frame, its reels
 unsigned equip_strip_frame = ~0u;
 }
 extern "C" int albw_top_ui_hiding(void) { return FileSelect() || HudLayoutNow() ? 1 : 0; }
@@ -505,6 +562,9 @@ extern "C" int albw_top_ui_hidden(uint32_t key, float x0, float x1, float y0, fl
         if (key == kFont && x0 > .75f) return 1;
     }
     if (HudLayoutNow()) {
+        // the game's rolling rupee count (its wooden frame, reels and rupee, sliding in at the upper right as the rupees
+        // change): the rupees are at the lower left already (2026-12-10, the user: "remove it from the game")
+        if (key == kRupeeCount[0] || key == kRupeeCount[1] || (key == kRupee && x0 > .3f && y1 < -.3f)) return 1;
         if (std::find(std::begin(kEquipTop), std::end(kEquipTop), key) != std::end(kEquipTop)) {
             equip_strip_frame = g_pica_ui_frame;
             return 1;
@@ -558,12 +618,14 @@ extern "C" int albw_overlay_place(float place[4], float* dim) {
     }
     return 1;
 }
-extern "C" void albw_overlay_frame_begin(void) { back_seen_now = false; }
-extern "C" void albw_overlay_draw_seen(uint32_t key, float x0, float x1, float, float) {
+extern "C" void albw_overlay_frame_begin(void) { back_seen_now = false; bell_row_now = false; }
+extern "C" void albw_overlay_draw_seen(uint32_t key, float x0, float x1, float y0, float) {
     if (key == kBackButton && x1 > 0.f && x0 < 320.f) back_seen_now = true;
+    if (key == kBell && y0 >= kRowTop && y0 < 235.f) bell_row_now = true;
 }
 extern "C" void albw_overlay_frame_end(void) {
     back_seen = back_seen_now.load();
+    bell_row = bell_row_now.load();
     static int was = -1;
     const int list = FileList() ? 1 : 0;
     if (list != was && (list || was == 1)) std::fprintf(stderr, "[state] %s\n", list ? "the file select's list of files (its plates alone over the picture)" : "the file select's list left");
@@ -788,7 +850,7 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
     }
     if (mx != 0.f || my != 0.f) {
         constexpr float speed = 260.f;   // touch-screen pixels a second, the stick all the way
-        pointer_x = std::clamp(pointer_x.load() + mx * speed * static_cast<float>(dt), 0.f, 319.f);
+        pointer_x = std::clamp(pointer_x.load() + mx * speed * static_cast<float>(dt), 0.f, BellMoved() ? kBellX + kBellR : 319.f);
         pointer_y = std::clamp(pointer_y.load() - my * speed * static_cast<float>(dt), 0.f, 239.f);
         pointer_moved = now;
     }
@@ -814,8 +876,13 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
     pointer_down = touch;
     if (touch) {
         pointer_moved = now;
-        *x = static_cast<int>(pointer_x.load());
-        *y = static_cast<int>(pointer_y.load());
+        float px = pointer_x.load(), py = pointer_y.load();
+        if (BellMoved()) {   // (the bell beside the touch screen; its row not drawn)
+            if (std::hypot(px - kBellX, py - kBellY) <= kBellR) { px = kBellFromX; py = kBellFromY; }
+            else if (px >= 320.f || py >= kRowTop) return 0;
+        } else if (px >= 320.f) return 0;
+        *x = static_cast<int>(px);
+        *y = static_cast<int>(py);
         return 1;
     }
     return 0;

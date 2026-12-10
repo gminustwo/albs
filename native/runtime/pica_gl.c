@@ -1655,8 +1655,11 @@ static void pica_gl_draw_(const Vtx *vcache, const uint32_t *vlist_index, const 
             const int camera = c3.x == 0.f && c3.y == 0.f && c3.z == -1.f && c3.w == 0.f, depth = R(0x107) & 1, shadow = (R(0x100) & 3) == 3;
             const float px = -pica_vs_cf[1].x;
             extern int pica_screen_quad(void);
-            if (depth && !shadow && pica_screen_quad()) {
-                /* a flat quad over the whole screen (pica_sw.c screen_quad_probe): across the whole view, as it is */
+            if (!shadow && pica_screen_quad()) {
+                /* a flat quad over the whole screen, or over the camera's whole picture (pica_sw.c screen_quad_probe):
+                   across the whole view */
+                extern float pica_screen_quad_k(void);
+                msx = msy = pica_screen_quad_k();
             } else if (depth && !shadow) {
                 albw_world_scale(&msx, &msy);
                 float lens_g = 0.f;   /* (its shake kept at the game's own: pica_world_lens, after the scale) */

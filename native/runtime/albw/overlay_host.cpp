@@ -40,6 +40,10 @@ void input_bind_key(int c, int sym);
 void input_bind_pad(int c, int button);
 void input_release_all(void);
 void input_set_right_stick_dpad(int on);
+int albw_rumble_level(void);              // rumble_glue.cpp
+void albw_set_rumble_level(int level);
+int albw_rumble_heartbeat(void);
+void albw_set_rumble_heartbeat(int on);
 int input_right_stick_dpad(void);
 void video_set_fullscreen(int on);
 void video_set_vsync(int on);
@@ -118,6 +122,9 @@ void RefreshControls() {
     s.trigger_option = true;
     s.trigger_press = input_trigger_press();
     s.stick_deadzone = input_stick_deadzone();
+    s.rumble_option = true;
+    s.rumble_level = albw_rumble_level();
+    s.rumble_heartbeat = albw_rumble_heartbeat() != 0;
     O().SetControls(s);
 }
 
@@ -132,6 +139,8 @@ void SaveControls() {
     file.SetBool("native_controls", "menu_confirm_right", albw_menu_confirm_right() != 0);
     file.SetNumber("native_controls", "trigger_press", input_trigger_press());
     file.SetNumber("native_controls", "stick_deadzone", input_stick_deadzone());
+    file.SetNumber("native_controls", "rumble", albw_rumble_level());
+    file.SetBool("native_controls", "rumble_heartbeat", albw_rumble_heartbeat() != 0);
     file.SetNumber("native_controls", "quick_save_combo", input_combo(COMBO_SAVE));
     file.SetNumber("native_controls", "quick_load_combo", input_combo(COMBO_LOAD));
     file.SetBool("native_controls", "triggers_bound", true);   // the triggers are bindings (2.0.3); LoadControls
@@ -144,6 +153,8 @@ void LoadControls() {
     albw_set_menu_confirm_right(file.Bool("native_controls", "menu_confirm_right", albw_menu_confirm_right() != 0));
     input_set_trigger_press(static_cast<int>(file.Number("native_controls", "trigger_press", input_trigger_press())));
     input_set_stick_deadzone(static_cast<int>(file.Number("native_controls", "stick_deadzone", input_stick_deadzone())));
+    albw_set_rumble_level(static_cast<int>(file.Number("native_controls", "rumble", albw_rumble_level())));
+    albw_set_rumble_heartbeat(file.Bool("native_controls", "rumble_heartbeat", albw_rumble_heartbeat() != 0));
     for (int i = 0; i < COMBO_COUNT; ++i) {   // (none saved: Back + RB and Back + LB)
         const char* key = i == COMBO_SAVE ? "quick_save_combo" : "quick_load_combo";
         if (file.Raw("native_controls", key)) {
@@ -920,6 +931,16 @@ extern "C" void albw_overlay_frame(void) {
             break;
         case Kind::MenuConfirmRight:
             albw_set_menu_confirm_right(action.value);
+            SaveControls();
+            RefreshControls();
+            break;
+        case Kind::RumbleLevel:
+            albw_set_rumble_level(action.value);
+            SaveControls();
+            RefreshControls();
+            break;
+        case Kind::RumbleHeartbeat:
+            albw_set_rumble_heartbeat(action.value);
             SaveControls();
             RefreshControls();
             break;

@@ -93,8 +93,11 @@ button symbols follow the device and the bindings, in its text and on the X and 
 map and Items screens: an Xbox controller's letters (in play the game's A is its B), a
 PlayStation controller's symbols, or the keyboard's keys. With a texture pack the pack's font
 stays (the symbols are drawn into it). A Nintendo
-layout for menus, rebinding every control, the trigger press point and the stick's dead zone
-(5% by default) are on the settings' CONTROLS tab.
+layout for menus, rebinding every control, the trigger press point, the stick's dead zone
+(5% by default) and rumble are on the settings' CONTROLS tab. The controller rumbles (High by
+default; Off, Low or Medium there) when Link is hit, falls or dies, with the camera's shakes,
+hammer landings, spin attacks, dashes into walls, wall merging, portals, doors and item gets,
+and, if you turn it on, with a heartbeat while the hearts run low.
 
 ## Settings
 
@@ -229,11 +232,14 @@ aLinkBetweenScreens is built on [3DNewLand](https://github.com/gminustwo/3DNewLa
 [msr2ds](https://github.com/gminustwo/msr2ds), the native *Super Mario 3D Land* and *Metroid:
 Samus Returns* ports: their recompiler, 3DS runtime, renderer, launcher and menus. The ALBW 4K
 texture pack the TEXTURES tab downloads is Henriko Magnifico's; it comes from their server and is
-not part of aLinkBetweenScreens.
+not part of aLinkBetweenScreens. The rumble is [albw-native](https://github.com/spacestate1/albw-native)'s
+(its cues and what starts them, `native/third_party/albw-native`, MIT), as is what this port
+knows of the game's player and camera data.
 
 ## License
 
 `native/` is GPL-3.0-or-later (`native/LICENSE`); `src/` and `tools/` are GPL-2.0-or-later
-(`license.txt`). Dear ImGui and AMD FidelityFX FSR 1 are MIT. *The Legend of Zelda: A Link
+(`license.txt`). Dear ImGui, AMD FidelityFX FSR 1 and albw-native's rumble
+(`native/third_party/albw-native/LICENSE`) are MIT. *The Legend of Zelda: A Link
 Between Worlds* belongs to Nintendo; this project contains none of it and is not affiliated with
 Nintendo.

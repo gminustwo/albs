@@ -1574,6 +1574,7 @@ static void pad_used(SDL_GameController *c) {   /* this pad was used: its sticks
     const int i = pad_slot(c);
     if (i < 0) return;
     gc = c;
+    { extern void albw_rumble_pad(SDL_GameController *pad); albw_rumble_pad(c); }   /* (it rumbles: albw/rumble_glue.cpp) */
     albw_input_device(1, gcs_type[i]);
 }
 static Sint16 pad_axis(SDL_GameController *c, SDL_GameControllerAxis a) { const int i = pad_slot(c); return i >= 0 ? gcs_axis[i][a] : 0; }
@@ -2388,6 +2389,7 @@ int video_frame(void) {
             if (!c) break;
             fprintf(stderr, "pwr: controller removed: %s\n", SDL_GameControllerName(c) ? SDL_GameControllerName(c) : "?");
             for (int i = 0; i < MAX_PADS; i++) if (gcs[i] == c) gcs[i] = NULL;
+            if (gc == c) { extern void albw_rumble_pad(SDL_GameController *pad); albw_rumble_pad(NULL); }   /* (stopped before it closes) */
             SDL_GameControllerClose(c);
             if (gc == c) {
                 gc = NULL; input_pad_stick(0, 0); input_pad_release();

@@ -418,7 +418,9 @@ void PlayerSettings::Load(const QString& path) {
     hud_within_16_9 = file.value(QStringLiteral("hud_within_16_9"), hud_within_16_9).toBool();
     show_hud = file.value(QStringLiteral("show_hud"), show_hud).toBool();
     show_items = file.value(QStringLiteral("show_items"), show_items).toBool();
-    hud_size = std::clamp(file.value(QStringLiteral("hud_size"), hud_size).toFloat(), .5f, 1.f);
+    hearts_size = std::clamp(file.value(QStringLiteral("hearts_size"), hearts_size).toFloat(), .5f, 1.f);
+    hearts_top = file.value(QStringLiteral("hearts_top"), hearts_top).toBool();
+    counters_place = std::clamp(file.value(QStringLiteral("counters_place"), counters_place).toInt(), 0, 2);
     panel_scale = file.value(QStringLiteral("panel_scale"), panel_scale).toFloat();
     fit_pause = file.value(QStringLiteral("fit_pause"), fit_pause).toBool();
     menu_backdrop = file.value(QStringLiteral("menu_backdrop"), menu_backdrop).toFloat();
@@ -472,7 +474,9 @@ void PlayerSettings::Save(const QString& path) const {
     file.setValue(QStringLiteral("hud_within_16_9"), hud_within_16_9);
     file.setValue(QStringLiteral("show_hud"), show_hud);
     file.setValue(QStringLiteral("show_items"), show_items);
-    file.setValue(QStringLiteral("hud_size"), hud_size);
+    file.setValue(QStringLiteral("hearts_size"), hearts_size);
+    file.setValue(QStringLiteral("hearts_top"), hearts_top);
+    file.setValue(QStringLiteral("counters_place"), counters_place);
     file.setValue(QStringLiteral("panel_scale"), panel_scale);
     file.setValue(QStringLiteral("fit_pause"), fit_pause);
     file.setValue(QStringLiteral("menu_backdrop"), menu_backdrop);
@@ -540,7 +544,9 @@ void PlayerSettings::Publish() const {
     P::hud_within_16_9 = s.hud_within_16_9;
     P::show_hud = s.show_hud;
     P::show_items = s.show_items;
-    P::hud_size = s.hud_size;
+    P::hearts_size = s.hearts_size;
+    P::hearts_top = s.hearts_top;
+    P::counters_place = s.counters_place;
     P::panel_scale = s.panel_scale;
     P::fit_pause = s.fit_pause;
     P::menu_backdrop = s.menu_backdrop;
@@ -2217,12 +2223,34 @@ void Overlay::DrawMenu(float scale, bool appearing) {
             if (!original) default_focus();
             Note("The hearts, the energy gauge, the rupees, the action prompt (A: Pick up, Throw...) and the counters "
                  "that come up in play. Off: the picture alone; dialogs and the game's messages still show.");
+            row("Hearts and energy");
+            {
+                static constexpr std::array<const char*, 2> places{"Upper left", "Lower left (the game's)"};
+                int place = p.hearts_top ? 0 : 1;
+                if (ImGui::Combo("##heartsplace", &place, places.data(), static_cast<int>(places.size()))) {
+                    p.hearts_top = place == 0;
+                    player_changed = true;
+                }
+            }
+            Note("The hearts and the energy gauge. The rupees and the equipped items take the other corner on the left; "
+                 "the lower right stays the action prompt's.");
+            row("Hearts and energy size");
+            player_changed |= ImGui::SliderFloat("##heartssize", &p.hearts_size, .5f, 1.f, "%.2f");
+            Note("Smaller toward their corner (1: as the game draws them; half by default).");
+            row("Counters");
+            {
+                static constexpr std::array<const char*, 3> places{"Top middle", "Upper left", "Upper right (the game's)"};
+                int place = std::clamp(p.counters_place, 0, 2);
+                if (ImGui::Combo("##counters", &place, places.data(), static_cast<int>(places.size()))) {
+                    p.counters_place = place;
+                    player_changed = true;
+                }
+            }
+            Note("The counts the game brings up for a moment at its upper right (the rupees rolling as they change, and "
+                 "the like). Upper left: beside what is there.");
             row("Equipped items");
             player_changed |= OnOff("##showitems", &p.show_items);
-            Note("The items on X and Y and the sword on B, from the touch screen, in a row under the rupees.");
-            row("HUD size");
-            player_changed |= ImGui::SliderFloat("##hudsize", &p.hud_size, .5f, 1.f, "%.2f");
-            Note("Those pieces smaller, each toward its corner (1: as the game draws them).");
+            Note("The items on X and Y, from the touch screen, in a row by the rupees.");
             if (e.ultrawide_option) {
                 row("HUD within 16:9");
                 player_changed |= OnOff("##hud169", &p.hud_within_16_9);

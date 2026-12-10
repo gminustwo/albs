@@ -42,8 +42,10 @@ void PlayerSettings::Load(const std::string& path) {
     flag("hud_within_16_9", hud_within_16_9);
     flag("show_hud", show_hud);
     flag("show_items", show_items);
-    number("hud_size", hud_size);
-    hud_size = std::clamp(hud_size, .5f, 1.f);
+    number("hearts_size", hearts_size);
+    hearts_size = std::clamp(hearts_size, .5f, 1.f);
+    flag("hearts_top", hearts_top);
+    counters_place = std::clamp(static_cast<int>(file.Number("General", "counters_place", counters_place)), 0, 2);
     number("panel_scale", panel_scale);
     flag("fit_pause", fit_pause);
     number("menu_backdrop", menu_backdrop);
@@ -127,7 +129,9 @@ void PlayerSettings::Save(const std::string& path) const {
     flag("hud_within_16_9", hud_within_16_9);
     flag("show_hud", show_hud);
     flag("show_items", show_items);
-    number("hud_size", hud_size);
+    number("hearts_size", hearts_size);
+    flag("hearts_top", hearts_top);
+    number("counters_place", counters_place);
     number("panel_scale", panel_scale);
     flag("fit_pause", fit_pause);
     number("menu_backdrop", menu_backdrop);

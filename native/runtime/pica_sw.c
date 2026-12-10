@@ -1093,6 +1093,22 @@ int pica_top_ui(void) {
    title's logo and its copyright line beside it; a line of text in the middle stays together. */
 unsigned g_pica_ui_frame;
 static float hud_tr[4]; static unsigned hud_tr_frame = ~0u;   /* the HUD's upper-right group this frame (x0, x1, y0, y1 placed) */
+/* The port's HUD layout (albw/screen.cpp albw_hud_layout), from the frame before: the top of the lower left's pieces as
+   placed (the energy gauge's, or the hearts' without it), and the right edge of what the upper left holds (clip y) */
+static float ll_top = -1e9f, ll_top_now = -1e9f, ll_bot = 1e9f, ll_bot_now = 1e9f, tl_edge = 1e9f, tl_edge_now = 1e9f;
+static unsigned ll_frame = ~0u;
+static void hud_layout_frame(void) {
+    if (ll_frame == g_pica_ui_frame) return;
+    ll_frame = g_pica_ui_frame;
+    ll_top = ll_top_now; ll_top_now = -1e9f;
+    ll_bot = ll_bot_now; ll_bot_now = 1e9f;
+    tl_edge = tl_edge_now; tl_edge_now = 1e9f;
+}
+/* pica.c hud_replay (albw/screen.cpp albw_hud_anchor): the touch screen's rupees and items, at the upper left, end there */
+void pica_hud_top_left_note(float right_edge) {
+    hud_layout_frame();
+    if (right_edge < tl_edge_now) tl_edge_now = right_edge;
+}
 /* pica.c: the top screen's HUD timer as this frame placed it (clip units: x up the screen, y from the right), 0 when the
    frame drew none (no HUD shown). Its height is held while it stays within a tenth of the one before (a pulse leaves the
    touch screen's pieces their size). */
@@ -1158,6 +1174,19 @@ int pica_ui_world_place(const Vtx *shaded, const uint32_t *slots, uint32_t count
     return ui_world_group(x0, x1, y0, y1, dx, dy);
 }
 static unsigned ui_frame_seen;
+/* a box lying within one of last frame's wide draws (a panel across most of the screen: the Items and Gear screens'
+   description's frame), 0.05 to spare. (Not its stack: the hearts' row lies a third over that frame's corner, and the
+   stack took them in.) */
+static UiBox ui_wide[32];
+static int ui_nwide;
+static int ui_in_wide_stack(float x0, float x1, float y0, float y1) {
+    const float m = .05f;
+    for (int i = 0; i < ui_nwide; i++) {
+        const UiBox *s = &ui_wide[i];
+        if (x0 >= s->x0 - m && x1 <= s->x1 + m && y0 >= s->y0 - m && y1 <= s->y1 + m) return 1;
+    }
+    return 0;
+}
 static void ui_frame_end(void) {   /* this frame's boxes -> groups (connected when within the gap), for the next frame */
     const float gap = .05f;
     int parent[UI_BOXES];
@@ -1207,6 +1236,8 @@ static void ui_frame_end(void) {   /* this frame's boxes -> groups (connected wh
         if (b->x0 < s->x0) s->x0 = b->x0; if (b->x1 > s->x1) s->x1 = b->x1;
         if (b->y0 < s->y0) s->y0 = b->y0; if (b->y1 > s->y1) s->y1 = b->y1;
     }
+    ui_nwide = 0;   /* (the wide draws: ui_in_wide_stack) */
+    for (int i = 0; i < ui_nnow && ui_nwide < 32; i++) if (ui_now[i].y1 - ui_now[i].y0 >= 1.f) ui_wide[ui_nwide++] = ui_now[i];
     ui_nnow = 0;
 }
 /* A panel across the screen, along one axis (lo..hi: its extent in the 3DS's clip units; squeeze: the view's, keeping
@@ -1396,6 +1427,7 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
         }
     }
     float cy = (y0 + y1) * .5f, cx = (x0 + x1) * .5f, ux = cx;   /* (ux: the middle it goes up or down by) */
+    float grp_w = y1 - y0;   /* (its group's width) */
     {   /* its group's middle (last frame's groups), and its box for this frame's (not the pictures frame interpolation
            makes: the game's own frames) */
         extern int g_fi_replaying;
@@ -1428,24 +1460,71 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
             if (cx >= s->x0 && cx <= s->x1 && own_y >= s->y0 && own_y <= s->y1 && area < best) { best = area; ux = (s->x0 + s->x1) * .5f; }
         }
         if (!g_fi_replaying && ui_nnow < UI_BOXES) ui_now[ui_nnow++] = (UiBox){ x0, x1, y0, y1 };
+        grp_w = group_w;
     }
     {   /* "Show the HUD" off (albw/screen.cpp albw_hud_hidden: in play, no dialog): what goes to the view's sides, left out */
         extern int albw_hud_hidden(void);
         if ((cy < -1.f / 3 || cy > 1.f / 3) && albw_hud_hidden()) return 3;
     }
+    /* the port's HUD layout (below): the left side's pieces (the hearts, the energy gauge) one block, wherever the game
+       has slid them (behind the Items and Gear screens it slides its HUD up a quarter of the screen: the gauge's middle
+       then in the middle third), each placed as the lower left's. On the Items and Gear screens (layout 2) a piece is
+       told by its own box, not its group's: the gauge's top touches the description panel's frame there, and the
+       hearts, the gauge and the panel made one group in the middle (the hearts and the gauge stayed at the game's
+       places, full size); a piece of the panel (its title, at its upper left) lies within the panel's wide stack. */
+    extern int albw_hud_layout(int *hearts_top, int *counters);
+    int hearts_top = 0, counters = 2;
+    const int layout = albw_hud_layout(&hearts_top, &counters);
+    const int left_block = layout == 2 ? (y0 + y1) * .5f > 1.f / 3 && !ui_in_wide_stack(x0, x1, y0, y1) : layout && cy > 1.f / 3;
     *msy = sy; *msx = sx;
-    *moy = cy < -1.f / 3 ? sy - ey : cy > 1.f / 3 ? ey - sy : 0.f;
-    *mox = ux < -1.f / 3 ? sx - ex : ux > 1.f / 3 ? ex - sx : 0.f;
-    {   /* "HUD size" below 1 (albw/screen.cpp albw_hud_size_now: in play): what goes to the view's sides smaller, toward
-           its corner: across toward the view's edge it keeps to, up or down toward the top or bottom edge (or its middle,
-           in the middle third) */
+    *moy = left_block || cy > 1.f / 3 ? ey - sy : cy < -1.f / 3 ? sy - ey : 0.f;
+    *mox = left_block || ux < -1.f / 3 ? sx - ex : ux > 1.f / 3 ? ex - sx : 0.f;
+    {   /* "Hearts and energy size" below 1 (albw/screen.cpp albw_hud_size_now: in play and behind its menus): what goes to
+           the view's left side smaller, toward its corner: across toward the view's edge, up or down toward the top or
+           bottom edge (or its middle, in the middle third). (The action prompt and the counters at the right keep the
+           game's size.) */
         extern float albw_hud_size_now(void);
         const float k = albw_hud_size_now();
-        if (k < .999f && (cy < -1.f / 3 || cy > 1.f / 3)) {
-            const float ay = cy < -1.f / 3 ? -ey : ey;
-            const float ax = ux < -1.f / 3 ? -ex : ux > 1.f / 3 ? ex : ux * sx;
+        if (k < .999f && left_block) {
+            const float ay = ey;
+            const float ax = left_block || ux < -1.f / 3 ? -ex : ux > 1.f / 3 ? ex : ux * sx;
             *msy *= k; *moy = *moy * k + ay * (1.f - k);
             *msx *= k; *mox = *mox * k + ax * (1.f - k);
+        }
+    }
+    {   /* The port's HUD layout (albw/screen.cpp albw_hud_layout: in play, and behind the Items and Gear screens, where the
+           game draws its HUD as in play and it stays where it is in play; drawn at the 3DS's places there, it moved back
+           to the lower left behind them, 2026-12-09, the user's clip): the left side's block (the hearts, the energy
+           gauge) at the view's upper left, its top (the frame before's, as placed: the gauge's top, or the hearts' without
+           the gauge) 4 pixels below the view's top; or at the lower left, its bottom where the game has it in play (also
+           where the game has slid it up); the upper right's (the game's rolling counts) at the top's middle, or at the
+           upper left beside what is there, or left. The lower right (the action prompt) keeps its place. */
+        extern int g_fi_replaying;
+        hud_layout_frame();
+        if (layout) {
+            const float margin = 4.f / 120.f;
+            if (left_block) {
+                if (!g_fi_replaying) {
+                    const float top = x1 * *msx + *mox, bot = x0 * *msx + *mox;
+                    if (top > ll_top_now) ll_top_now = top;
+                    if (bot < ll_bot_now) ll_bot_now = bot;
+                }
+                if (hearts_top && ll_top > -1e8f) {
+                    *mox += ex - margin - ll_top;
+                    if (!g_fi_replaying) { const float right = y0 * *msy + *moy; if (right < tl_edge_now) tl_edge_now = right; }
+                } else if (!hearts_top && ll_bot < 1e8f)
+                    *mox += -ex + .044f * *msx - ll_bot;   /* (the hearts' bottom in play: 0.956 of the way down) */
+            } else if (layout == 2 && cy >= -1.f / 3 && cy <= 1.f / 3) {   /* the Items and Gear screens' description */
+                extern int albw_equip_panel(float *k, float *oy, float *ox);
+                float k = 1.f, oy = 0.f, ox = 0.f;
+                if (albw_equip_panel(&k, &oy, &ox)) { *msy = sy * k; *msx = sx * k; *moy = oy; *mox = ox; }
+            } else if (ux > 1.f / 3 && cy < -1.f / 3 && counters != 2) {   /* the upper right */
+                if (counters == 0) *moy = -cy * *msy;   /* (its group's middle at the view's) */
+                else {
+                    const float edge = tl_edge < 1e8f ? tl_edge - 12.f / 200.f : ey - 9.f / 200.f;
+                    *moy = edge - (cy + grp_w * .5f) * *msy;   /* (its group's left edge there) */
+                }
+            }
         }
     }
     {   /* the HUD's upper right (a course's timer): its box as placed, this frame's (pica_top_hud_timer) */

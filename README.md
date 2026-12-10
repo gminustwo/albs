@@ -39,8 +39,9 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
   the TEXTURES tab downloads its 4K or its 1080p version and puts it in place.
 - Widescreen, 16:10 and ultrawide views, the whole view drawn (the game culls for it: no
   pop-in at the sides), the HUD kept at its shape in the corners or hidden; a camera zoom (pulled
-  back to show more of the world, or closer); a 4:3 mode; stereoscopic 3D (side by side), V-Sync,
-  an FPS counter.
+  back to show more of the world, 0.7 by default and down to 0.5, or closer); a 4:3 mode;
+  stereoscopic 3D (side by side), V-Sync, an FPS counter. The new game's opening nightmare is shown
+  at 16:9 at most: its backdrop doesn't reach further.
 - A launcher, a settings menu in the game's colors (F1, or Back + Start on a controller),
   controller rebinding, save states (Back + RB to save, Back + LB to load), fast-forward (held),
   cheats (invincible, infinite energy, max rupees), a log of every play session, in-game updates,

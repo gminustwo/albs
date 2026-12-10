@@ -32,7 +32,7 @@ struct PlayerSettings {
     bool ultrawide = true;   ///< With widescreen: the view fills a window wider than 16:9, up to 32:9 (never on without it)
     bool fill_16_10 = true;  ///< With widescreen: the view fills a window taller than 16:9, down to 16:10 (never on without it)
     bool aspect_4_3 = false; ///< alinkbetweenscreens: 4:3 mode (Presentation::aspect_4_3), in place of widescreen while on
-    float camera_zoom = 1.f; ///< The view in play: below 1 wider, above 1 closer
+    float camera_zoom = .7f; ///< The view in play: below 1 wider, above 1 closer (0.7: pulled back, the default since 2026-12-09)
     bool wide_culling = true; ///< alinkbetweenscreens: the game draws all of a wider view (Presentation::wide_culling)
     float hud_scale = .6f;
     float hud_opacity = 1.f;
@@ -131,7 +131,7 @@ inline constexpr std::array<Language, 3> Languages{{
 }};
 
 /// Camera zoom range: the widest and the closest view in play (1 is the game's).
-inline constexpr float CameraZoomMin = .7f;
+inline constexpr float CameraZoomMin = .5f;
 inline constexpr float CameraZoomMax = 1.5f;
 
 /// Stereoscopic 3D choices (PlayerSettings::stereo) and the depth's lowest value (the 3DS's slider at its first step).

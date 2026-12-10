@@ -209,12 +209,24 @@ static float cf_distance_own(const FiDraw *a, const FiDraw *b) {
     }
     return any ? s : cf_distance(a->cf, b->cf);
 }
+/* the change over those vectors alone (mask: 96 bits), all four parts or their last alone (w: a transform row's move) */
+static float cf_distance_mask(const FiDraw *a, const FiDraw *b, const uint32_t mask[3], int w_only) {
+    float s = 0.f;
+    for (int r = 0; r < 96; r++) {
+        if (!(mask[r >> 5] >> (r & 31) & 1)) continue;
+        s += fabsf(a->cf[r].w - b->cf[r].w);
+        if (!w_only) s += fabsf(a->cf[r].x - b->cf[r].x) + fabsf(a->cf[r].y - b->cf[r].y) + fabsf(a->cf[r].z - b->cf[r].z);
+    }
+    return s;
+}
 /* the draws of frame N matched with those of N-1: the same key, near the same place in the order (32 back, 64 ahead),
    each of N-1's once; among several alike (two birds, two eyes), the nearest uniforms pair first, over the whole frame
    (the first ahead was taken before: alike draws in another order were blended into each other; then each draw in
    order took the nearest left: a bird the game drew again after skipping it (beside its 3DS view, the title's) took
    the other bird's place in N-1 when it came first, and was drawn between the two, 2026-12-05) */
 typedef struct { int i, k; float d; } FiCand;
+static unsigned g_fi_far_count;   /* draws paired far out of line, unpaired (the [perf] line) */
+static unsigned g_fi_part_count;  /* draws matched with another part of their mesh (the [perf] line) */
 static int cand_order(const void *x, const void *y) {
     const FiCand *a = x, *b = y;
     return a->d < b->d ? -1 : a->d > b->d ? 1 : a->i != b->i ? a->i - b->i : a->k - b->k;
@@ -251,32 +263,80 @@ static void match_frames(FiFrame *n, const FiFrame *p) {
     qsort(cand, nc, sizeof *cand, cand_order);
     for (size_t c = 0; c < nc; c++)
         if (n->match[cand[c].i] < 0 && !used[cand[c].k]) { n->match[cand[c].i] = cand[c].k; used[cand[c].k] = 1; }
+    /* A draw left without a match: one of N-1's of the same mesh (shader, vertices, texture, target) whatever its indices'
+       part. The ground is drawn by pieces of a mesh, a part of its indices each, and the part changes as the camera moves
+       (a piece from 8050c6e0, 66 indices in one frame, 279 in another): unmatched, it was drawn as in N while the ground
+       beside it was drawn between, and as the camera turned the sea showed through the cracks along the cliffs and
+       across the grass (2026-12-09, the user's clip at 2:08 and 2:25 outside Link's house; ~6 such pieces a frame).
+       Nearest first, as above. (PWR_FI_MATCH_PART=0: not, as before) */
+    {
+        static int part = -1; if (part < 0) { const char *e = getenv("PWR_FI_MATCH_PART"); part = !(e && *e == '0'); }
+        nc = 0;
+        for (int i = 0; i < n->ndraw && part; i++) {
+            if (n->match[i] >= 0) continue;
+            const uint32_t *ki = n->draws[i].key;
+            for (int k = 0; k < p->ndraw; k++) {
+                const uint32_t *kk = p->draws[k].key;
+                if (used[k] || ki[0] != kk[0] || ki[1] != kk[1] || ki[4] != kk[4] || ki[5] != kk[5]) continue;
+                if (nc == capc) {
+                    size_t cap = capc ? capc * 2 : 4096;
+                    FiCand *c = realloc(cand, cap * sizeof *c); if (!c) { nc = 0; break; }
+                    cand = c; capc = cap;
+                }
+                cand[nc++] = (FiCand){ i, k, cf_distance_own(&n->draws[i], &p->draws[k]) };
+            }
+        }
+        if (nc) {
+            qsort(cand, nc, sizeof *cand, cand_order);
+            for (size_t c = 0; c < nc; c++)
+                if (n->match[cand[c].i] < 0 && !used[cand[c].k]) { n->match[cand[c].i] = cand[c].k; used[cand[c].k] = 1; g_fi_part_count++; }
+        }
+    }
     /* A pair far out of line with the other pairs of its kind is none: A Link Between Worlds' castle braziers throw up
        flakes of fire, each its own draw alike to the rest, and one new at one brazier was paired with one gone at the
        other, the last left: drawn halfway between the two in the pictures between, a flame flitting across the wall
        between them (2026-12-09, the user's clip at 1:18). Its distance more than 4 times the median of the others
-       alike (and over 1): drawn as in N. (PWR_FI_MATCH_FAR=1: kept, as before) */
+       alike (and over 1): drawn as in N. (PWR_FI_MATCH_FAR=1: kept, as before)
+       Measured over the vectors every one of them and their matches set (their own transforms), never over what one of
+       them sets alone: the first of a run of alike draws sets the camera's and the lights' vectors too, the rest only
+       their own, so as the camera panned the first changed far more than the rest, was drawn as in N while the ground
+       beside it was drawn between, and the sea showed through the cracks between them (2026-12-09, the user's clip at
+       2:08, outside Link's house). And by their moves alone (the rows' last parts), not their turns: Link's parts alike
+       (one mesh, two places) turn apart as he swings the sword, one fast, and it was drawn as in N, out of step with
+       the rest of him. (PWR_FI_FAR_MODE=old: as 0.1.0i, each pair over what it set; =full: all four parts; tests) */
     {
-        static int keep_far = -1; if (keep_far < 0) keep_far = getenv("PWR_FI_MATCH_FAR") != NULL;
+        static int keep_far = -1, far_mode = 0;
+        if (keep_far < 0) { keep_far = getenv("PWR_FI_MATCH_FAR") != NULL; const char *e = getenv("PWR_FI_FAR_MODE"); far_mode = !e ? 0 : !strcmp(e, "old") ? 2 : !strcmp(e, "full") ? 1 : 0; }
         static float *dist; static int capd2;
         if (!keep_far && n->ndraw > 1) {
             if (capd2 < n->ndraw) { float *d2 = realloc(dist, (size_t)n->ndraw * sizeof *d2); if (d2) { dist = d2; capd2 = n->ndraw; } }
             if (capd2 >= n->ndraw) {
                 for (int i = 0; i < n->ndraw; i++) dist[i] = n->match[i] >= 0 ? cf_distance_own(&n->draws[i], &p->draws[n->match[i]]) : -1.f;
-                float others[64];
+                float others[64]; int ko[64];
                 for (int i = 0; i < n->ndraw; i++) {
                     if (n->match[i] < 0 || !(dist[i] > 1.f)) continue;
                     int no = 0;
                     for (int k = 0; k < n->ndraw && no < 64; k++)
-                        if (k != i && dist[k] >= 0.f && !memcmp(n->draws[i].key, n->draws[k].key, sizeof n->draws[i].key)) others[no++] = dist[k];
+                        if (k != i && n->match[k] >= 0 && !memcmp(n->draws[i].key, n->draws[k].key, sizeof n->draws[i].key)) ko[no++] = k;
                     if (!no) continue;
+                    uint32_t mask[3];
+                    for (int w = 0; w < 3; w++) {
+                        mask[w] = n->draws[i].own[w] & p->draws[n->match[i]].own[w];
+                        for (int a = 0; a < no; a++) mask[w] &= n->draws[ko[a]].own[w] & p->draws[n->match[ko[a]]].own[w];
+                    }
+                    if (far_mode == 2) mask[0] = mask[1] = mask[2] = ~0u;
+                    if (!(mask[0] | mask[1] | mask[2])) continue;   /* (nothing all of them set: not to be told) */
+                    const float di = far_mode == 2 ? dist[i] : cf_distance_mask(&n->draws[i], &p->draws[n->match[i]], mask, far_mode == 0);
+                    if (!(di > 1.f)) continue;
+                    for (int a = 0; a < no; a++) others[a] = far_mode == 2 ? dist[ko[a]] : cf_distance_mask(&n->draws[ko[a]], &p->draws[n->match[ko[a]]], mask, far_mode == 0);
                     for (int a = 1; a < no; a++) { const float v = others[a]; int b = a - 1; while (b >= 0 && others[b] > v) { others[b + 1] = others[b]; b--; } others[b + 1] = v; }
                     const float median = others[(no - 1) / 2];
-                    if (dist[i] > 4.f * median) {
-                        static int told; static unsigned far_n;
-                        far_n++;
-                        if (told < 3) { told++; fprintf(stderr, "fi: a draw paired far out of line with %d alike (%.3g against %.3g): drawn as in N\n", no, dist[i], median); }
-                        used[n->match[i]] = 0; n->match[i] = -1;
+                    if (di > 4.f * median) {
+                        static int told;
+                        g_fi_far_count++;
+                        if (told < 3) { told++; fprintf(stderr, "fi: a draw paired far out of line with %d alike (%.3g against %.3g over %d vectors all set): drawn as in N\n", no, di, median,
+                                                        __builtin_popcount(mask[0]) + __builtin_popcount(mask[1]) + __builtin_popcount(mask[2])); }
+                        used[n->match[i]] = 0; n->match[i] = -1; dist[i] = -1.f;   /* (no longer one of the pairs) */
                     }
                 }
             }
@@ -705,7 +765,7 @@ void fi_draw_pre(int indexed) {
         }
         {   static int rl = -1, n; if (rl < 0) rl = getenv("PWR_FI_RUNLOG") != NULL;   /* PWR_FI_RUNLOG=1 (with PWR_FI_TRACE): the runs with a jump */
             if (rl && jumps && fi_trace(&n, 3000)) {
-                fprintf(stderr, "fi run: draw %d c%d-%d: %d changed, %d jump, depth %d, kept %d:", i, r0, r1 - 1, r1 - r0, jumps, (int)(pica_regs[0x107] & 1), jump);
+                fprintf(stderr, "fi run: picture %u t %.2f draw %d c%d-%d: %d changed, %d jump, depth %d, kept %d:", g_fi_pictures, fi_t, i, r0, r1 - 1, r1 - r0, jumps, (int)(pica_regs[0x107] & 1), jump);
                 for (int r = r0; r < r1; r++) fprintf(stderr, " c%d (%g %g %g %g)->(%g %g %g %g)", r, a[r].x, a[r].y, a[r].z, a[r].w, b[r].x, b[r].y, b[r].z, b[r].w);
                 {   /* (the same run elsewhere in N-1: the nearest at another offset) */
                     int bs = 0; float bd = 1e30f;
@@ -794,7 +854,7 @@ void fi_replay_end(void) {
     {   /* PWR_FI_TRACE=1: each picture's moment, its draws blended and those with a jump (the first 400) */
         static int n;
         if (fi_trace(&n, 400)) {
-            fprintf(stderr, "fi: picture at %.3f: %d of %d draws run again, %d blended, %d with a jump", fi_t, rp_draws, replay_draw, rp_blended, rp_jumped);
+            fprintf(stderr, "fi: picture %u at %.3f: %d of %d draws run again, %d blended, %d with a jump", g_fi_pictures, fi_t, rp_draws, replay_draw, rp_blended, rp_jumped);
             if (rp_unmatched) fprintf(stderr, "; %d unmatched, the first: shader %x, vertices %08x, indices %08x, count %u, texture %08x, target %08x",
                                       rp_unmatched, rp_key[0], rp_key[1], rp_key[2], rp_key[3], rp_key[4], rp_key[5]);
             fputc('\n', stderr);
@@ -857,6 +917,8 @@ void fi_stats(unsigned requests, unsigned missed, unsigned missed_begun, unsigne
                             st_frames ? st_vcopy / 1024.0 / st_frames : 0.0, st_vfull ? " (the area filled in some)" : "");
     if (st_jruns) fprintf(stderr, "[perf] frame interpolation: %u jumps to other command buffers run again from their copies, %u of them changed by the game by then\n",
                           st_jruns, st_jdiff);
+    if (g_fi_far_count) { fprintf(stderr, "[perf] frame interpolation: %u draws paired far out of line with their alike, drawn as in N\n", g_fi_far_count); g_fi_far_count = 0; }
+    if (g_fi_part_count) { fprintf(stderr, "[perf] frame interpolation: %u draws matched with another part of their mesh in the frame before\n", g_fi_part_count); g_fi_part_count = 0; }
     st_jruns = st_jdiff = 0;
     st_pictures = st_draws = st_blended = st_jumps = st_batches = st_frames = st_repeats = st_shifted = 0; st_vcopy = st_vcopies = st_vfull = 0; st_ms = st_t = 0;
     pthread_mutex_unlock(&L);

@@ -153,7 +153,6 @@ into the build that made them.
   places tried the land goes on to the edges. Something that appears late, or a gap, at the far
   left or right is worth a report.
 - The save import has not been tried yet.
-- The Japanese release can't be played yet.
 
 ## Reporting a problem
 

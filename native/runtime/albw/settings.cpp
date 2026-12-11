@@ -231,16 +231,17 @@ extern "C" int albw_original_3ds_start(void) {
 
 extern "C" int albw_settings_language(void) {
     if (g_release == ALBW_JAPAN) return 0;   // the Japanese game: Japanese, its one language (the setting is the others')
-    return ALBW::GetOverlay().GetPlayerSettings().language;
+    const int language = ALBW::GetOverlay().GetPlayerSettings().language;
+    if (g_release == ALBW_EUROPE) return language;   // (the European game has every one of Languages)
+    for (const auto& l : ALBW::Languages) {
+        if (l.value == language && l.usa) return language;
+    }
+    return 1;   // the North American game without the language chosen for the European one: English
 }
 
 extern "C" int albw_settings_region(void) {
-    if (g_release == ALBW_EUROPE) return 2;   // the European and Japanese games: their own region (cfg's codes)
+    if (g_release == ALBW_EUROPE) return 2;   // each game its own region (cfg's codes)
     if (g_release == ALBW_JAPAN) return 0;
-    const int language = albw_settings_language();
-    for (const auto& l : ALBW::Languages) {
-        if (l.value == language) return l.european ? 2 : 1;   // Europe, else the game's own (USA)
-    }
     return 1;
 }
 

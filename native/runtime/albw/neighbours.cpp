@@ -39,6 +39,7 @@
 #include <thread>
 #include <vector>
 #include "cpu.h"
+#include "release.h"
 #include "albw/presentation.h"
 extern "C" {
 #include "../third_party/albw-native/bch.h"
@@ -53,21 +54,21 @@ namespace P = ALBW::Presentation;
 
 namespace {
 
-// ---- the game (USA addresses, albw-native's) ----
-constexpr uint32_t kMainLoop = 0x0049AD58u;         // sead's framework main loop: each frame its virtual +0x64 (the frame)
-constexpr uint32_t kSceneMgr = 0x00709DF8u;         // *: +0x18 s8 course, +0x1C s32 scene, +0x48 s8 scene change pending (-1 none)
-constexpr uint32_t kHeapMgr = 0x00715210u;          // *: sead::HeapMgr
-constexpr uint32_t kPlayerData = 0x0070FB60u;       // *: +0x1C Vec3* Link's place
-constexpr uint32_t kSafeStringVt = 0x006F5988u;     // sead::SafeString's vtable (a string object: vtable, chars)
-constexpr uint32_t kExpHeapCreate = 0x0010CC7Cu;    // ExpHeap::create(addr, size, SafeString* name, lock)
-constexpr uint32_t kSetCurrentHeap = 0x0010983Cu;   // HeapMgr::setCurrentHeap_(mgr, heap) -> the one before
-constexpr uint32_t kNew = 0x0010CF28u;              // operator new(size, heap, align)
-constexpr uint32_t kNewBchResource = 0x006893ECu;   // the "bch" factory's newResource(factory, heap, align)
-constexpr uint32_t kBchSetUp = 0x0023387Cu;         // the set-up the area loader gives every BCH (res, heap)
-constexpr uint32_t kModelResource = 0x00533400u;    // the model resource by name (res, SafeString*)
-constexpr uint32_t kModelCreate = 0x002C2D00u;      // ModelFactory::create(arg)
-constexpr uint32_t kWorldMatrix = 0x004CEAF0u;      // a model's world matrix from +0x80
-constexpr uint32_t kCalls[] = {kMainLoop, kExpHeapCreate, kSetCurrentHeap, kNew, kNewBchResource, kBchSetUp, kModelResource, kModelCreate, kWorldMatrix};
+// ---- the game (the North American game's addresses, albw-native's; the running release's: release.h) ----
+constexpr GameAddr kMainLoop{0x0049AD58u};         // sead's framework main loop: each frame its virtual +0x64 (the frame)
+constexpr GameAddr kSceneMgr{0x00709DF8u};         // *: +0x18 s8 course, +0x1C s32 scene, +0x48 s8 scene change pending (-1 none)
+constexpr GameAddr kHeapMgr{0x00715210u};          // *: sead::HeapMgr
+constexpr GameAddr kPlayerData{0x0070FB60u};       // *: +0x1C Vec3* Link's place
+constexpr GameAddr kSafeStringVt{0x006F5988u};     // sead::SafeString's vtable (a string object: vtable, chars)
+constexpr GameAddr kExpHeapCreate{0x0010CC7Cu};    // ExpHeap::create(addr, size, SafeString* name, lock)
+constexpr GameAddr kSetCurrentHeap{0x0010983Cu};   // HeapMgr::setCurrentHeap_(mgr, heap) -> the one before
+constexpr GameAddr kNew{0x0010CF28u};              // operator new(size, heap, align)
+constexpr GameAddr kNewBchResource{0x006893ECu};   // the "bch" factory's newResource(factory, heap, align)
+constexpr GameAddr kBchSetUp{0x0023387Cu};         // the set-up the area loader gives every BCH (res, heap)
+constexpr GameAddr kModelResource{0x00533400u};    // the model resource by name (res, SafeString*)
+constexpr GameAddr kModelCreate{0x002C2D00u};      // ModelFactory::create(arg)
+constexpr GameAddr kWorldMatrix{0x004CEAF0u};      // a model's world matrix from +0x80
+const GameAddr kCalls[] = {kMainLoop, kExpHeapCreate, kSetCurrentHeap, kNew, kNewBchResource, kBchSetUp, kModelResource, kModelCreate, kWorldMatrix};
 enum : uint32_t {
     SmCourse = 0x18, SmScene = 0x1C, SmPending = 0x48,
     MLocal = 0x80, MFlags = 0x164, MFlagMapField = 0x90000, MFlagDirty = 0x40000000,
@@ -321,7 +322,7 @@ unsigned frame_no = 0;
 
 // a model in the scene's model list (*0x70B960 +0x50: sead list nodes {prev, next}, the model's node at its +0x10)
 bool InScene(uint32_t model) {
-    const uint32_t scene = rd32(0x0070B960u);
+    const uint32_t scene = rd32(Rel(0x0070B960u));
     if (scene < 0x00100000u || !k_region_state(scene)) return false;
     const uint32_t head = scene + 0x50;
     uint32_t n = rd32(head + 4);
@@ -723,7 +724,7 @@ extern "C" int albw_neighbour_draw(uint32_t va) { return va >= kHeaps && va < kB
 // screen.cpp (at the start): the frame hook, where the game's code is as albw-native knows it
 extern "C" void albw_neighbours_install(void) {
     for (const uint32_t pc : kCalls)
-        if (!rt_has_code(pc)) {
+        if (!pc || !rt_has_code(pc)) {
             std::fprintf(stderr, "albw: neighbours: the game's code is not where albw-native has it (%06X): the view past the area stays as the game has it\n", pc);
             return;
         }

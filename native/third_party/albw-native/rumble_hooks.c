@@ -5,6 +5,7 @@
  * Qt frontend, unit tests) link without the game: absent, guest observers stay dormant. */
 #include "rumble_hooks.h"
 #include "rumble.h"
+#include "release.h"   /* (this port: the running release's addresses) */
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -21,8 +22,8 @@ static const uint8_t *rmh_guest_ptr(uint32_t va, size_t need) {
     return g_mem + va;
 }
 static uint32_t rmh_word(uint32_t va) { const uint8_t *p = rmh_guest_ptr(va, 4); uint32_t v = 0; if (p) memcpy(&v, p, 4); return v; }
-#define data_0070FB60 rmh_word(0x0070FB60u)   /* PlayerData's instance pointer (the USA release's address) */
-#define data_00708998 rmh_word(0x00708998u)   /* CameraMgr's */
+#define data_0070FB60 rmh_word(albw_addr(0x0070FB60u))   /* PlayerData's instance pointer (the USA release's address; the running release's) */
+#define data_00708998 rmh_word(albw_addr(0x00708998u))   /* CameraMgr's */
 
 #define RMH_ACTION_COUNT 178            /* rows of data_007111A8 */
 #define RMH_ACTOR_OFS 0x10              /* PlayerData +0x10: player actor */

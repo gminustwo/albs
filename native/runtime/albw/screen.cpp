@@ -1013,45 +1013,57 @@ extern "C" int albw_pointer_stick(void) {
 // ---- the CHEATS tab ----
 // Invincible rewrites two instructions while it is on (the originals back when off), as the community's Action Replay
 // code for the North American game does: Link's damage state read as 2 and the branch past the hit taken always
-// (0x292878, 0x53F420). The functions holding them run on the interpreter (rt_code_patchable), which reads the words as
-// memory has them, so a switch takes effect at once. Max rupees keeps the rupee count (the file's, u16 at 0x168B5FA8;
-// the Maiamai found, at most 100, is at +0xC) at 9999 while the counts there look like the game's. Infinite energy keeps
-// the purple gauge (f32 at 0x168B9FC8: each frame the game adds 1 and clamps it to its full, 900 in a save from the
-// end of the game; an item takes 75) full: when turned on, and after a save state, it is set far above so the game
-// clamps it to its own full, which is then held. (The Action Replay code's energy patch, 0x54627C, changes only a
-// computation of the gauge's share here: the gauge still drained.) Each applied once a presented frame.
+// (0x292878, 0x53F420; the running release's: release.h). The functions holding them run on the interpreter
+// (rt_code_patchable), which reads the words as memory has them, so a switch takes effect at once. Max rupees keeps the
+// rupee count (the file's, u16 at the game's PlayerData (*0x70FB60) +0x10 -> +0x4FC, 0x168B5FA8 in the North American
+// game; the Maiamai found, at most 100, is at +0xC) at 9999 while the counts there look like the game's. Infinite energy
+// keeps the purple gauge (f32 at PlayerData +0x28 -> +0x3F70, 0x168B9FC8: each frame the game adds 1 and clamps it to its
+// full, 900 in a save from the end of the game; an item takes 75) full: when turned on, and after a save state, it is set
+// far above so the game clamps it to its own full, which is then held. (The Action Replay code's energy patch, 0x54627C,
+// changes only a computation of the gauge's share here: the gauge still drained.) Each applied once a presented frame.
 namespace {
 struct CodeCheat { uint32_t flag, address, original, replacement; };
 constexpr CodeCheat kCodeCheats[] = {
     {ALBW::Cheats::Invincible, 0x292878, 0xE5D4007Fu, 0xE3A00002u},       // ldrb r0, [r4, #0x7f] -> mov r0, #2
     {ALBW::Cheats::Invincible, 0x53F420, 0x0A00000Du, 0xEA00000Du},       // beq -> b
 };
-constexpr uint32_t kRupees = 0x168B5FA8, kMaiamai = 0x168B5FB4, kEnergy = 0x168B9FC8;
+constexpr uint32_t kPlayerData = 0x0070FB60u;   // (the game's PlayerData: its counts are found through it, wherever the heap put them)
+constexpr uint32_t kCountsAt = 0x10, kRupeesOff = 0x4FC, kMaiamaiOff = 0x508, kGaugeAt = 0x28, kEnergyOff = 0x3F70;
 bool cheats_ok;
 uint16_t Rd16(uint32_t a) { uint16_t v; std::memcpy(&v, g_mem + a, 2); return v; }
+// PlayerData's +`at` pointer plus `off`, when everything on the way is mapped memory; 0 otherwise (no game yet)
+uint32_t PlayerField(uint32_t at, uint32_t off, uint32_t size) {
+    const uint32_t pd_at = Rel(kPlayerData);
+    const uint32_t pd = pd_at && k_region_state(pd_at) ? rd32(pd_at) : 0;
+    if (pd < 0x00100000u || !k_region_state(pd + at)) return 0;
+    const uint32_t base = rd32(pd + at);
+    if (base < 0x00100000u || !k_region_state(base + off) || !k_region_state(base + off + size - 1)) return 0;
+    return base + off;
+}
 void ApplyCheats() {
     {   // PWR_ALBW_PLAYERDBG=1: the player's data each second (a test)
         static int dbg = -1; static double last;
         if (dbg < 0) dbg = std::getenv("PWR_ALBW_PLAYERDBG") != nullptr;
         if (dbg && Seconds() - last >= 1.0) {
             last = Seconds();
-            const uint32_t pd = k_region_state(0x0070FB60u) ? rd32(0x0070FB60u) : 0;
+            const uint32_t pd = k_region_state(Rel(0x0070FB60u)) ? rd32(Rel(0x0070FB60u)) : 0;
             const uint32_t pl = pd && k_region_state(pd) ? rd32(pd + 0x10) : 0, ac = pd && k_region_state(pd) ? rd32(pd + 0x14) : 0;
             std::fprintf(stderr, "playerdbg: PlayerData %08x player %08x action %08x", pd, pl, ac);
             if (pl && k_region_state(pl + 0x598)) std::fprintf(stderr, " hp %u of %u", g_mem[pl + 0x598], g_mem[pl + 0x599]);
             if (ac && k_region_state(ac + 0x42)) std::fprintf(stderr, " action id %d", static_cast<int16_t>(rd16(ac + 0x42)));
-            const uint32_t cm = k_region_state(0x00708998u) ? rd32(0x00708998u) : 0;
+            const uint32_t cm = k_region_state(Rel(0x00708998u)) ? rd32(Rel(0x00708998u)) : 0;
             std::fprintf(stderr, " camera mgr %08x\n", cm);
         }
     }
     if (!cheats_ok) return;
     const uint32_t on = ALBW::Cheats::enabled.load(std::memory_order_relaxed);
     static uint32_t told;
-    for (const auto& c : kCodeCheats) {
-        const uint32_t want = (on & c.flag) ? c.replacement : c.original;
-        if (rd32(c.address) != want) wr32(c.address, want);
+    for (const auto& c : kCodeCheats) {   // (the release's address and words: release.h)
+        const uint32_t at = Rel(c.address);
+        const uint32_t want = albw_word(c.address, (on & c.flag) ? c.replacement : c.original);
+        if (rd32(at) != want) wr32(at, want);
     }
-    {   // the energy gauge
+    if (const uint32_t kEnergy = PlayerField(kGaugeAt, kEnergyOff, 4)) {   // the energy gauge
         static float full = 0.f;
         static uint32_t seen_loads = ~0u;
         const bool want = (on & ALBW::Cheats::InfiniteEnergy) != 0;
@@ -1071,7 +1083,8 @@ void ApplyCheats() {
             if (v < full) std::memcpy(g_mem + kEnergy, &full, 4);
         }
     }
-    if (on & ALBW::Cheats::MaxRupees) {
+    const uint32_t kRupees = PlayerField(kCountsAt, kRupeesOff, 2), kMaiamai = kRupees ? kRupees + (kMaiamaiOff - kRupeesOff) : 0;
+    if ((on & ALBW::Cheats::MaxRupees) && kRupees) {
         const uint16_t rupees = Rd16(kRupees), maiamai = Rd16(kMaiamai);
         if (rupees < 9999 && maiamai <= 100) {
             const uint16_t v = 9999;
@@ -1090,11 +1103,12 @@ extern "C" void albw_sm3dl_cheats_install(void) {
     uint32_t words[std::size(kCodeCheats)];
     int n = 0;
     for (const auto& c : kCodeCheats) {
-        if (rd32(c.address) != c.original) {
-            std::fprintf(stderr, "[cheats] the game's code is not as expected at 0x%06X: Invincible and Infinite energy are off\n", c.address);
+        const uint32_t at = Rel(c.address);
+        if (!at || rd32(at) != albw_word(c.address, c.original)) {
+            std::fprintf(stderr, "[cheats] the game's code is not as expected at 0x%06X: Invincible and Infinite energy are off\n", at);
             return;
         }
-        words[n++] = c.address;
+        words[n++] = at;
     }
     rt_code_patchable(words, static_cast<uint32_t>(n));
     cheats_ok = true;
@@ -1112,7 +1126,7 @@ extern "C" void albw_sm3dl_cheats_install(void) {
 // go below the stack pointer (the function and those it calls use less than 0x200 bytes of stack). Its other volumes
 // (a 4:3 camera's, any not at 5:3) are left alone. PWR_ALBW_WIDE_CULLING=0: off (a test).
 namespace {
-constexpr uint32_t kBuildCulling = 0x3FB1D0;
+const GameAddr kBuildCulling{0x3FB1D0};   // (the North American game's; the running release's: release.h)
 float Fs(uint32_t w) { float f; std::memcpy(&f, &w, 4); return f; }
 uint32_t Ws(float f) { uint32_t w; std::memcpy(&w, &f, 4); return w; }
 float WideGain() {   // G: how many times wider than the 3DS's the view is (1: not wider, or the 3DS's view kept)
@@ -1166,7 +1180,7 @@ void WidenCulling(CPU* c) {
 // (A test, PWR_ALBW_WIDE_CAMERA=1: the picture's projection widened to the view's aspect too, which the renderer undoes
 // across: not needed for the culling, and a full-screen light pass sized to the game's own view left the sides darker,
 // ~170 against ~200, 2026-12-08.)
-constexpr uint32_t kSetFrustum = 0x494EAC, kBuildProjection = 0x57EFC0;
+const GameAddr kSetFrustum{0x494EAC}, kBuildProjection{0x57EFC0};
 bool wide_camera_test = false;
 void FrustumHook(CPU* c) {
     const float zf = ZoomFactor(), g = wide_camera_test ? WideGain() : 1.f, native = 400.f / 240.f;
@@ -1186,14 +1200,14 @@ extern "C" void albw_sm3dl_fixes_install(void) {
     // (the function's first instructions as this game has them: push {r4-r7, lr}; mov r4, r0)
     const char* cull = std::getenv("PWR_ALBW_WIDE_CULLING");
     if (cull && *cull == '0') std::fprintf(stderr, "albw: the game culls for the 3DS's view (PWR_ALBW_WIDE_CULLING=0)\n");
-    else if (rd32(kBuildCulling) != 0xE92D40F0u || rd32(kBuildCulling + 4) != 0xE1A04000u)
+    else if (!kBuildCulling || rd32(kBuildCulling) != 0xE92D40F0u || rd32(kBuildCulling + 4) != 0xE1A04000u)
         std::fprintf(stderr, "albw: the game's culling is not built where this game builds it: it culls for the 3DS's view\n");
     else {
         rt_add_call_hook(kBuildCulling, WidenCulling);
-        std::fprintf(stderr, "albw: the game's culling set up for the view as it is (0x%06X)\n", kBuildCulling);
+        std::fprintf(stderr, "albw: the game's culling set up for the view as it is (0x%06X)\n", static_cast<uint32_t>(kBuildCulling));
     }
     // (both functions' first instructions as this game has them: add r2, r0, #0x9c (the frustum's place); vldr s0, [r0, #0xa8])
-    if (rd32(kSetFrustum) != 0xE280209Cu || rd32(kBuildProjection) != 0xED900A2Au) {
+    if (!kSetFrustum || !kBuildProjection || rd32(kSetFrustum) != 0xE280209Cu || rd32(kBuildProjection) != 0xED900A2Au) {
         std::fprintf(stderr, "albw: the camera's frustum is not set where this game sets it: no camera zoom\n");
         return;
     }
@@ -1201,7 +1215,8 @@ extern "C" void albw_sm3dl_fixes_install(void) {
     wide_camera_test = on && *on == '1';
     rt_add_call_hook(kSetFrustum, FrustumHook);
     rt_add_call_hook(kBuildProjection, FrustumHook);
-    std::fprintf(stderr, "albw: the world camera's frustum hooked for the camera zoom (0x%06X, 0x%06X)%s\n", kSetFrustum, kBuildProjection,
+    std::fprintf(stderr, "albw: the world camera's frustum hooked for the camera zoom (0x%06X, 0x%06X)%s\n", static_cast<uint32_t>(kSetFrustum),
+                 static_cast<uint32_t>(kBuildProjection),
                  wide_camera_test ? "; widened to the view's aspect too (PWR_ALBW_WIDE_CAMERA=1)" : "");
 }
 

@@ -1,0 +1,6 @@
+# Addresses release_map.py cannot find by itself (release_map_europe.inc): the North American game's, the European
+# game's, and how many bytes from there (hex, 4 when left out).
+
+# The read-only data, data and bss: at the same addresses in both games (their sizes the same; every literal pool of the
+# functions the two share names the same address there), so whole, the bss's end included (no pool names it)
+693000 693000 11C434

@@ -744,7 +744,9 @@ std::string CheckGame(const std::string& path) {
     std::uint64_t program = 0;
     for (int i = 7; i >= 0; i--) program = program << 8 | h[0x118 + i];
     const int release = dump_release_of(program);
-    if (release < 0) return "This is another 3DS game, or another release of it: aLinkBetweenScreens takes The Legend of Zelda: A Link Between Worlds (USA).";
+    if (release < 0 || release == ALBW_JAPAN)
+        return "This is another 3DS game, or another release of it: aLinkBetweenScreens takes The Legend of Zelda: A Link Between Worlds "
+               "(USA or Europe).";
     if (!plain) return "This game file is encrypted: decrypt it first (the readme says how).";
     g_release = release;   // (the native code must be built from this release: CheckCode)
     return {};
@@ -1333,7 +1335,9 @@ std::string Build(const std::string& game, bool android) {
     }
     for (const auto& entry : fs::directory_iterator(S.user / "albw", e)) {   // code an earlier run had to interpret
         const std::string name = Utf8(entry.path().filename());
-        if (name.rfind(g_release == ALBW_JAPAN ? "recomp-jit-entries-japan" : "recomp-jit-entries-core", 0) == 0 && name.size() > 4 &&
+        const char* own = g_release == ALBW_EUROPE ? "recomp-jit-entries-europe" : g_release == ALBW_JAPAN ? "recomp-jit-entries-japan"
+                                                                                                    : "recomp-jit-entries-core";
+        if (name.rfind(own, 0) == 0 && name.size() > 4 &&
             name.compare(name.size() - 4, 4, ".txt") == 0) {   // (the release's own: main.c)
             args.push_back("--extra");
             args.push_back(Utf8(entry.path()));
@@ -3115,7 +3119,7 @@ std::string IssueBody(const ReportFields& f, const std::vector<std::string>& lin
     body += "\n### Your setup\n\n" + or_none(f.setup) +
             "\n\n### Screenshots or video\n\n" + or_none(f.media) +
             "\n\n### Before you send it\n\n"
-            "- [x] I'm playing my own decrypted dump of the USA, European or Japanese release (CTR-P-A9AE, A9AP, A9AJ)\n"
+            "- [x] I'm playing my own decrypted dump of The Legend of Zelda: A Link Between Worlds (USA or Europe)\n"
             "- [x] The log I attached is from the play session where the problem happened, not from a later start of "
             "the game (I checked its date and time)\n\n"
             "<sub>Sent from aLinkBetweenScreens's REPORT tab, in " + std::string(S.in_game ? "the game's menu" : "the launcher") +

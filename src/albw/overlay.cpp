@@ -1797,23 +1797,22 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                 if (g_release == ALBW_JAPAN) {   // (the game file's release: the launcher's CheckGame, dump.h)
                     Note("Japanese: the Japanese release has no other.");
                 } else {
-                    static constexpr auto names = [] {
-                        std::array<const char*, Languages.size()> n{};
-                        for (std::size_t i = 0; i < n.size(); ++i) n[i] = Languages[i].name;
-                        return n;
-                    }();
-                    int language = static_cast<int>(
-                        std::find_if(Languages.begin(), Languages.end(),
-                                     [&](const Language& entry) { return entry.value == p.language; }) -
-                        Languages.begin());
-                    if (ImGui::Combo("##language", &language, names.data(), static_cast<int>(names.size())) &&
-                        language < static_cast<int>(Languages.size())) {
-                        p.language = Languages[language].value;
+                    // the game file's release's languages (the North American game has three of the five)
+                    std::array<const char*, Languages.size()> names{};
+                    std::array<int, Languages.size()> values{};
+                    int count = 0, language = 0;
+                    for (const Language& entry : Languages) {
+                        if (g_release != ALBW_EUROPE && !entry.usa) continue;
+                        if (entry.value == p.language) language = count;
+                        names[count] = entry.name;
+                        values[count++] = entry.value;
+                    }
+                    if (ImGui::Combo("##language", &language, names.data(), count) && language < count) {
+                        p.language = values[language];
                         player_changed = true;
                     }
                     Note(g_release == ALBW_EUROPE ? "The game's text."
-                                                 : "The game's text. German, Italian and Dutch set the 3DS region to Europe, "
-                                                   "which the game needs for them.");
+                                                 : "The game's text. German and Italian are the European release's.");
                 }
             }
             row("Volume");

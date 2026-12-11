@@ -13,10 +13,12 @@
 #include <cstdlib>
 #include <vector>
 #include "cpu.h"
+#include "release.h"
 
 namespace {
 
-constexpr uint32_t kStreamUpdate = 0x41A2DC, kStreamUpdateEntry = 0x41A2D4, kEntryAdjust = 0x44;
+constexpr GameAddr kStreamUpdate{0x41A2DC}, kStreamUpdateEntry{0x41A2D4};   // (the running release's: release.h)
+constexpr uint32_t kEntryAdjust = 0x44;
 // the stream player: its slots' count at +0x68, the slot it plays at +0x70, its channels' count at +0xFC; channel n's
 // slot k's buffer at +0x138 + n * 0x340 + k * 0x18 (status byte +0x11: 1 queued, 2 playing, 3 done; id +0x12)
 constexpr uint32_t kSlots = 0x68, kPlaying = 0x70, kChannels = 0xFC, kBuffers = 0x138, kChannel = 0x340, kBuffer = 0x18;
@@ -71,7 +73,7 @@ void StreamUpdate(CPU* c) {
 extern "C" void albw_sound_fixes_install(void) {
     if (std::getenv("PWR_ALBW_NO_STREAM_HOLD")) return;
     // (this program's stream update: its first word, and its reading of channel 0's slot status, compared with 3)
-    if (rd32(kStreamUpdateEntry) != 0xE2400044u || rd32(kStreamUpdate) != 0xE92D43F0u || rd32(kStreamUpdate + 0x54) != 0xE5D01149u || rd32(kStreamUpdate + 0x58) != 0xE3510003u) {
+    if (!kStreamUpdate || !kStreamUpdateEntry || rd32(kStreamUpdateEntry) != 0xE2400044u || rd32(kStreamUpdate) != 0xE92D43F0u || rd32(kStreamUpdate + 0x54) != 0xE5D01149u || rd32(kStreamUpdate + 0x58) != 0xE3510003u) {
         std::fprintf(stderr, "albw: the sound library's stream update is not where expected: its channels are not kept together\n");
         return;
     }

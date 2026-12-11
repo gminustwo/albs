@@ -8,7 +8,7 @@
 #include <cstring>
 
 namespace {
-constexpr uint32_t State = 0x41cfa0;
+constexpr GameAddr State{0x41cfa0};   // (the North American game's addresses here; the running release's: release.h)
 
 void Show(const char* what, CPU* c) {
     const uint32_t q = rd32(State + 0xa0);
@@ -23,13 +23,13 @@ void Show(const char* what, CPU* c) {
 
 extern "C" void albw_gx_trace_install(void) {
     if (!std::getenv("PWR_ALBW_GXQ_TRACE")) return;
-    rt_add_call_hook(0x28c638, [](CPU* c) { Show("issue", c); });
-    rt_add_call_hook(0x1072e8, [](CPU* c) { Show("PSC0", c); });
-    rt_add_call_hook(0x1072ec, [](CPU* c) { Show("PSC1", c); });
-    rt_add_call_hook(0x1072e4, [](CPU* c) { Show("PPF", c); });
-    rt_add_call_hook(0x107218, [](CPU* c) { Show("P3D", c); });
-    rt_add_call_hook(0x28aee8, [](CPU* c) { Show("DMA", c); });
-    rt_add_call_hook(0x28488c, [](CPU* c) { Show("run", c); });
+    rt_add_call_hook(Rel(0x28c638), [](CPU* c) { Show("issue", c); });
+    rt_add_call_hook(Rel(0x1072e8), [](CPU* c) { Show("PSC0", c); });
+    rt_add_call_hook(Rel(0x1072ec), [](CPU* c) { Show("PSC1", c); });
+    rt_add_call_hook(Rel(0x1072e4), [](CPU* c) { Show("PPF", c); });
+    rt_add_call_hook(Rel(0x107218), [](CPU* c) { Show("P3D", c); });
+    rt_add_call_hook(Rel(0x28aee8), [](CPU* c) { Show("DMA", c); });
+    rt_add_call_hook(Rel(0x28488c), [](CPU* c) { Show("run", c); });
     std::fprintf(stderr, "gxq: tracing the GPU request queue\n");
 }
 
@@ -80,7 +80,7 @@ extern "C" void albw_vsync_test_install(void) {
     const char* e = std::getenv("PWR_ALBW_VSYNC");
     if (!e) return;
     static uint32_t want = static_cast<uint32_t>(std::atoi(e));
-    rt_add_call_hook(0x1cee48, [](CPU* c) {
+    rt_add_call_hook(Rel(0x1cee48), [](CPU* c) {
         static bool told;
         const uint32_t obj = c->r[0];
         if (!told) { told = true; std::fprintf(stderr, "vsync: frame controller %08x, %u vblanks a frame -> %u\n", obj, rd32(obj + 0x5c), want); }
@@ -117,7 +117,7 @@ void SndList(const char* tag, uint32_t voice) {
 }
 extern "C" void albw_snd_trace_install(void) {
     if (!std::getenv("PWR_ALBW_SNDTRACE")) return;
-    rt_add_call_hook(0x3e14a0, [](CPU* c) {   // append: r0 the voice's holder (the voice at +0x68), r1 buffer
+    rt_add_call_hook(Rel(0x3e14a0), [](CPU* c) {   // append: r0 the voice's holder (the voice at +0x68), r1 buffer
         const uint32_t voice = rd32(c->r[0] + 0x68), buf = c->r[1];
         SndNote(voice, 1, buf, (rd32(buf + 0x10) >> 8) & 0xFF, 0);
         static unsigned calls; if (++calls == 200) std::fprintf(stderr, "snd: 200 appends seen\n");
@@ -138,12 +138,12 @@ extern "C" void albw_snd_trace_install(void) {
                                              (int16_t)(e[1] >> 16), (int16_t)(e[1] & 0xFFFF), e[2], e[3]);
         }
     });
-    rt_add_call_hook(0x3e1068, [](CPU* c) {   // the DSP's status for a voice: r0 the table, r1 its index, r2 status
+    rt_add_call_hook(Rel(0x3e1068), [](CPU* c) {   // the DSP's status for a voice: r0 the table, r1 its index, r2 status
         const uint32_t voice = rd32(rd32(c->r[0] + c->r[1] * 4 + 0x15dc) + 0x68), st = c->r[2];
         static unsigned calls; if (++calls == 200) std::fprintf(stderr, "snd: 200 DSP status updates seen\n");
         SndNote(voice, 2, ((rd32(st) & 0xFFFF0000u)) | (rd32(voice + 4) & 0xFFFF), rd32(st + 8) & 0xFFFF, rd32(st + 8) >> 16);
     });
-    rt_add_call_hook(0x3de244, [](CPU* c) {   // a buffer cleared for reuse (r0): still in a voice's list?
+    rt_add_call_hook(Rel(0x3de244), [](CPU* c) {   // a buffer cleared for reuse (r0): still in a voice's list?
         const uint32_t buf = c->r[0];
         static int told;
         if (told >= 8) return;
@@ -164,7 +164,7 @@ extern "C" void albw_snd_trace_install(void) {
             }
         }
     });
-    rt_add_call_hook(0x41a57c, [](CPU* c) {   // a stream's block loaded into slot r2 of each channel: r0 the stream player
+    rt_add_call_hook(Rel(0x41a57c), [](CPU* c) {   // a stream's block loaded into slot r2 of each channel: r0 the stream player
         const uint32_t p = c->r[0], slot = c->r[2], nch = rd32(p + 0xfc);
         static int told;
         if (told >= 400 || nch > 8) return;

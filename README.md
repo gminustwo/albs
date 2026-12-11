@@ -66,14 +66,16 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
    `alinkbetweenscreens.app`). The Mac app is not notarized: the first time, choose **Open
    Anyway** in System Settings, Privacy & Security.
 3. Start `albs.exe` (or the AppImage). In the launcher's GAME tab, choose your
-   decrypted dump of **The Legend of Zelda: A Link Between Worlds (USA)**: a `.3ds`, `.cci`,
-   `.cxi` or `.zcci` file. The launcher checks it and builds the native code (a few minutes,
-   once).
+   decrypted dump of **The Legend of Zelda: A Link Between Worlds**, the USA or the European
+   release: a `.3ds`, `.cci`, `.cxi` or `.zcci` file. The launcher checks it and builds the
+   native code (a few minutes, once).
 4. Press **Play**. `albs-direct.exe`, which the launcher writes beside the
    program, starts the game without the launcher; so does **Skip the launcher**.
 
-Other releases of the game (Europe, Japan) are not supported yet: the launcher says so when it
-sees one.
+The European release plays in English, French, German, Italian or Spanish, the USA release in
+English, French or Spanish: the launcher's **Language** (GAME tab). Both read the same saves, so
+a file from one continues in the other; save states load only into the release that made them.
+The Japanese release is not supported yet: the launcher says so when it sees it.
 
 ## Controls
 
@@ -147,7 +149,7 @@ into the build that made them.
   places tried the land goes on to the edges. Something that appears late, or a gap, at the far
   left or right is worth a report.
 - The save import has not been tried yet.
-- Only the USA release can be built.
+- The Japanese release can't be played yet.
 
 ## Reporting a problem
 

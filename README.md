@@ -154,7 +154,6 @@ into the build that made them.
   places tried the land goes on to the edges. Something that appears late, or a gap, at the far
   left or right is worth a report.
 - The save import has not been tried yet.
-- The Japanese release can't be played yet.
 
 ## Reporting a problem
 
@@ -255,10 +254,7 @@ A Link Between Screens is built on [3DNewLand](https://github.com/gminustwo/3DNe
 [msr2ds](https://github.com/gminustwo/msr2ds), the native *Super Mario 3D Land* and *Metroid:
 Samus Returns* ports: their recompiler, 3DS runtime, renderer, launcher and menus. The ALBW 4K
 texture pack the TEXTURES tab downloads is Henriko Magnifico's; it comes from their server and is
-not part of A Link Between Screens. The rumble is [albw-native](https://github.com/spacestate1/albw-native)'s
-(its cues and what starts them, `native/third_party/albw-native`, MIT), as is the land drawn past
-the area's edge (its way of making the areas' terrain models, and its BCH reader), and what this
-port knows of the game's player, camera and scene data.
+not part of A Link Between Screens.
 
 ## License
 

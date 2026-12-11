@@ -102,8 +102,8 @@ cat > "$c/Info.plist" <<EOF
   <key>CFBundleIconFile</key><string>alinkbetweenscreens</string>
   <key>CFBundleIdentifier</key><string>io.github.gminustwo.albw</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>aLinkBetweenScreens</string>
-  <key>CFBundleDisplayName</key><string>aLinkBetweenScreens</string>
+  <key>CFBundleName</key><string>A Link Between Screens</string>
+  <key>CFBundleDisplayName</key><string>A Link Between Screens</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>$version</string>
@@ -111,7 +111,7 @@ cat > "$c/Info.plist" <<EOF
   <key>LSMinimumSystemVersion</key><string>$min</string>
   <key>LSArchitecturePriority</key><array><string>arm64</string></array>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSHumanReadableCopyright</key><string>aLinkBetweenScreens $version: GPL 3.0 or later. Not affiliated with Nintendo.</string>
+  <key>NSHumanReadableCopyright</key><string>A Link Between Screens $version: GPL 3.0 or later. Not affiliated with Nintendo.</string>
 </dict>
 </plist>
 EOF

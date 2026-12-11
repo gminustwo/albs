@@ -1876,7 +1876,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                             ImGuiCond_Always, {.5f, .5f});
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ease);
-    ImGui::Begin("aLinkBetweenScreens##settings", nullptr,
+    ImGui::Begin("A Link Between Screens##settings", nullptr,
                  ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoTitleBar |
                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoCollapse |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar);
@@ -2006,7 +2006,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
 #if defined(ALBW_NATIVE) && !defined(__ANDROID__)
         row("Skip the launcher");
         player_changed |= OnOff("##skiplauncher", &p.skip_launcher);
-        Note("From the next start, aLinkBetweenScreens goes straight into the game. Quit to the launcher in the game's menu "
+        Note("From the next start, A Link Between Screens goes straight into the game. Quit to the launcher in the game's menu "
              "comes back here; so does an update waiting, or the game failing to start or crashing. Off by default.");
 #endif
     };
@@ -2080,7 +2080,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                 Note(("Saves, settings, game mods and texture packs: " + l.folder).c_str());
 #endif
                 if (!l.discord.empty()) {   // the project's Discord server
-                    if (ImGui::Button("Join the aLinkBetweenScreens Discord", button)) {
+                    if (ImGui::Button("Join the A Link Between Screens Discord", button)) {
                         Act(OverlayAction::Kind::LauncherDiscord);
                     }
                     Note("Chat and news. Bug reports go on GitHub Issues, from the REPORT tab.");
@@ -2130,7 +2130,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                     SetVisible(false);
                 }
                 if (!l.discord.empty()) {   // the project's Discord server, as in the launcher
-                    if (ImGui::Button("Join the aLinkBetweenScreens Discord", button)) {
+                    if (ImGui::Button("Join the A Link Between Screens Discord", button)) {
                         Act(OverlayAction::Kind::LauncherDiscord);
                     }
                     Note("Opens the invite in your browser. Bug reports go on GitHub Issues, from the REPORT tab.");
@@ -2619,7 +2619,7 @@ void Overlay::DrawLauncher(const LauncherSnapshot& l, float label_width,
     // A newer release (alinkbetweenscreens's launcher looks when it starts): put in place here, or its page
     if (l.update != Update::None) {
         ImGui::PushTextWrapPos(0.f);
-        ImGui::TextColored(accent, "aLinkBetweenScreens %s is available.", l.update_version.c_str());
+        ImGui::TextColored(accent, "A Link Between Screens %s is available.", l.update_version.c_str());
         ImGui::PopTextWrapPos();
         const float half = (ImGui::GetContentRegionAvail().x - style.ItemSpacing.x) / 2.f;
         if (l.update == Update::Working) {
@@ -2733,7 +2733,7 @@ void Overlay::DrawLauncher(const LauncherSnapshot& l, float label_width,
         // alinkbetweenscreens's Android app: the native code comes from a PC (its launcher's Build for Android)
         if (l.code != Code::Ready) {
             ImGui::PushTextWrapPos(0.f);
-            Note("Build it on a PC: in aLinkBetweenScreens for Windows or Linux, choose the same game file and click Build for "
+            Note("Build it on a PC: in A Link Between Screens for Windows or Linux, choose the same game file and click Build for "
                  "Android on its Game tab. Then copy the recomp-android folder it makes (in its user/albw folder) into "
                  "this app's user/albw folder, shown below.");
             ImGui::PopTextWrapPos();
@@ -2766,7 +2766,7 @@ void Overlay::DrawLauncher(const LauncherSnapshot& l, float label_width,
         }
         ImGui::EndDisabled();
         ImGui::PushTextWrapPos(0.f);
-        Note(l.android_note.empty() ? "The native code for aLinkBetweenScreens's Android app, from the same game file: a few "
+        Note(l.android_note.empty() ? "The native code for A Link Between Screens' Android app, from the same game file: a few "
                                       "minutes, then copied to the phone or handheld."
                                     : l.android_note.c_str());
         ImGui::PopTextWrapPos();
@@ -3018,11 +3018,11 @@ void Overlay::DrawReport(const LauncherSnapshot& l, float label_width, const std
 
     if (!l.report_option) {   // no app to sign in with in this build, or no curl: the form on GitHub
 #ifdef __ANDROID__
-        Note("Bug reports go on aLinkBetweenScreens's GitHub Issues, with the log of the play session where the problem happened. "
+        Note("Bug reports go on A Link Between Screens' GitHub Issues, with the log of the play session where the problem happened. "
              "The button opens the bug report form in your browser. The logs are in the user folder's logs folder "
              "(Android/data/io.github.gminustwo.albw/files/user/logs): attach the one from that session.");
 #else
-        Note("Bug reports go on aLinkBetweenScreens's GitHub Issues, with the log of the play session where the problem happened. "
+        Note("Bug reports go on A Link Between Screens' GitHub Issues, with the log of the play session where the problem happened. "
              "The button opens the bug report form in your browser and the logs folder: drag the log of that session "
              "into the form's Session log box.");
 #endif
@@ -3060,7 +3060,7 @@ void Overlay::DrawReport(const LauncherSnapshot& l, float label_width, const std
         std::string page = l.report_code_page;
         if (page.rfind("https://", 0) == 0) page.erase(0, 8);
         Note(("On a phone or another computer: open " + page + " and enter the code there. Sign in with your GitHub "
-              "account (a free one is enough) and allow aLinkBetweenScreens bug reports: it may open issues on aLinkBetweenScreens and make a gist "
+              "account (a free one is enough) and allow A Link Between Screens bug reports: it may open issues on A Link Between Screens and make a gist "
               "for your log, nothing else. The report goes out under your GitHub name, so you see the replies. " +
               std::string(l.active ? "This launcher keeps the sign-in until it closes." : "The game keeps the sign-in until it closes."))
                  .c_str());
@@ -3095,7 +3095,7 @@ void Overlay::DrawReport(const LauncherSnapshot& l, float label_width, const std
     }
 
     // Idle, or Failed: the form's fields
-    Note("A bug report for aLinkBetweenScreens's GitHub Issues, sent with the log of the play session where the problem happened. "
+    Note("A bug report for A Link Between Screens' GitHub Issues, sent with the log of the play session where the problem happened. "
          "One problem per report, please.");
     if (l.report == Report::Failed && !l.report_note.empty()) {   // (at the top: the page shows from there again)
         wrapped(bad, l.report_note);
@@ -3181,7 +3181,7 @@ void Overlay::DrawReport(const LauncherSnapshot& l, float label_width, const std
     Label("Your setup", label_width);
     ImGui::InputTextMultiline("##reportsetup", report_setup.data(), report_setup.size(), {-FLT_MIN, line * 3.f});
     keep(typed[3], report_setup.data(), report_setup.size());
-    note_under("Your controller and whether you start aLinkBetweenScreens through Steam, your display and aspect ratio, the frame "
+    note_under("Your controller and whether you start A Link Between Screens through Steam, your display and aspect ratio, the frame "
                "rate, texture packs or game mods. Your PC, graphics, controllers and settings are in the log already.");
     Label("Screenshots or video", label_width);
     ImGui::SetNextItemWidth(-FLT_MIN);

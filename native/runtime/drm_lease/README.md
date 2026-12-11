@@ -10,6 +10,6 @@ The glue that MHGU Recomp's builds added around them (drm_lease.h, drm_lease_dl.
 and runtime/second_display_lease.c are MHGU Recomp's, under its MIT license (Copyright (c) 2026 Rokk):
 LICENSE-MHGU-Recomp.txt.
 
-Edits for aLinkBetweenScreens: the environment variables are named ALBW_SECOND_DISPLAY_ instead of MHGU_SECOND_DISPLAY_, and the
+Edits for A Link Between Screens: the environment variables are named ALBW_SECOND_DISPLAY_ instead of MHGU_SECOND_DISPLAY_, and the
 comments name runtime/second_display_lease.c instead of MHGU Recomp's runtime/nvn/vulkan/second_display_drmlease.c.
 Nothing else is changed.

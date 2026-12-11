@@ -7,7 +7,7 @@ project(albw_native C CXX)
 set(ALBW_NATIVE_VERSION "0.1.0zf")   # the launcher shows it; the native code's module.json records it
 # Where the launcher looks for newer releases (GitHub owner/repository; its releases must be public): their packages,
 # as tools/package names them, update the installation in place (launcher.cpp)
-set(ALBW_UPDATE_REPO "gminustwo/aLinkBetweenScreens" CACHE STRING "GitHub repository whose releases the launcher offers as updates")
+set(ALBW_UPDATE_REPO "gminustwo/albs" CACHE STRING "GitHub repository whose releases the launcher offers as updates")
 # Discord Rich Presence (runtime/albw/discord.cpp): the project's application on Discord's developer portal (empty: none),
 # and its server's invite (the launcher's Join the Discord button)
 set(ALBW_DISCORD_APP_ID "" CACHE STRING "Discord application ID for Rich Presence (empty: no Rich Presence)")

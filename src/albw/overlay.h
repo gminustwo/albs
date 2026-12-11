@@ -304,7 +304,7 @@ struct ModsSnapshot {
 struct LauncherSnapshot {
     enum class Code { Missing, Ready, Outdated, Building, Failed, OtherGame };
     bool active = false;     ///< The menu is the launcher (no game running)
-    std::string version;     ///< "aLinkBetweenScreens 0.1.0"
+    std::string version;     ///< "A Link Between Screens 0.1.0"
     std::string game;        ///< The dump's path, empty when none was chosen
     std::string game_note;   ///< What is wrong with it, or empty
     Code code = Code::Missing;

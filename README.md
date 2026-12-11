@@ -1,7 +1,7 @@
-# aLinkBetweenScreens
+# A Link Between Screens
 
-[![release](https://img.shields.io/github/v/release/gminustwo/aLinkBetweenScreens?filter=v%2A&sort=semver&display_name=tag&label=release&color=orange)](https://github.com/gminustwo/aLinkBetweenScreens/releases/latest)
-[![downloads](https://img.shields.io/github/downloads/gminustwo/aLinkBetweenScreens/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/aLinkBetweenScreens/releases)
+[![release](https://img.shields.io/github/v/release/gminustwo/albs?filter=v%2A&sort=semver&display_name=tag&label=release&color=orange)](https://github.com/gminustwo/albs/releases/latest)
+[![downloads](https://img.shields.io/github/downloads/gminustwo/albs/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/albs/releases)
 [![Patreon](https://img.shields.io/badge/Patreon-support-F96854?logo=patreon&logoColor=white)](https://www.patreon.com/rengar1)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/rengar12707)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rengar)
@@ -12,7 +12,7 @@ program. The 3DS's top screen fills your display at its shape (16:9, 16:10, 21:9
 the touch screen is never shown as such: its menus are drawn over the game when they open, the
 rupees sit in a corner of the view, and the map comes up over the view on a button.
 
-aLinkBetweenScreens holds nothing from the game. You supply your own decrypted dump of
+A Link Between Screens holds nothing from the game. You supply your own decrypted dump of
 *A Link Between Worlds*; the launcher builds the native code from it once.
 
 **Status: early.** The game plays from the title to Lorule Castle, on one screen, at up to
@@ -59,7 +59,7 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
 ## Play
 
 1. Download the newest release for your system from
-   [Releases](https://github.com/gminustwo/aLinkBetweenScreens/releases/latest): the Windows
+   [Releases](https://github.com/gminustwo/albs/releases/latest): the Windows
    zip, the Linux AppImage (Steam Deck too), the macOS zip (Apple Silicon) or the Android APK.
 2. Unpack it anywhere you can write to. Your saves, settings and logs go in a `user` folder
    beside the program (beside the AppImage on Linux; on a Mac in
@@ -159,13 +159,13 @@ into the build that made them.
 
 ## Reporting a problem
 
-Open an issue on the [Issues](https://github.com/gminustwo/aLinkBetweenScreens/issues/new/choose) page
+Open an issue on the [Issues](https://github.com/gminustwo/albs/issues/new/choose) page
 and pick **Bug report** (or **Feature request** for an idea): the form asks for what helps.
 Please check the open issues first, and report one problem per issue. The REPORT tab of the
 settings lists your session logs by date and time and opens the form. What to have at hand:
 
-- **aLinkBetweenScreens's version**: at the bottom of the launcher's GAME tab and on the log's first
-  line, e.g. "aLinkBetweenScreens 0.1.0". Newer versions may already fix it: the launcher offers
+- **A Link Between Screens' version**: at the bottom of the launcher's GAME tab and on the log's first
+  line, e.g. "A Link Between Screens 0.1.0". Newer versions may already fix it: the launcher offers
   updates.
 - **What happened and where**: Hyrule or Lorule, the area or dungeon and its floor (or a menu,
   a cutscene, the launcher) and the moment, whether it happens every time, and how to get there.
@@ -184,7 +184,7 @@ settings lists your session logs by date and time and opens the form. What to ha
   It lists your settings, your PC, the frame rate every 30 seconds, where you were, and what
   the game was doing in a freeze or a crash. Your home folder is written as `%USERPROFILE%`
   or `~`, so you can attach it as it is.
-- **Your setup**: the controller (and whether you start aLinkBetweenScreens from Steam), your display
+- **Your setup**: the controller (and whether you start A Link Between Screens from Steam), your display
   and aspect ratio, the frame rate, a texture pack or mods if you use them, your PC's CPU and
   graphics card.
 - **A screenshot or a short video** for anything you can see.
@@ -246,11 +246,11 @@ It needs Python 3 with capstone, and a C++ compiler. The library goes into
 
 ## Credits
 
-aLinkBetweenScreens is built on [3DNewLand](https://github.com/gminustwo/3DNewLand) and
+A Link Between Screens is built on [3DNewLand](https://github.com/gminustwo/3DNewLand) and
 [msr2ds](https://github.com/gminustwo/msr2ds), the native *Super Mario 3D Land* and *Metroid:
 Samus Returns* ports: their recompiler, 3DS runtime, renderer, launcher and menus. The ALBW 4K
 texture pack the TEXTURES tab downloads is Henriko Magnifico's; it comes from their server and is
-not part of aLinkBetweenScreens. The rumble is [albw-native](https://github.com/spacestate1/albw-native)'s
+not part of A Link Between Screens. The rumble is [albw-native](https://github.com/spacestate1/albw-native)'s
 (its cues and what starts them, `native/third_party/albw-native`, MIT), as is the land drawn past
 the area's edge (its way of making the areas' terrain models, and its BCH reader), and what this
 port knows of the game's player, camera and scene data.

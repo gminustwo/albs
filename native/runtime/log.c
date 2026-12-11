@@ -583,7 +583,7 @@ void log_start_lines(void) {
     else if (appdir && *appdir) snprintf(package, sizeof package, "the AppImage, unpacked in %s", appdir);   /* (RecompLauncher runs it so) */
     else snprintf(package, sizeof package, "%s", source ? "built from source" : "a Linux build");
 #endif
-    fprintf(stderr, "native: aLinkBetweenScreens %s, %s, build %s (%s), %s\n", ALBW_NATIVE_VERSION,
+    fprintf(stderr, "native: A Link Between Screens %s, %s, build %s (%s), %s\n", ALBW_NATIVE_VERSION,
 #if defined(__ANDROID__)
             "Android"
 #elif defined(_WIN32)
@@ -609,7 +609,7 @@ void log_start_lines(void) {
             "the app";
 #else
             by && !strcmp(by, "launcher") ? "the launcher's Play" : by && !strcmp(by, "direct") ? "the direct start (albs-direct)"
-            : by && !strcmp(by, "skip") ? "aLinkBetweenScreens, the launcher skipped (its Skip the launcher)"
+            : by && !strcmp(by, "skip") ? "A Link Between Screens, the launcher skipped (its Skip the launcher)"
             : by && !strcmp(by, "recomplauncher") ? "RecompLauncher's Play (albs --direct --game=...)"
             : "itself (albs --play, no launcher)";
 #endif

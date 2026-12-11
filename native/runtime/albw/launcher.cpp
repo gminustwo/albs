@@ -87,7 +87,7 @@
 #define ALBW_NATIVE_VERSION "dev"
 #endif
 #ifndef ALBW_UPDATE_REPO
-#define ALBW_UPDATE_REPO "gminustwo/aLinkBetweenScreens"
+#define ALBW_UPDATE_REPO "gminustwo/albs"
 #endif
 #ifndef ALBW_REPORT_CLIENT_ID
 #define ALBW_REPORT_CLIENT_ID ""
@@ -745,7 +745,7 @@ std::string CheckGame(const std::string& path) {
     for (int i = 7; i >= 0; i--) program = program << 8 | h[0x118 + i];
     const int release = dump_release_of(program);
     if (release < 0 || release == ALBW_JAPAN)
-        return "This is another 3DS game, or another release of it: aLinkBetweenScreens takes The Legend of Zelda: A Link Between Worlds "
+        return "This is another 3DS game, or another release of it: A Link Between Screens takes The Legend of Zelda: A Link Between Worlds "
                "(USA or Europe).";
     if (!plain) return "This game file is encrypted: decrypt it first (the readme says how).";
     g_release = release;   // (the native code must be built from this release: CheckCode)
@@ -822,8 +822,8 @@ bool CodeReadable(std::string& note) {
         told = seen;
     }
     if (denied)
-        note = "Android doesn't let aLinkBetweenScreens read the recomp-android folder copied in. From the PC, delete that folder: "
-               "aLinkBetweenScreens then makes an empty one of its own in its place (press F5 on the PC to see it). Copy the two "
+        note = "Android doesn't let A Link Between Screens read the recomp-android folder copied in. From the PC, delete that folder: "
+               "A Link Between Screens then makes an empty one of its own in its place (press F5 on the PC to see it). Copy the two "
                "files from the PC's recomp-android folder, libalbw_aot.so and module.json, into that one.";
     return seen.empty();
 }
@@ -1235,7 +1235,7 @@ std::string Build(const std::string& game, bool android) {
     if (scripts.empty()) return Fail("The recompiler is missing from this installation (the recomp folder).");
     std::error_code e;
     fs::create_directories(KitFolder(), e);
-    Log("\n=== aLinkBetweenScreens " ALBW_NATIVE_VERSION ": the native code from " + game + "\n");
+    Log("\n=== A Link Between Screens " ALBW_NATIVE_VERSION ": the native code from " + game + "\n");
     std::string python;
     if (!KitReady(python)) {
         const fs::path downloads = KitFolder() / "downloads";
@@ -2123,20 +2123,20 @@ bool ReadOffer(const std::string& text, bool apply) {
         }
     }
     if (!best) {
-        if (apply) UpdateLog("aLinkBetweenScreens " ALBW_NATIVE_VERSION " is the newest");
+        if (apply) UpdateLog("A Link Between Screens " ALBW_NATIVE_VERSION " is the newest");
         return false;
     }
     std::string version = best->Str("tag_name");
     if (!version.empty() && (version[0] == 'v' || version[0] == 'V')) version.erase(0, 1);
     const bool installable = Installable();
     if (!apply) {   // (only one that Update now can put in place: a download page alone is not worth the launcher)
-        if (installable) std::fprintf(stderr, "launcher: aLinkBetweenScreens %s waits (the last look found it)\n", version.c_str());
+        if (installable) std::fprintf(stderr, "launcher: A Link Between Screens %s waits (the last look found it)\n", version.c_str());
         return installable;
     }
     std::string sha256 = best_asset->Str("digest");
     if (sha256.rfind("sha256:", 0) == 0) sha256.erase(0, 7);
     else sha256.clear();
-    UpdateLog("offered: aLinkBetweenScreens " + version + " (" + best_asset->Str("name") + ")" + (installable ? "" : ", not here: the page"));
+    UpdateLog("offered: A Link Between Screens " + version + " (" + best_asset->Str("name") + ")" + (installable ? "" : ", not here: the page"));
     std::scoped_lock lock{S.lock};
     S.update = Snapshot::Update::Available;
     S.update_version = version;
@@ -2243,7 +2243,7 @@ std::string InstallWindows(const fs::path& zip) {
         for (const auto& entry : fs::directory_iterator(unpacked, e))
             if (has_program(entry.path())) root = entry.path();
     if (root.empty() || !fs::is_regular_file(root / "recomp" / "tools" / "albw" / "recomp" / "build_module.py", e))
-        return "The download is not a aLinkBetweenScreens package.";
+        return "The download is not an A Link Between Screens package.";
     std::vector<fs::path> files;   // relative to the package
     for (const auto& entry : fs::recursive_directory_iterator(root, e))
         if (entry.is_regular_file(e)) files.push_back(fs::relative(entry.path(), root, e));
@@ -2306,7 +2306,7 @@ std::string InstallMac(const fs::path& zip) {
                 if (is_package(inner.path())) { app = inner.path(); break; }
         if (!app.empty()) break;
     }
-    if (app.empty()) return "The download is not a aLinkBetweenScreens package.";
+    if (app.empty()) return "The download is not an A Link Between Screens package.";
     UpdateStatus(Snapshot::Update::Working, "Putting the new version in place");
     fs::path old = bundle;
     old += ".updating-old";
@@ -2818,7 +2818,7 @@ HttpReply Http(const char* method, const std::string& url, const std::string& bo
     std::string h = url.rfind("https://api.github.com/", 0) == 0
                         ? "Accept: application/vnd.github+json\nX-GitHub-Api-Version: 2022-11-28\n"
                         : "Accept: application/json\n";
-    h += "User-Agent: aLinkBetweenScreens-launcher/" ALBW_NATIVE_VERSION "\n";
+    h += "User-Agent: albs-launcher/" ALBW_NATIVE_VERSION "\n";
     if (!body.empty()) h += form ? "Content-Type: application/x-www-form-urlencoded\n" : "Content-Type: application/json\n";
     if (signed_in) {
         std::scoped_lock lock{S.lock};
@@ -2981,7 +2981,7 @@ struct LogSummary {
 LogSummary Summarize(const std::vector<std::string>& lines) {
     LogSummary s;
     for (const auto& line : lines) {
-        if (s.version.empty() && line.rfind("native: aLinkBetweenScreens ", 0) == 0) {
+        if (s.version.empty() && line.rfind("native: A Link Between Screens ", 0) == 0) {
             const std::size_t end = line.find(',', 19);
             s.version = line.substr(19, end == std::string::npos ? std::string::npos : end - 19);
         } else if (line.rfind("exit: ", 0) == 0) {
@@ -3077,7 +3077,7 @@ std::string LogForUpload(const std::string& text) {
 
 // The log's own lines on the build, the game, the PC, the graphics, the display, the controllers and the end
 std::string LogHighlights(const std::vector<std::string>& lines) {
-    static constexpr const char* Wanted[] = {"native: aLinkBetweenScreens ", "start: started by", "game: ", "pc: ", "native: running at",
+    static constexpr const char* Wanted[] = {"native: A Link Between Screens ", "start: started by", "game: ", "pc: ", "native: running at",
                                              "video: Vulkan device ", "video: presenting with", "video: OpenGL", "video: display:",
                                              "video: HDR output", "pwr: controller opened:", "pwr: audio output opened", "exit: "};
     int count[std::size(Wanted)] = {};
@@ -3105,7 +3105,7 @@ std::string IssueBody(const ReportFields& f, const std::vector<std::string>& lin
     const auto or_none = [](const std::string& s) { return s.empty() ? std::string("_No response_") : s; };
     std::string started = f.log.size() >= 29 ? f.log.substr(10, 10) + " " + f.log.substr(21, 8) : f.log;   // (alinkbetweenscreens_<date>_<time>)
     if (started.size() == 19) { started[13] = ':'; started[16] = ':'; }
-    std::string body = "### aLinkBetweenScreens version\n\n" + (summary.version.empty() ? std::string(ALBW_NATIVE_VERSION) : summary.version) +
+    std::string body = "### A Link Between Screens version\n\n" + (summary.version.empty() ? std::string(ALBW_NATIVE_VERSION) : summary.version) +
                        "\n\n### What happened?\n\n" + f.what +
                        "\n\n### Where, and how to make it happen\n\n" + f.where +
                        "\n\n### Session log (required)\n\n[" + f.log + "](" + gist + "): the session that started " + started +
@@ -3122,8 +3122,8 @@ std::string IssueBody(const ReportFields& f, const std::vector<std::string>& lin
             "- [x] I'm playing my own decrypted dump of The Legend of Zelda: A Link Between Worlds (USA or Europe)\n"
             "- [x] The log I attached is from the play session where the problem happened, not from a later start of "
             "the game (I checked its date and time)\n\n"
-            "<sub>Sent from aLinkBetweenScreens's REPORT tab, in " + std::string(S.in_game ? "the game's menu" : "the launcher") +
-            " (aLinkBetweenScreens " ALBW_NATIVE_VERSION ").</sub>\n";
+            "<sub>Sent from A Link Between Screens' REPORT tab, in " + std::string(S.in_game ? "the game's menu" : "the launcher") +
+            " (A Link Between Screens " ALBW_NATIVE_VERSION ").</sub>\n";
     return body;
 }
 
@@ -3176,7 +3176,7 @@ void SendReport(const std::string& text) {
         if (gist.empty()) {
             ReportStatus(Snapshot::Report::Sending, "Uploading the log (" + Megabytes(log_text.size()) + ")");
             const HttpReply r = Http("POST", "https://api.github.com/gists",
-                                     "{\"description\":" + JsonText("aLinkBetweenScreens: the session log of a bug report (" + f.log + ")") +
+                                     "{\"description\":" + JsonText("A Link Between Screens: the session log of a bug report (" + f.log + ")") +
                                          ",\"public\":false,\"files\":{" + JsonText(f.log) +
                                          ":{\"content\":" + JsonText(LogForUpload(log_text)) + "}}}",
                                      false, true);
@@ -3279,7 +3279,7 @@ std::string DirectContent() {
     for (char c : Utf8(bundle.filename())) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
     quoted += "'";
     return "#!/bin/sh\n"
-           "# aLinkBetweenScreens without its launcher (the launcher wrote this once the native code was built)\n"
+           "# A Link Between Screens without its launcher (the launcher wrote this once the native code was built)\n"
            "exec \"$(cd \"$(dirname \"$0\")/../../..\" && pwd)\"/" + quoted + "/Contents/MacOS/alinkbetweenscreens --direct\n";
 #else
     // the AppImage (or the program) by its name, from the script's own folder: the folder can move
@@ -3288,7 +3288,7 @@ std::string DirectContent() {
     for (char c : Utf8((image && *image ? FromUtf8(image) : ExePath()).filename())) quoted += c == '\'' ? std::string("'\\''") : std::string(1, c);
     quoted += "'";
     return "#!/bin/sh\n"
-           "# aLinkBetweenScreens without its launcher (the launcher wrote this once the native code was built)\n"
+           "# A Link Between Screens without its launcher (the launcher wrote this once the native code was built)\n"
            "exec \"$(dirname \"$(readlink -f \"$0\")\")\"/" + quoted + " --direct\n";
 #endif
 }
@@ -3468,7 +3468,7 @@ void Publish() {
         if (!S.dirty && !sync) return;
         S.dirty = false;
         s.active = true;
-        s.version = "aLinkBetweenScreens " ALBW_NATIVE_VERSION;
+        s.version = "A Link Between Screens " ALBW_NATIVE_VERSION;
         s.game = S.game;
         s.game_note = S.game_note;
         s.code = S.code;
@@ -3817,7 +3817,7 @@ void Setup(bool own_log = true) {
 #endif
         setvbuf(stderr, nullptr, _IONBF, 0);
     }
-    std::fprintf(stderr, "launcher: aLinkBetweenScreens %s, user folder %s\n", ALBW_NATIVE_VERSION, HideHome(Utf8(S.user)).c_str());
+    std::fprintf(stderr, "launcher: A Link Between Screens %s, user folder %s\n", ALBW_NATIVE_VERSION, HideHome(Utf8(S.user)).c_str());
 #ifdef _WIN32
     _putenv("PYTHONUNBUFFERED=1"); _putenv("PYTHONUTF8=1"); _putenv("PYTHONDONTWRITEBYTECODE=1");
     _putenv("PYTHONHOME="); _putenv("PYTHONPATH=");
@@ -4136,7 +4136,7 @@ extern "C" int albw_launcher_prepare(const char* game, const char* done) {
     const fs::path done_file = done && *done ? FromUtf8(done) : fs::path{};
     if (!done_file.empty()) fs::remove(done_file, e);
     const auto finished = [&](const std::string& what) {
-        if (!done_file.empty() && !WriteText(done_file, "aLinkBetweenScreens " ALBW_NATIVE_VERSION "\n")) {
+        if (!done_file.empty() && !WriteText(done_file, "A Link Between Screens " ALBW_NATIVE_VERSION "\n")) {
             say("Could not write " + Utf8(done_file) + ". Check that the game's folder can be written to.");
             return 1;
         }
@@ -4178,7 +4178,7 @@ extern "C" int albw_launcher_prepare(const char* game, const char* done) {
     {
         std::scoped_lock lock{S.lock};
         if (S.code != Code::Ready) {
-            say("The native code was built, but aLinkBetweenScreens cannot use it (" + S.code_note + "). Its log: " +
+            say("The native code was built, but A Link Between Screens cannot use it (" + S.code_note + "). Its log: " +
                 Utf8(S.user / "albw" / "recomp-build.log"));
             return 1;
         }

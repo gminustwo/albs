@@ -69,7 +69,7 @@ extern "C" int albw_save_sync_start(const char* user_dir, int input_none) {
     setup.game = "alinkbetweenscreens";
     setup.user_dir = user.c_str();
     setup.save_dir = saves.c_str();
-    setup.port_version = "aLinkBetweenScreens " ALBW_NATIVE_VERSION;
+    setup.port_version = "A Link Between Screens " ALBW_NATIVE_VERSION;
     setup.log = Log;
     return recomp_saves_start(&setup);
 }

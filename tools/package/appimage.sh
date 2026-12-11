@@ -59,8 +59,8 @@ cp "$root/tools/package/alinkbetweenscreens.png" "$appdir/usr/share/icons/hicolo
 cat > "$appdir/usr/share/applications/alinkbetweenscreens.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=aLinkBetweenScreens
-Comment=aLinkBetweenScreens $version: A Link Between Worlds' code built from your own dump, on one screen, without an emulator
+Name=A Link Between Screens
+Comment=A Link Between Screens $version: A Link Between Worlds' code built from your own dump, on one screen, without an emulator
 Exec=alinkbetweenscreens
 Icon=alinkbetweenscreens
 Categories=Game;

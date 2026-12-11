@@ -37,6 +37,7 @@ void OverlayPlace(float place[4]);         // (the touch screen's menu's place i
 float StripShift(const float place[4]);    // (the Items and Gear screens' Close bar moved along, buffer pixels; below)
 constexpr float kStripTop = 200.f;         // (that bar and its text: below this touch-screen line)
 bool BellMoved();                          // (the map's bell beside the touch screen; below)
+bool MapRowHidden();                       // (the map's own row of buttons left out; below)
 bool HudLayoutNow();                       // (in play, or a menu of play's on the touch screen; below)
 bool SkipShown();                          // (a cutscene's Skip button; below)
 // The map pulled up in play: its bottom row (Irene's bell, Gear, Items: plates from touch-screen line 205 down) is not
@@ -205,6 +206,7 @@ extern "C" int albw_panel_touch(float mx, float my, float ww, float wh, int* fx,
         }
         if (ty >= kRowTop) return 0;
     }
+    if (ty >= kRowTop && MapRowHidden()) return 0;   // (the map's row, not drawn)
     if (tx < 0.f || tx >= 320.f || ty < 0.f || ty >= 240.f) return 0;
     *fx = static_cast<int>(tx);
     *fy = static_cast<int>(ty);
@@ -495,6 +497,13 @@ std::atomic<bool> map_row{false}, map_row_now{false};
 bool BellMoved() {
     return bell_row.load(std::memory_order_relaxed) && MapPanelShown() && !P::original.load(std::memory_order_relaxed);
 }
+// The map's own row of buttons (Gear, Items, the bell once Irene gives it) left out with the map pulled up over the view:
+// LT, RT and Back do what they do (until 2026-12-10 only with the bell there: before it, Gear and Items showed under the
+// map, the user's state). Not the weathervanes' map's Cancel bar (not the map's row: map_row).
+bool MapRowHidden() {
+    return (map_row.load(std::memory_order_relaxed) || bell_row.load(std::memory_order_relaxed)) && MapPanelShown() &&
+           !P::original.load(std::memory_order_relaxed);
+}
 // The Items and Gear screens beside their description (2026-12-09, the user's clip at 1:37 and 1:43: the description,
 // the top screen's panel in its middle, was hidden behind the menu): the menu at one side of the view and the panel at
 // the other (Gear: the menu at the left, Items: at the right), both at one scale that fits them side by side with a
@@ -595,7 +604,7 @@ extern "C" int albw_overlay_hidden_texture(uint32_t key, float x0, float x1, flo
     if (std::find(test.begin(), test.end(), key) != test.end()) return 1;
     if (TitleShown()) return key != kFont;   // (the title's prompt: its text alone, the backdrop left out)
     if (key == kBlankFill && SkipShown()) return 1;
-    if (y0 >= kRowTop && key != kBell && BellMoved()) return 1;   // (the map's bottom row)
+    if (y0 >= kRowTop && key != kBell && MapRowHidden()) return 1;   // (the map's bottom row)
     if (FileList()) {
         if (key == kMenuBackdrop || key == kBackButton || std::find(std::begin(kHeader), std::end(kHeader), key) != std::end(kHeader)) return 1;
         if ((y0 + y1) * .5f < kHeaderBottom || x1 <= 0.f || x0 >= 320.f) return 1;   // the header's text; anything out of sight
@@ -1072,7 +1081,7 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
         if (BellMoved()) {   // (the bell beside the touch screen; its row not drawn)
             if (std::hypot(px - kBellX, py - kBellY) <= kBellR) { px = kBellFromX; py = kBellFromY; }
             else if (px >= 320.f || py >= kRowTop) return 0;
-        } else if (px >= 320.f) return 0;
+        } else if (px >= 320.f || (py >= kRowTop && MapRowHidden())) return 0;
         *x = static_cast<int>(px);
         *y = static_cast<int>(py);
         return 1;

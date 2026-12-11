@@ -201,8 +201,10 @@ static void *save_job(void *p) {
 static void save_wait(void) { if (save_running) { pthread_join(save_thread, NULL); save_running = 0; } }
 
 /* the settings overlay's Quick save, on the main thread between frames */
+extern int pica_vk_starting(void);   /* (pica_vk.c: the renderer still being set up, its saved shaders being built) */
 void albw_state_quick_save(void) {
     save_wait();
+    if (pica_vk_starting()) { say("Not saved yet: the shaders are still being built"); return; }
     if (k_freeze(1000)) { say("Not saved: the game is busy, try again"); return; }
     if (gsp_quiesce(1000)) { gsp_release(); k_thaw(); say("Not saved: the GPU is busy, try again"); return; }
     dsp_pause(1);
@@ -229,6 +231,7 @@ void albw_state_quick_save(void) {
 /* the settings overlay's Quick load */
 void albw_state_quick_load(void) {
     save_wait();   /* a save still being written goes first */
+    if (pica_vk_starting()) { say("Not loaded yet: the shaders are still being built"); return; }
     char path[1100]; quick_path(path, sizeof path);
     FILE *f = fopen(path, "rb");
     if (!f) { say("No quick save yet"); return; }

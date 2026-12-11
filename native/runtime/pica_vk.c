@@ -1724,19 +1724,28 @@ static int init(void) {
 
 int pica_vk_gpu_vs(void) { GL_FWD(pica_gl_gpu_vs()); return gpu_vs; }
 
+/* The renderer being set up, at the game's first command list: its saved shaders (pwr_shaders.bin) are built again
+   then, which takes a minute and more when the driver's own cache is cold (a first start, a driver update; 88 s on a
+   Steam Deck for 4096 pipelines, 2026-12-11). A save state loaded meanwhile went in under the GX thread's first list
+   and the game never drew again: state.c waits for this. */
+static atomic_int vk_starting;
+int pica_vk_starting(void) { return atomic_load(&vk_starting); }
 int pica_vk_enabled(void) {
     if (state < 0) {
+        atomic_store(&vk_starting, 1);
         const char *e = getenv("PWR_RENDERER");
         vtrace = getenv("PWR_VK_TRACE") != NULL;
 #ifdef ALBW_OPENGL
         if (video_gl()) {   /* presenting with OpenGL: its renderer (pica_gl.c), else the software one */
             state = 0;
             if (!(e && !strcmp(e, "sw")) && pica_gl_init()) fprintf(stderr, "pica_gl: unavailable, using the software renderer\n");
+            atomic_store(&vk_starting, 0);
             return pica_gl_on();
         }
 #endif
         state = (e && !strcmp(e, "sw")) ? 0 : init() ? 0 : 1;
         if (!state && !(e && !strcmp(e, "sw"))) fprintf(stderr, "pica_vk: unavailable, using the software renderer\n");
+        atomic_store(&vk_starting, 0);
     }
     GL_FWD(1);
     return state;

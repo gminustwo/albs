@@ -1112,6 +1112,16 @@ static float cn_t = -1e9f, cn_t_now = -1e9f, cn_b = 1e9f, cn_b_now = 1e9f, cn_l 
    clip at 13 s.) */
 static float hh_top = -1e9f, hh_top_now = -1e9f;
 static unsigned ll_frame = ~0u;
+/* ...the energy gauge drawn: a column at the left edge with a piece 0.45 of the screen tall or more (its frame), seen in
+   the HUD's frames until 30 of them came without it. Before the player has the gauge the game puts the first hearts and
+   a dungeon's small keys in that column (the key above the first heart): taken for the gauge, they were placed by the
+   key's top, the two hearts a row below the beating one (2026-12-11, the user's state in the cave under the Sanctuary:
+   "the key is sitting over the hearts"). */
+static int gauge_shown, gauge_seen_now, left_drawn_now, gauge_miss;
+/* ...and the small keys (their icon, 32 x 32 ETC1A4, one a key): at the top they go below the hearts (the game has them
+   above, the hearts at the screen's bottom), their top and bottom as the game places them */
+#define HUD_SMALL_KEY 0x76a51947u
+static float kk_top = -1e9f, kk_top_now = -1e9f, kk_bot = 1e9f, kk_bot_now = 1e9f;
 /* ...each piece's box as the most it covered while it stayed in its place (its texture, its middle within 0.01; the last
    two windows of 2 s): the beating heart (the last full one) grows and shrinks about its middle in three layers, and the
    one of them left out by its texture (32 x 16, LA4) let the other two move the hearts' top and bottom with each beat:
@@ -1158,11 +1168,24 @@ static void hud_layout_frame(void) {
     hb_l = hb_l_now; hb_l_now = -1e9f; hb_r = hb_r_now; hb_r_now = 1e9f; hb_vb = hb_vb_now; hb_vb_now = 1e9f;
     cn_t = cn_t_now; cn_t_now = -1e9f; cn_b = cn_b_now; cn_b_now = 1e9f;
     cn_l = cn_l_now; cn_l_now = -1e9f; cn_r = cn_r_now; cn_r_now = 1e9f;
+    kk_top = kk_top_now; kk_top_now = -1e9f; kk_bot = kk_bot_now; kk_bot_now = 1e9f;
+    if (left_drawn_now) {
+        if (gauge_seen_now) { gauge_shown = 1; gauge_miss = 0; }
+        else if (gauge_miss < 30 && ++gauge_miss >= 30) gauge_shown = 0;
+    }
+    left_drawn_now = gauge_seen_now = 0;
     /* their heights, for what stacks after them in their places (albw/screen.cpp albw_hud_stack) */
     extern void albw_hud_note(int piece, float h);
+    extern int albw_hud_place(int piece);
     const float top = ll_top > hh_top ? ll_top : hh_top;
-    if (top > -1e8f && hb_vb < 1e8f) albw_hud_note(0, top - hb_vb);   /* (to the bottom of its rows: the beating heart's
-                                                                          texture reaches 0.03 below them) */
+    if (top > -1e8f && hb_vb < 1e8f) {   /* (to the bottom of its rows: the beating heart's texture reaches 0.03 below them) */
+        float h = top - hb_vb;
+        if (kk_top > -1e8f && kk_bot < 1e8f) {   /* (the keys: below them at the top, above them at the bottom) */
+            if (albw_hud_place(0) < 3) h += kk_top - kk_bot;
+            else if (kk_top > top) h = kk_top - hb_vb;
+        }
+        albw_hud_note(0, h);
+    }
     {   /* PWR_ALBW_HUDSTACK=1 (a test): the pieces' boxes as the game places them, once a second */
         static int on = -1; if (on < 0) on = getenv("PWR_ALBW_HUDSTACK") != NULL;
         static unsigned n;
@@ -1610,24 +1633,36 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
                 if (place < 0) return 3;   /* (left out: Hidden) */
                 /* at the top the gauge and the hearts each along the view's top (the hearts beside the gauge's top,
                    not its bottom, where the game has them: 2026-12-10, the user's clip at 22 s); the gauge is the column
-                   at the left edge (its pieces' middles 0.8 or more across from the middle), the rest the hearts */
-                const int gauge = (y0 + y1) * .5f >= .8f;
+                   at the left edge (its pieces' middles 0.8 or more across from the middle) once it is drawn (gauge_shown),
+                   the small keys below them, the rest the hearts */
+                extern uint32_t pica_tex_key(void);
+                const uint32_t tkey = pica_tex_key();
+                const int column = (y0 + y1) * .5f >= .8f, tall = x1 - x0 >= .45f, key = tkey == HUD_SMALL_KEY;
+                const int gauge = !key && column && (tall || gauge_shown);   /* (gauge_shown: its pieces short of 0.45 too) */
                 if (!g_fi_replaying) {
                     float top = x1 * *msx + *mox, bot = x0 * *msx + *mox, left = y1 * *msy + *moy, right = y0 * *msy + *moy;
-                    extern uint32_t pica_tex_key(void);
-                    hud_envelope(pica_tex_key(), &top, &bot, &left, &right);   /* (a beat's reach: hud_envelope) */
-                    const int beating = (R(0x08E) & 15) == 9 && R(0x082) == 0x00200010u;   /* (the beating heart's glow: 32 x 16, LA4) */
-                    if (gauge) { if (top > ll_top_now) ll_top_now = top; }
-                    else if (!beating && top > hh_top_now) hh_top_now = top;
-                    if (bot < ll_bot_now) ll_bot_now = bot;
-                    if (left > hb_l_now) hb_l_now = left;
-                    if (!beating && bot < hb_vb_now) hb_vb_now = bot;
-                    if (right < hb_r_now) hb_r_now = right;
+                    hud_envelope(tkey, &top, &bot, &left, &right);   /* (a beat's reach: hud_envelope) */
+                    left_drawn_now = 1;
+                    if (!key && column && tall) gauge_seen_now = 1;
+                    if (key) {
+                        if (top > kk_top_now) kk_top_now = top;
+                        if (bot < kk_bot_now) kk_bot_now = bot;
+                    } else {
+                        const int beating = (R(0x08E) & 15) == 9 && R(0x082) == 0x00200010u;   /* (the beating heart's glow: 32 x 16, LA4) */
+                        if (gauge) { if (top > ll_top_now) ll_top_now = top; }
+                        else if (!beating && top > hh_top_now) hh_top_now = top;
+                        if (bot < ll_bot_now) ll_bot_now = bot;
+                        if (left > hb_l_now) hb_l_now = left;
+                        if (!beating && bot < hb_vb_now) hb_vb_now = bot;
+                        if (right < hb_r_now) hb_r_now = right;
+                    }
                 }
-                float at = gauge ? ll_top : hh_top;
-                /* no energy gauge yet: the first hearts, at the left edge, are taken for it, the rest of their row placed by
-                   its own top (the beating heart's reach, above theirs): one row, they keep the game's line */
-                if (ll_top > -1e8f && hh_top > -1e8f && fabsf(ll_top - hh_top) < .03f) at = ll_top > hh_top ? ll_top : hh_top;
+                /* (a small key at the top: its top at the hearts' (and the gauge's) bottom, as placed) */
+                const float block = (ll_top > hh_top ? ll_top : hh_top) - hb_vb;
+                float at = key ? (kk_top > -1e8f && hb_vb < 1e8f ? kk_top + block : -1e9f) : gauge ? ll_top : hh_top;
+                /* the first hearts, at the left edge, taken for the gauge (a file without it loaded after one with it, for
+                   gauge_shown's 30 frames): one row, they keep the game's line */
+                if (!key && ll_top > -1e8f && hh_top > -1e8f && fabsf(ll_top - hh_top) < .03f) at = ll_top > hh_top ? ll_top : hh_top;
                 if (place < 3) { if (at > -1e8f) *mox += ex - margin - at; }
                 else if (ll_bot < 1e8f) *mox += -ex + .044f * *msx - ll_bot;   /* (the hearts' bottom in play: 0.956 of the way down) */
                 if (place % 3 && hb_l > -1e8f && hb_r < 1e8f) *moy -= place % 3 == 2 ? hb_l + hb_r : (hb_l + hb_r) * .5f;

@@ -1633,6 +1633,7 @@ static int combo_event(const SDL_Event *e) {   /* 1: a combo went off, the event
         if (select_waiting) select_spent = 1;
         input_pad_sdl(SDL_CONTROLLER_BUTTON_START, 0);
         fprintf(stderr, "native: settings (gamepad Back + Start)\n");
+        { extern void albw_pad_combo_fired(void); albw_pad_combo_fired(); }   /* (Back's press no map: albw/screen.cpp) */
         albw_overlay_toggle();
         return 1;
     }
@@ -1645,6 +1646,7 @@ static int combo_event(const SDL_Event *e) {   /* 1: a combo went off, the event
         if (m & ~bit & input_combo_bit(PAD_TRIGGER_LEFT)) input_pad_sdl(PAD_TRIGGER_LEFT, 0);
         if (m & ~bit & input_combo_bit(PAD_TRIGGER_RIGHT)) input_pad_sdl(PAD_TRIGGER_RIGHT, 0);
         fprintf(stderr, "native: %s (gamepad combo)\n", i == COMBO_SAVE ? "quick save" : "quick load");
+        { extern void albw_pad_combo_fired(void); albw_pad_combo_fired(); }   /* (Back let go above: not the map's tap) */
         if (i == COMBO_SAVE) albw_state_quick_save(); else albw_state_quick_load();
         return 1;
     }

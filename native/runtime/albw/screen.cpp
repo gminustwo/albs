@@ -959,10 +959,15 @@ extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy
 //   moves the pointer and ZR touches.
 // The mouse touches either directly (video.c, albw_panel_touch).
 namespace {
-constexpr uint32_t kA = 1u << 0, kB = 1u << 1, kStart = 1u << 3, kZL = 1u << 14, kZR = 1u << 15, kGear = 1u << 13;   // (Gear: input.c's B_GEAR)
+constexpr uint32_t kA = 1u << 0, kB = 1u << 1, kSelect = 1u << 2, kStart = 1u << 3, kZL = 1u << 14, kZR = 1u << 15, kGear = 1u << 13;   // (Gear: input.c's B_GEAR)
 constexpr uint32_t kChord = 0xF0Fu;   // A, B, Select, Start, R, L, X, Y: a button pressed with ZL (Back) makes it a chord
 constexpr uint32_t kDpad = 0xF0u, kCircle = 0xF0000000u;
+// video.c: one of the port's gamepad combos went off (Back + RB, Back + LB, Back + Start). Its last button never reaches
+// the game and Back is let go there at once, so ZL came up alone and pulled the map up after each quick save
+// (2026-12-11, the user's log): the combo makes Back's press a chord.
+std::atomic<bool> zl_chord_note{false};
 }
+extern "C" void albw_pad_combo_fired(void) { zl_chord_note = true; }
 extern "C" int albw_footer_input(uint32_t*, uint32_t, int*, int*, int*, int*, int*) { return 0; }
 extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
     static bool zl_was = true, b_was = true, b_held, zl_chord, gear_was = true;
@@ -979,6 +984,7 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
     // states, Back + Start opens the settings, and none of them pulls the map up
     if (zl && !zl_was) zl_chord = false;
     if (zl && ((b & kChord) || settings)) zl_chord = true;
+    if (zl_chord_note.exchange(false)) zl_chord = true;
     const bool zl_tap = !zl && zl_was && !zl_chord;
     // the map pulled up / put away
     bool shown = map_panel.load(std::memory_order_relaxed);
@@ -1003,10 +1009,15 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
     b_was = back;
     if (!back) b_held = false;
     if (b_held) *buttons &= ~kB;
-    // Gear (the pad's LT, the keyboard's G) in play: a touch on the touch screen's Gear button, the map up or not
+    // Gear (the pad's LT, the keyboard's N) in play: a touch on the touch screen's Gear button. Not with the map up, nor
+    // the game's Select (RT: its Items screen): there the triggers leave the map alone, LB and RB touch Gear and Items
+    // (2026-12-11, the user: "when on the map screen disable the ability to use L2/R2 to switch to the other menus")
     static double tap_until;
     static int tap_x, tap_y;
-    if (gear && !gear_was && kind == FramePlay && !original && !settings) {
+    const bool map_up = shown && kind == FramePlay && !original && !settings;
+    if (map_up) *buttons &= ~kSelect;
+    if (gear && !gear_was && map_up) std::fprintf(stderr, "[input] the Gear control (LT) left alone: the map is up\n");
+    if (gear && !gear_was && kind == FramePlay && !original && !settings && !shown) {
         tap_x = 112;
         tap_y = 225;
         tap_until = now + 0.12;

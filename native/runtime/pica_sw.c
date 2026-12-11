@@ -1112,6 +1112,42 @@ static float cn_t = -1e9f, cn_t_now = -1e9f, cn_b = 1e9f, cn_b_now = 1e9f, cn_l 
    clip at 13 s.) */
 static float hh_top = -1e9f, hh_top_now = -1e9f;
 static unsigned ll_frame = ~0u;
+/* ...each piece's box as the most it covered while it stayed in its place (its texture, its middle within 0.01; the last
+   two windows of 2 s): the beating heart (the last full one) grows and shrinks about its middle in three layers, and the
+   one of them left out by its texture (32 x 16, LA4) let the other two move the hearts' top and bottom with each beat:
+   the beating heart went up and down, and the rupees stacked below the hearts bounced (2026-12-11, the user's state:
+   4 pixels in 480 at a beat's 0.8 s). A beat's reach is steady; a piece that moves (the HUD sliding up behind a menu)
+   starts again from its new place at once. */
+#define HUD_ENV_N 32
+#define HUD_ENV_WINDOW 120
+static struct { uint32_t key; unsigned seen, since; float cx, cy, p[4], c[4]; } hud_env[HUD_ENV_N];   /* p, c: top bottom left right */
+static void hud_envelope(uint32_t key, float *top, float *bot, float *left, float *right) {
+    const unsigned now = g_pica_ui_frame;
+    const float cx = (*top + *bot) * .5f, cy = (*left + *right) * .5f, box[4] = { *top, *bot, *left, *right };
+    int at = -1, spare = -1, oldest = 0;
+    for (int i = 0; i < HUD_ENV_N; i++) {
+        const int live = hud_env[i].since && now - hud_env[i].seen <= 2;
+        if (live && hud_env[i].key == key && fabsf(hud_env[i].cx - cx) < .01f && fabsf(hud_env[i].cy - cy) < .01f) { at = i; break; }
+        if (!live) { if (spare < 0) spare = i; }
+        else if (hud_env[i].seen < hud_env[oldest].seen) oldest = i;
+    }
+    if (at < 0) {   /* (new here, or moved) */
+        at = spare >= 0 ? spare : oldest;
+        hud_env[at].key = key; hud_env[at].since = now ? now : 1;
+        memcpy(hud_env[at].p, box, sizeof box); memcpy(hud_env[at].c, box, sizeof box);
+    } else if (now - hud_env[at].since >= HUD_ENV_WINDOW) {
+        memcpy(hud_env[at].p, hud_env[at].c, sizeof box); memcpy(hud_env[at].c, box, sizeof box);
+        hud_env[at].since = now;
+    } else {
+        float *c = hud_env[at].c;
+        if (box[0] > c[0]) c[0] = box[0]; if (box[1] < c[1]) c[1] = box[1];
+        if (box[2] > c[2]) c[2] = box[2]; if (box[3] < c[3]) c[3] = box[3];
+    }
+    hud_env[at].seen = now; hud_env[at].cx = cx; hud_env[at].cy = cy;
+    const float *p = hud_env[at].p, *c = hud_env[at].c;
+    *top = p[0] > c[0] ? p[0] : c[0]; *bot = p[1] < c[1] ? p[1] : c[1];
+    *left = p[2] > c[2] ? p[2] : c[2]; *right = p[3] < c[3] ? p[3] : c[3];
+}
 
 static void hud_layout_frame(void) {
     if (ll_frame == g_pica_ui_frame) return;
@@ -1577,8 +1613,10 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
                    at the left edge (its pieces' middles 0.8 or more across from the middle), the rest the hearts */
                 const int gauge = (y0 + y1) * .5f >= .8f;
                 if (!g_fi_replaying) {
-                    const float top = x1 * *msx + *mox, bot = x0 * *msx + *mox, left = y1 * *msy + *moy, right = y0 * *msy + *moy;
-                    const int beating = (R(0x08E) & 15) == 9 && R(0x082) == 0x00200010u;   /* (the beating heart: 32 x 16, LA4) */
+                    float top = x1 * *msx + *mox, bot = x0 * *msx + *mox, left = y1 * *msy + *moy, right = y0 * *msy + *moy;
+                    extern uint32_t pica_tex_key(void);
+                    hud_envelope(pica_tex_key(), &top, &bot, &left, &right);   /* (a beat's reach: hud_envelope) */
+                    const int beating = (R(0x08E) & 15) == 9 && R(0x082) == 0x00200010u;   /* (the beating heart's glow: 32 x 16, LA4) */
                     if (gauge) { if (top > ll_top_now) ll_top_now = top; }
                     else if (!beating && top > hh_top_now) hh_top_now = top;
                     if (bot < ll_bot_now) ll_bot_now = bot;
@@ -1586,7 +1624,10 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
                     if (!beating && bot < hb_vb_now) hb_vb_now = bot;
                     if (right < hb_r_now) hb_r_now = right;
                 }
-                const float at = gauge ? ll_top : hh_top;
+                float at = gauge ? ll_top : hh_top;
+                /* no energy gauge yet: the first hearts, at the left edge, are taken for it, the rest of their row placed by
+                   its own top (the beating heart's reach, above theirs): one row, they keep the game's line */
+                if (ll_top > -1e8f && hh_top > -1e8f && fabsf(ll_top - hh_top) < .03f) at = ll_top > hh_top ? ll_top : hh_top;
                 if (place < 3) { if (at > -1e8f) *mox += ex - margin - at; }
                 else if (ll_bot < 1e8f) *mox += -ex + .044f * *msx - ll_bot;   /* (the hearts' bottom in play: 0.956 of the way down) */
                 if (place % 3 && hb_l > -1e8f && hb_r < 1e8f) *moy -= place % 3 == 2 ? hb_l + hb_r : (hb_l + hb_r) * .5f;

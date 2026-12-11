@@ -502,6 +502,9 @@ int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) 
     {   /* PWR_ALBW_OVAT=<x>,<y>: the draws over that touch-screen pixel, each new one (a test) */
         static int at = -1, told; static float ax, ay; static uint32_t seen[64]; static int nseen;
         if (at < 0) { const char *e = getenv("PWR_ALBW_OVAT"); at = e && sscanf(e, "%f,%f", &ax, &ay) == 2; }
+        static long ok_key = -2;   /* PWR_ALBW_OVKEY=<hex key>: the draws with that texture key instead, wherever they are */
+        if (ok_key == -2) { const char *e = getenv("PWR_ALBW_OVKEY"); ok_key = e ? (long)strtoul(e, NULL, 16) : -1; }
+        if (ok_key >= 0) { at = 1; ax = tx0; ay = ty0; if ((uint32_t)ok_key != key) ax = -1e9f; }
         if (at && count && ax >= tx0 && ax <= tx1 && ay >= ty0 && ay <= ty1 && told < 60) {
             const uint32_t sig = key ^ (uint32_t)(tx0 * 7 + ty0 * 131 + tx1 * 1009);
             int dup = 0; for (int i = 0; i < nseen; i++) dup |= seen[i] == sig;

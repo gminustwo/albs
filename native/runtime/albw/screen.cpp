@@ -129,6 +129,7 @@ std::atomic<float> pointer_x{160.f}, pointer_y{120.f};
 std::atomic<double> pointer_moved{-100.0};
 std::atomic<bool> pointer_down{false};
 bool OverlayShown();
+bool ItemGoingIn();   // (below: the game's own Items board as an item goes in)
 bool PointerShown() { return OverlayShown() && (Seconds() - pointer_moved.load(std::memory_order_relaxed) < 4.0 || pointer_down.load()); }
 
 }  // namespace
@@ -271,9 +272,11 @@ extern "C" void albw_compose(const uint8_t* bottom, double now_s, unsigned butto
     }
     // the pad's layout: an Xbox or PlayStation pad chooses with its bottom face button where the game waits for a
     // choice (the title, the files, the menus on the touch screen, its dialogs and cutscenes in play: the game dims its
-    // touch screen for them), and plays with the game's layout in play
+    // touch screen for them), and plays with the game's layout in play. The button symbols follow the menus' layout in
+    // the menus only: a dialog over play names play's buttons ("Swing it with (B)": the sword is play's B, a PlayStation
+    // pad's Cross; it showed Circle, the menus' back, 2026-12-10, the user at Dampe's)
     const int menu = kind != FramePlay || OverlayShown() || Dimmed();
-    albw_buttons_state(menu, menu);
+    albw_buttons_state(menu, (kind != FramePlay && !ItemGoingIn()) || OverlayShown());
     float top[4];
     Layout(ww, wh, top);
     std::memcpy(last_top, top, sizeof top);
@@ -328,6 +331,19 @@ extern "C" void albw_overlay_textures(const uint32_t* keys, int count) {
     std::lock_guard<std::mutex> g(keys_lock);
     frame_key_count = std::min(count, 64);
     std::memcpy(frame_keys, keys, sizeof(uint32_t) * static_cast<size_t>(frame_key_count));
+    static const bool log = std::getenv("PWR_ALBW_FRAMEKEYS") != nullptr;   // (a test: the touch screen's keys when they change)
+    if (log) {
+        std::vector<uint32_t> now(frame_keys, frame_keys + frame_key_count);
+        std::sort(now.begin(), now.end());
+        now.erase(std::unique(now.begin(), now.end()), now.end());
+        static std::vector<uint32_t> last;
+        if (now != last) {
+            last = now;
+            std::fprintf(stderr, "framekeys:");
+            for (const uint32_t k : now) std::fprintf(stderr, " %08x", k);
+            std::fputc('\n', stderr);
+        }
+    }
 }
 
 // ---- the touch screen on the top screen (pica.c draws it again from the game's own draws) ----
@@ -339,7 +355,7 @@ extern "C" int albw_overlay_wanted(void) {
     if (force >= 0) return force;
     if (P::original.load(std::memory_order_relaxed)) return 0;   // (3DS mode: the touch screen is shown)
     switch (FrameKind()) {
-    case FrameMenu: return 1;
+    case FrameMenu: return ItemGoingIn() ? 0 : 1;
     case FrameTitle: return 1;   // (its prompt alone: albw_overlay_hidden_texture)
     case FramePlay: return MapPanelShown() ? 1 : 0;
     default: return 0;
@@ -430,14 +446,27 @@ bool FileList() {
 constexpr uint32_t kItemPlate = 0xa98b17d5, kXYFrame = 0x2093a6f0, kGearWood = 0xa9d6226e, kWoodFrame = 0xe281d0be,
                    kCloseStrip = 0x91b40f6b, kRupee = 0xf897ddec;
 constexpr uint32_t kItemBoard[2] = {0x0d887fcb, 0xbb842864};   // the Items screen's board (its upper and lower halves)
+// ...and a piece of the Items screen the player opens (83629260) the game's own showing of the board lacks: as an item
+// goes into it (the lamp, "Equip it on the Touch Screen"), the board alone with the item flying in, no X and Y slots
+constexpr uint32_t kItemsOpened = 0x83629260;
 enum class Equip { None, Items, Gear };
 Equip EquipScreen() {
     if (FrameKind() != FrameMenu) return Equip::None;
     std::lock_guard<std::mutex> g(keys_lock);
     if (HasKey(kGearWood)) return Equip::Gear;
     if (HasKey(kItemPlate) && HasKey(kXYFrame)) return Equip::Items;
-    if (HasKey(kItemBoard[0]) && HasKey(kItemBoard[1])) return Equip::Items;   // (no items yet: its board alone)
+    if (HasKey(kItemBoard[0]) && HasKey(kItemBoard[1]) && HasKey(kItemsOpened)) return Equip::Items;   // (no items yet: its board alone)
     return Equip::None;
+}
+// The game showing the Items board itself as an item goes in (the lamp's, the bottom screen's own animation while its
+// message shows on top): nothing to touch there. Pulled up over the view as the Items screen, it covered the right of
+// the picture, and the message was laid out as the Items screen's description beside it, its text small at the left
+// and its frame across the view (2026-12-10, the user's clip at 39 s: "we don't need the gear screen up"): left where
+// it is (on the touch screen, not shown), the message laid out as in play, the button symbols play's.
+bool ItemGoingIn() {
+    if (FrameKind() != FrameMenu || EquipScreen() != Equip::None) return false;
+    std::lock_guard<std::mutex> g(keys_lock);
+    return HasKey(kItemBoard[0]) && HasKey(kItemBoard[1]);
 }
 // The port's HUD layout (pica_sw.c, albw_hud_anchor below) applies in play, and over the touch screen's menus in play
 // (Items, Gear and the game's others), where the game draws its HUD as in play and it stays where it is in play (drawn

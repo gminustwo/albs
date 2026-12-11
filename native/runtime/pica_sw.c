@@ -1816,8 +1816,60 @@ static float screen_quad_k = 1.f;   /* (its scale across the view: 1 for one ove
    fraction of the view, a dark box in the middle of the picture; stretched by the fraction's inverse it covers the view
    again. (Not the interface's: the layouts' camera, c0 (0, 0, cot, 0), w about 1508.) */
 static int screen_quad_probe(void) {
+    {   /* PWR_SQPROBE=1 (a test): each top-screen world draw's extent in clip units, its vertices and w, once per
+           shader, texture and vertex count (what a layer over the picture is that screen_quad_probe does not take) */
+        static int on = -1; if (on < 0) on = getenv("PWR_SQPROBE") != NULL;
+        static uint64_t seen[256]; static int ns;
+        if (on && albw_single() && nvlist && nvlist <= 4096 && f24(R(0x041)) == 120.f && f24(R(0x043)) == 200.f && !pica_overlay_replaying() && ns < 256) {
+            const uint64_t key = (uint64_t)(R(0x2BA) & 0xffff) << 48 ^ (uint64_t)R(0x085) << 16 ^ nvlist;
+            int dup = 0; for (int i = 0; i < ns; i++) dup |= seen[i] == key;
+            if (!dup) {
+                seen[ns++] = key;
+                job_shade(0, 1);
+                float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f, w0 = 1e30f, w1 = 0.f; int bad = 0;
+                for (uint32_t i = 0; i < nvlist; i++) {
+                    const Vtx *v = &vcache[vlist_slot[i]];
+                    if (!(v->pos.w > 1e-6f)) { bad++; continue; }
+                    const float x = v->pos.x / v->pos.w, y = v->pos.y / v->pos.w;
+                    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+                    if (v->pos.w < w0) w0 = v->pos.w; if (v->pos.w > w1) w1 = v->pos.w;
+                }
+                extern uint32_t pica_tex_key(void);
+                fprintf(stderr, "sqprobe: vs %x tex %08x key %08x %ux%u fmt %u, %u vertices (%d behind), x %.3f..%.3f y %.3f..%.3f w %.2f..%.2f, depth %u blend %08x cb %08x\n",
+                        R(0x2BA) & 0xffff, R(0x085) << 3, (R(0x080) & 1) ? pica_tex_key() : 0u, R(0x082) >> 16, R(0x082) & 0xffff, R(0x08E) & 15, nvlist, bad,
+                        x0, x1, y0, y1, w0, w1, R(0x107) & 1, R(0x101), (R(0x11D) & 0x0fffffffu) << 3);
+            }
+        }
+    }
     if (!albw_single() || (R(0x100) & 3) == 3 || f24(R(0x041)) != 120.f || f24(R(0x043)) != 200.f ||
-        !nvlist || nvlist > 8 || pica_overlay_replaying()) return 0;
+        !nvlist || nvlist > 64 || pica_overlay_replaying()) return 0;
+    /* ...and a curved one (9 to 64 vertices, its w within half again of the nearest): the swirl of a fissure's crossing
+       between Hyrule and Lorule (48 vertices about the camera, 0.66 of the screen both ways at the camera's zoom 0.7: at
+       21:9 a box of it in the middle of the swirl around it, 2026-12-10, the user's state and clip at 2:31). Shading such
+       a draw to tell is not done for every small draw of the world: each mesh (its shader, texture and vertex buffer)
+       is looked at once, and only one found to be such a layer is shaded again. */
+    static uint64_t mesh_key[512]; static signed char mesh_is[512];
+    uint64_t mkey = 0; int mslot = -1;
+    if (nvlist > 8) {
+        mkey = ((uint64_t)(R(0x2BA) & 0xffff) << 48) ^ ((uint64_t)R(0x085) << 20) ^ ((uint64_t)(R(0x200) + R(0x203)) << 7) ^ nvlist;
+        mslot = (int)((mkey ^ mkey >> 17 ^ mkey >> 31) & 511);
+        if (mesh_key[mslot] == mkey && mesh_is[mslot] == 0) return 0;
+        /* (first its first vertex alone: such a layer lies just before the camera, w 2 to 2.5 where the world is 5 and
+           more; most of the world's small draws, their buffers new each frame, stop here) */
+        const uint32_t all = nvlist; nvlist = 1; job_shade(0, 1); nvlist = all;
+        const float w = vcache[vlist_slot[0]].pos.w;
+        if (!(w > 1e-6f) || w > 4.f) return 0;
+    }
+    {   /* PWR_SQSTAT=1 (a test): how many draws of 9 to 64 vertices are shaded to look at, each second */
+        static int st = -1; static unsigned shaded, skipped; static double last;
+        if (st < 0) st = getenv("PWR_SQSTAT") != NULL;
+        if (st && nvlist > 8) {
+            shaded++;
+            struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); const double now = (double)ts.tv_sec + ts.tv_nsec * 1e-9;
+            if (now - last >= 1.0) { fprintf(stderr, "sqstat: %u curved candidates shaded in %.1f s\n", shaded, now - last); shaded = 0; last = now; }
+            (void)skipped;
+        }
+    }
     const int depth = R(0x107) & 1;
     if (!depth) {
         const V4 *c0 = &pica_vs_cf[0];
@@ -1833,13 +1885,31 @@ static int screen_quad_probe(void) {
         if (y < y0) y0 = y; if (y > y1) y1 = y;
         if (v->pos.w < w0) w0 = v->pos.w; if (v->pos.w > w1) w1 = v->pos.w;
     }
-    const int flat = w1 <= w0 * 1.01f;
+    const int flat = w1 <= w0 * 1.01f, curved = nvlist > 8;
     screen_quad_k = 1.f;
-    const int whole = depth && x0 <= -.99f && x1 >= .99f && y0 <= -.99f && y1 >= .99f && flat;
+    const int whole = !curved && depth && x0 <= -.99f && x1 >= .99f && y0 <= -.99f && y1 >= .99f && flat;
     {   static int told; if (whole && told < 3) { told++; fprintf(stderr, "pica: a flat quad over the whole top screen with depth test (x %.2f..%.2f y %.2f..%.2f, %u vertices): laid across the view\n", x0, x1, y0, y1, nvlist); } }
     if (whole) return 1;
     const float hx = (x1 - x0) * .5f, hy = (y1 - y0) * .5f;
-    if (flat && w0 < 500.f && fabsf(x0 + x1) < .02f && fabsf(y0 + y1) < .02f && hx >= .3f && hx < .99f && fabsf(hx - hy) < .03f * hx) {
+    const int shape = curved ? w1 <= w0 * 1.5f : flat;
+    /* a curved one is put back at the 3DS's framing: as large as the camera zoom made it smaller (the fissure's two
+       layers, 0.66 and 1.1 of the screen at zoom 0.6, both past the 3DS's edges at its own: one only filling the view
+       left a box of it in the middle, and both were drawn once each frame, a mesh's two sizes) */
+    if (curved) {
+        extern float albw_zoom_factor(void);
+        const float zf = albw_zoom_factor();
+        if (shape && w0 < 500.f && fabsf(x0 + x1) < .02f && fabsf(y0 + y1) < .02f && hx >= .3f && fabsf(hx - hy) < .03f * hx) {
+            screen_quad_k = zf > 1.f ? zf : 2.f / (hx + hy) > 1.f ? 2.f / (hx + hy) : 1.f;
+            if (mslot >= 0) { mesh_key[mslot] = mkey; mesh_is[mslot] = 1; }
+            static int told; if (told < 4) { told++; fprintf(stderr, "pica: a curved layer about the camera, %.3f of the screen (%u vertices): %.2f times larger, across the view\n", .5f * (hx + hy), nvlist, screen_quad_k); }
+            return 1;
+        }
+        if (mslot >= 0 && !(mesh_key[mslot] == mkey && mesh_is[mslot] == 1)) { mesh_key[mslot] = mkey; mesh_is[mslot] = 0; }   /* (one found such stays so) */
+        return 0;
+    }
+    { static int lg = -1; if (lg < 0) lg = getenv("PWR_SQLOG") != NULL; static unsigned nn;   /* (PWR_SQLOG=1: the curved ones looked at, a test) */
+      if (lg && curved && w0 < 500.f && hx > .25f && nn++ < 400) fprintf(stderr, "sqlog: %u vertices x %.3f..%.3f y %.3f..%.3f w %.2f..%.2f tex %08x\n", nvlist, x0, x1, y0, y1, w0, w1, R(0x085) << 3); }
+    if (shape && w0 < 500.f && fabsf(x0 + x1) < .02f && fabsf(y0 + y1) < .02f && hx >= .3f && hx < .99f && fabsf(hx - hy) < .03f * hx) {
         screen_quad_k = 2.f / (hx + hy);
         static int told; if (told < 3) { told++; fprintf(stderr, "pica: a flat quad over the camera's whole picture, %.3f of the screen (%u vertices, %s depth test): stretched across the view\n", .5f * (hx + hy), nvlist, depth ? "with" : "no"); }
         return 1;
@@ -1847,6 +1917,35 @@ static int screen_quad_probe(void) {
     return 0;
 }
 float pica_screen_quad_k(void) { return screen_quad_k; }
+/* pica.c, before a draw: whether it is the top screen's dim, the game's 8x8 black (dc38d7a7, L4) as one quad over its
+   whole screen (a dialog's, the pause's over the Items and Gear screens). Shaded here to tell (only such a texture's
+   draws are); the draw itself starts over after. */
+int pica_top_dim_draw(int indexed) {
+    if (!albw_single() || imm_active || !(R(0x080) & 1) || R(0x082) != 0x00080008u || (R(0x08E) & 15) != 10) return 0;
+    if (f24(R(0x041)) != 120.f || f24(R(0x043)) != 200.f) return 0;
+    const uint32_t n = R(0x228);
+    if (n < 3 || n > 6) return 0;
+    extern uint32_t pica_tex_key(void);
+    if (pica_tex_key() != 0xdc38d7a7u) return 0;
+    const uint32_t first = R(0x22A), ib = R(0x227), ibase = vtx_va(ib & 0x0fffffff);
+    const int idx16 = (int)(ib >> 31);
+    if (++draw_stamp == 0) { memset(vstamp, 0, sizeof vstamp); draw_stamp = 1; }
+    nvlist = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t v = indexed ? (idx16 ? rd16(ibase + 2 * i) : rd8(ibase + i)) : first + i, slot = indexed ? v : i;
+        if (vstamp[slot] != draw_stamp) { vstamp[slot] = draw_stamp; vlist_index[nvlist] = v; vlist_slot[nvlist++] = slot; }
+    }
+    job_shade(0, 1);
+    float x0 = 1e9f, x1 = -1e9f, y0 = 1e9f, y1 = -1e9f;
+    for (uint32_t i = 0; i < nvlist; i++) {
+        const Vtx *v = &vcache[vlist_slot[i]];
+        if (!(v->pos.w > 1e-6f)) return 0;
+        const float x = v->pos.x / v->pos.w, y = v->pos.y / v->pos.w;
+        if (x < x0) x0 = x; if (x > x1) x1 = x;
+        if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    return x0 <= -.99f && x1 >= .99f && y0 <= -.99f && y1 >= .99f;
+}
 int pica_screen_quad(void) { return screen_quad_probe_last; }
 static int ui_world_probe(void) {
     extern int albw_map_shown(void); extern int pica_overlay_replaying(void);

@@ -828,6 +828,9 @@ float PlaceHeight(int place) {
     return d;
 }
 }  // namespace
+// pica.c: the touch screen dimmed by the game too (its 8x8 black among its last frame's textures): its menu then goes
+// under the top screen's dim
+extern "C" int albw_touch_dimmed(void) { return Dimmed() ? 1 : 0; }
 // pica_sw.c: where a piece of the HUD goes (P::HudPlace; -1 left out), and the height it has there (clip units)
 extern "C" int albw_hud_place(int piece) { return PieceAt(piece); }
 extern "C" void albw_hud_note(int piece, float h) {
@@ -1289,6 +1292,9 @@ void FrustumHook(CPU* c) {
     c->s[3] = Ws(mid + half);
 }
 }  // namespace
+// pica_sw.c screen_quad_probe: the camera zoom's frustum scale now (1/zoom; 1 when none), a layer about the camera put back
+// at the 3DS's framing by it
+extern "C" float albw_zoom_factor(void) { return ZoomFactor(); }
 extern "C" void albw_sm3dl_fixes_install(void) {
     { extern void albw_rumble_install(void); albw_rumble_install(); }   // (rumble_glue.cpp: the sound-effect cues)
     { extern void albw_neighbours_install(void); albw_neighbours_install(); }   // (neighbours.cpp: the terrain past the area)

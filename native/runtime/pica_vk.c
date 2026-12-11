@@ -2549,6 +2549,15 @@ static void pica_vk_draw_(const Vtx *vcache, const uint32_t *vlist_index, const 
             }
         }
     }
+    {   /* PWR_MSLOG=1 (a test): each top-screen frame's draws as the renderer places them: scale and offset across and
+           down, shader entry, texture, count, depth test */
+        static int ml = -1; if (ml < 0) ml = getenv("PWR_MSLOG") != NULL;
+        if (ml && f24(R(0x041)) == 120.f && f24(R(0x043)) == 200.f) {
+            extern unsigned g_gsp_top_swaps; static unsigned frame = ~0u; static char line[32768]; static size_t len;
+            if (frame != g_gsp_top_swaps) { if (len) fprintf(stderr, "ms %u:%s\n", frame, line); frame = g_gsp_top_swaps; len = 0; line[0] = 0; }
+            if (len + 80 < sizeof line) len += (size_t)snprintf(line + len, sizeof line - len, " %.4f,%.4f,%.4f,%.4f/%x/%x/%u/%d", msx, msy, mox, moy, R(0x2BA) & 0xffff, pa_to_va(R(0x085) << 3), n, (int)(R(0x107) & 1));
+        }
+    }
     { extern int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count);
       if (pica_overlay_skip(vcache, vlist_slot, nvlist)) return; }   /* the touch screen's backdrop (pica.c) */
     { extern int g_overlay_mirror; extern float g_overlay_mirror_mox;   /* a bar mirrored below its middle (pica.c) */

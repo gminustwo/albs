@@ -2,6 +2,7 @@
 
 [![release](https://img.shields.io/github/v/release/gminustwo/albs?filter=v%2A&sort=semver&display_name=tag&label=release&color=orange)](https://github.com/gminustwo/albs/releases/latest)
 [![downloads](https://img.shields.io/github/downloads/gminustwo/albs/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/albs/releases)
+[![Discord](https://img.shields.io/discord/1580835287947411479?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/BYpJfTREwv)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rengar)
 
 *The Legend of Zelda: A Link Between Worlds* (Nintendo 3DS) on PC, made to play on a single

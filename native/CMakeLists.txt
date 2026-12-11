@@ -4,14 +4,15 @@
 # Compilers: GCC or Clang (MinGW-w64 on Windows). Needs SDL2, Vulkan headers and loader, glslc.
 cmake_minimum_required(VERSION 3.16)
 project(albw_native C CXX)
-set(ALBW_NATIVE_VERSION "0.0.1")   # the launcher shows it; the native code's module.json records it
+set(ALBW_NATIVE_VERSION "0.0.1a")   # the launcher shows it; the native code's module.json records it
 # Where the launcher looks for newer releases (GitHub owner/repository; its releases must be public): their packages,
 # as tools/package names them, update the installation in place (launcher.cpp)
 set(ALBW_UPDATE_REPO "gminustwo/albs" CACHE STRING "GitHub repository whose releases the launcher offers as updates")
 # Discord Rich Presence (runtime/albw/discord.cpp): the project's application on Discord's developer portal (empty: none),
-# and its server's invite (the launcher's Join the Discord button)
+# and its server's invite (the Join the Discord buttons of the launcher's GAME tab and the game's menu). The invite is a
+# plain variable, not a cache entry, so a build folder configured before it was set (with "") still gets it.
 set(ALBW_DISCORD_APP_ID "" CACHE STRING "Discord application ID for Rich Presence (empty: no Rich Presence)")
-set(ALBW_DISCORD_INVITE "" CACHE STRING "The project's Discord invite (empty: no button)")
+set(ALBW_DISCORD_INVITE "https://discord.gg/BYpJfTREwv")
 # Bug reports from the launcher (launcher.cpp, the bug reports section): the client ID of the project's GitHub App the
 # player signs in to (GitHub's device sign-in; it opens issues on ALBW_UPDATE_REPO and makes the log's gist). Empty: the
 # REPORT tab opens the repository's bug report form instead.

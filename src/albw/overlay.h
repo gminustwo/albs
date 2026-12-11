@@ -44,10 +44,11 @@ struct PlayerSettings {
     bool show_abilities = true;
     bool hud_within_16_9 = false; ///< Ultrawide: the HUD at the corners of the view's middle 16:9
     bool show_hud = true; ///< The HUD in play (hearts, energy, rupees, the action prompt, counters); off: left out
-    bool show_items = true; ///< The equipped items (the touch screen's X and Y) in a row by the rupees in play
     float hearts_size = .7f; ///< The hearts and the energy gauge at this size (.5 to 1), toward their corner
-    bool hearts_top = true; ///< The hearts and the energy gauge at the upper left (else the lower left, the rupees and items above)
-    int counters_place = 0; ///< The game's counters: 0 the top's middle, 1 the upper left, 2 the upper right
+    /// The HUD's pieces in play, each in a place of the view (the HUD tab's grid): HudPiece order, a HudPlace each (the
+    /// lower right is the action prompt's alone). By default the hearts at the upper left, the rupees at the lower
+    /// left, the equipped items at the upper right, the counters at the top's middle.
+    std::array<int, 4> hud_place{0, 3, 2, 1};
     float panel_scale = 1.f;
     bool fit_pause = true;  ///< The pause screen laid out over the whole window, its pieces keeping their shape
     float menu_backdrop = .5f; ///< How dark the game behind the touch-screen menus is (albw_overlay_place)
@@ -248,8 +249,10 @@ struct ControlsSnapshot {
     bool controller_connected = false;
     bool right_stick_option = false; ///< alinkbetweenscreens: the Aeion abilities can be put on the right stick
     bool right_stick_dpad = false;   ///< The right stick is the D-pad, the pad's D-pad the Circle Pad
-    bool menu_layout_option = false; ///< alinkbetweenscreens: menus can confirm as the game does (Nintendo menu layout)
-    bool menu_confirm_right = false; ///< Menus choose with the game's A as bound (else A / Cross, the bottom button)
+    /// aLinkBetweenScreens: the Controls tab's face buttons. Each of the pad's four (SDL's order by position: bottom,
+    /// right, left, top) and the control bound to it (C_A...: 0 A, 1 B, 2 X, 3 Y; another control, or -1 none).
+    bool face_option = false;
+    std::array<int, 4> face{-1, -1, -1, -1};
     bool trigger_option = false;     ///< alinkbetweenscreens: the triggers are buttons with a press point (#35)
     int trigger_press = 50;          ///< How far a trigger is pulled to press it, % of its travel (10..90)
     int stick_deadzone = 5;          ///< aLinkBetweenScreens: the left stick's dead zone, % of its travel (0..30)
@@ -398,7 +401,7 @@ struct OverlayAction {
         GamepadLayout,    ///< Map every control to the connected gamepad, by position
         KeyboardLayout,   ///< Restore the default keyboard bindings
         RightStickDpad,   ///< alinkbetweenscreens: the Aeion abilities on the right stick (`value` 0 or 1)
-        MenuConfirmRight, ///< alinkbetweenscreens: the Nintendo menu layout (`value` 0 or 1)
+        FaceButton,       ///< aLinkBetweenScreens: a face button's control (`value` button << 8 | control; FaceDefault, Face3ds)
         TriggerPress,     ///< alinkbetweenscreens: the triggers' press point (`value` %)
         StickDeadzone,    ///< aLinkBetweenScreens: the left stick's dead zone (`value` %)
         RumbleLevel,      ///< aLinkBetweenScreens: rumble off, low, medium, high (`value` 0..3)
@@ -451,6 +454,8 @@ struct OverlayAction {
         LauncherSyncUseServer,    ///< alinkbetweenscreens: save sync's conflict: the server's save in place of this device's
         LauncherSyncRetry,        ///< alinkbetweenscreens: save sync: ask the server again (it was away, or something failed)
     };
+    /// FaceButton's `value` for all four face buttons at once: as by default (Cross / A the game's A), as on the 3DS
+    static constexpr int FaceDefault = -1, Face3ds = -2;
     Kind kind;
     EmulatorSettings emulator{};
     int value = 0;

@@ -27,7 +27,8 @@ aLinkBetweenScreens holds nothing from the game. You supply your own decrypted d
   bar in the middle; the game behind play's menus is left as it is (no darkening, no change of the camera's zoom); the file select's three files over the game's picture, above the panel of
   the chosen file. In play the energy gauge and the hearts run along the view's top at its left
   (70% size), the items on X and Y at the upper right, the rupees at the lower left, the game's
-  counters (its own rupee count left out) at the top's middle, and its prompts keep the lower
+  counters (its own rupee count left out) at the top's middle (each can go to any corner, the
+  middle of the top or bottom edge, or be hidden: the HUD tab), and its prompts keep the lower
   right. A cutscene's **Skip** (Start brings it up) shows over the picture, and **A** or **Start**
   takes it. **Back** pulls the touch screen up over the view (the map, its pins and zoom; Irene's
   bell in a ring beside it, the row of buttons under the map left out) and **Back** or **B** puts it
@@ -82,9 +83,9 @@ The Japanese release is not supported yet: the launcher says so when it sees it.
 | Action | Controller | Keyboard |
 |---|---|---|
 | Move | Left stick (or the D-pad) | W A S D (or the arrows) |
-| Action (talk, lift, merge into walls) | A | F |
-| Sword | B | Space |
-| Items | X, Y | R, V |
+| Action (talk, lift, merge into walls) | A (Cross) | F |
+| Sword | B (Circle) | Space |
+| Items (the game's X, Y) | Y, X (Triangle, Square) | R, V |
 | L, R (as the game uses them) | LB, RB | Q, E |
 | Items screen | RT | Backspace |
 | Gear screen | LT | N |
@@ -97,15 +98,18 @@ The Japanese release is not supported yet: the launcher says so when it sees it.
 | Fast-forward (held, up to 3x) | Right stick click | G |
 | Fullscreen | | F11 |
 
-In menus, an Xbox or PlayStation controller chooses with its bottom button (A, Cross) and goes
-back with its right one; in play its buttons keep the game's layout by position. The game's own
-button symbols follow the device and the bindings, in its text and on the X and Y badges of the
-map and Items screens, and the file delete prompt names its X, L and R the same way (L1 and R1,
-LB and RB, or the keys): an Xbox controller's letters (in play the game's A is its B), a
-PlayStation controller's symbols, or the keyboard's keys. With a texture pack the pack's font
-stays (the symbols are drawn into it). A Nintendo
-layout for menus, rebinding every control, the trigger press point, the stick's dead zone
-(5% by default) and rumble are on the settings' CONTROLS tab. The controller rumbles (High by
+The face buttons are yours to arrange on the CONTROLS tab: a diamond of the controller's four
+buttons (its own symbols or letters), each set to the game's A (action; choosing in menus), B
+(sword; going back), X or Y (items). The game's menus follow the same layout as play, so the
+button that picks things up is the one that chooses. By default A is the bottom button (A, Cross)
+and B the right one (B, Circle); **As on the 3DS** puts A on the right. The settings menu itself
+always chooses with the bottom button (a Nintendo controller's right one). The game's own button
+symbols follow the device and the bindings, in its text, on the action prompt and on the X and Y
+badges of the map and Items screens, and the file delete prompt names its X, L and R the same way
+(L1 and R1, LB and RB, or the keys): an Xbox controller's letters, a PlayStation controller's
+symbols, or the keyboard's keys. With a texture pack the pack's font stays (the symbols are drawn
+into it). Rebinding every control, the trigger press point, the stick's dead zone (5% by default)
+and rumble are on the same tab. The controller rumbles (High by
 default; Off, Low or Medium there) when Link is hit, falls or dies, with the camera's shakes,
 hammer landings, spin attacks, dashes into walls, wall merging, portals, doors and item gets,
 and, if you turn it on, with a heartbeat while the hearts run low.
@@ -121,10 +125,11 @@ The settings menu (F1, Back + Start) has these tabs:
   resolution, anisotropic filtering, upscaling, frame rate (60, 90, 120, 144), V-Sync, the FPS
   counter, the menu's size; for slower computers, power-saving waits, drawing only the 3DS's
   view and the graphics API (Vulkan or OpenGL).
-- **HUD**: the HUD shown or hidden; the hearts and the energy gauge at the upper left or the lower
-  left, and their size; the game's counters at the top's middle, the upper left or the upper right;
-  the equipped items (the touch screen's X and Y slots, with their buttons' symbols) in a row at
-  the upper right, on by default; the HUD within the middle 16:9 on ultrawide screens; the
+- **HUD**: the HUD shown or hidden; where its pieces go, on a small picture of the view: the
+  hearts and the energy gauge, the rupees, the equipped items (the touch screen's X and Y slots,
+  with their buttons' symbols) and the game's counters, each at a corner, the middle of the top or
+  bottom edge, or hidden (pieces in one place stack from the edge; the lower right stays the
+  action prompt's); the hearts' size; the HUD within the middle 16:9 on ultrawide screens; the
   size of the touch-screen menus drawn over the game, how much the picture behind the file
   select's menus is darkened and how dark the card under the title's "Press A" is (menus in play
   leave the game as it is).

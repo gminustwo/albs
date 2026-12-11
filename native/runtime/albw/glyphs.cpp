@@ -42,8 +42,6 @@ u32 device_type = SDL_CONTROLLER_TYPE_UNKNOWN;   // the pad's, when the device i
 // compositor.cpp (albw_buttons_state): the pad's buttons follow the menus' layout (anything but the HUD), the icons do
 // (a menu shows); the game starts in its menus
 std::atomic<bool> menu_input{true}, menu_icons{true};
-// the Controls tab's Nintendo menu layout (overlay_host.cpp, settings.ini [native_controls] menu_confirm_right)
-std::atomic<bool> confirm_right{false};
 // the top screen's atlas (Sheets[2], the dialogs' A and B): its faces always in the menus' layout
 std::atomic<u32> dialog_shown{G::Identity}, dialog_symbols{0};
 // ...and play's layout, the button badges' (the sword's B, the items' X and Y, the action prompt's A: buttons of play,
@@ -75,29 +73,27 @@ u32 PadFamily() {
     const u32 f = Forced();
     return f == G::Xbox || f == G::PlayStation || f == G::Nintendo ? f : DeviceOf(static_cast<int>(device_type));
 }
-// a pad of this family takes the menus' layout (not a Nintendo pad, whose labels already are the game's layout; not
-// with the Nintendo menu layout), and now: its buttons (input), its icons
-bool MenusLayoutFor(u32 family) { return family != G::Nintendo && !confirm_right.load(std::memory_order_relaxed); }
-bool MenuLayout(u32 family, bool icons = false) {
-    return MenusLayoutFor(family) && (icons ? menu_icons : menu_input).load(std::memory_order_relaxed);
-}
-// the buttons that choose and go back in menus, touch mode and the settings: the bottom and right ones (a Nintendo
-// pad's right and bottom ones); with the Nintendo menu layout, the face buttons bound to the game's A and B
+// The game's menus take the bindings as play does (2026-12-10, the user: "right now you have X accepts in menus, but
+// then circle does certain actions like pickups or things and that seems inconsistent"; the Controls tab's face
+// buttons set both, Cross / A choosing and acting by default). Until then a pad other than a Nintendo one chose with its
+// bottom button and went back with its right one in the game's menus, whatever A and B did in play (the menus'
+// layout), unless the Nintendo menu layout was on. menu_input and menu_icons (albw_buttons_state) are kept, unused.
+bool MenusLayoutFor(u32) { return false; }
+bool MenuLayout(u32, bool = false) { return false; }
+// the buttons that choose and go back in the game's menus and touch mode: the face buttons bound to its A and B (else
+// the bottom and right ones, a Nintendo pad's right and bottom ones)
 bool Face(int b) { return b >= SDL_CONTROLLER_BUTTON_A && b <= SDL_CONTROLLER_BUTTON_Y; }
+int SettingsChoose(u32 family) { return family == G::Nintendo ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A; }
+int SettingsBack(u32 family) { return family == G::Nintendo ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B; }
 int ChooseButton(u32 family) {
-    if (confirm_right.load(std::memory_order_relaxed)) {
-        const int a = input_pad_binds()[C_A];
-        return Face(a) ? a : SDL_CONTROLLER_BUTTON_B;
-    }
-    return family == G::Nintendo ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A;
+    const int a = input_pad_binds()[C_A];
+    return Face(a) ? a : SettingsChoose(family);
 }
 int BackButton(u32 family) {
     const int choose = ChooseButton(family);
-    if (confirm_right.load(std::memory_order_relaxed)) {
-        const int b = input_pad_binds()[C_B];
-        if (Face(b) && b != choose) return b;
-    }
-    return choose == SDL_CONTROLLER_BUTTON_A ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A;
+    const int b = input_pad_binds()[C_B];
+    if (Face(b) && b != choose) return b;
+    return choose == SettingsChoose(family) ? SettingsBack(family) : SettingsChoose(family);
 }
 
 // a pad button's label on the device in use (SDL maps buttons by position: A south, B east, X west, Y north)
@@ -127,6 +123,8 @@ const char* RoleName(u32 role) {
     switch (role) {
     case G::PadChoose: return Label(ChooseButton(dev));
     case G::PadCancel: return Label(BackButton(dev));
+    case G::PadMenuChoose: return Label(SettingsChoose(dev));
+    case G::PadMenuCancel: return Label(SettingsBack(dev));
     case G::PadSouth: return Label(SDL_CONTROLLER_BUTTON_A);
     case G::PadEast: return Label(SDL_CONTROLLER_BUTTON_B);
     case G::PadWest: return Label(SDL_CONTROLLER_BUTTON_X);
@@ -265,16 +263,12 @@ extern "C" void albw_buttons_state(int input, int icons) {
 }
 // input.c: a pad's bottom face button is 3DS A and its right one 3DS B now (the menus' layout)
 extern "C" int albw_menu_buttons(void) { return MenuLayout(PadFamily()) ? 1 : 0; }
-// video.c, overlay_host.cpp: the pad buttons that choose and go back (SDL's, by position) in touch mode and the settings
+// video.c: the pad buttons that choose and go back (SDL's, by position) in touch mode (the game's A and B)
 extern "C" int albw_pad_choose(void) { return ChooseButton(PadFamily()); }
 extern "C" int albw_pad_back(void) { return BackButton(PadFamily()); }
-// overlay_host.cpp: the Controls tab's Nintendo menu layout; the icons follow
-extern "C" void albw_set_menu_confirm_right(int on) {
-    if (confirm_right.exchange(on != 0) == (on != 0)) return;
-    const u32 dev = G::device.load();
-    if (dev != G::Unknown) Apply(dev);
-}
-extern "C" int albw_menu_confirm_right(void) { return confirm_right.load() ? 1 : 0; }
+// overlay_host.cpp: ...in the port's settings menu, whatever the bindings (changing them there never moves its own)
+extern "C" int albw_settings_choose(void) { return SettingsChoose(PadFamily()); }
+extern "C" int albw_settings_back(void) { return SettingsBack(PadFamily()); }
 
 // ---- A Link Between Worlds' button badges: textures of their own, each a disc (or two) with a 3DS button's letter cut
 // into it (the map's X and Y beside the item rings, the Items screen's X and Y plugs, the wooden A button, small white X

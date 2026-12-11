@@ -157,18 +157,17 @@ int albw_map_focus(void);   /* minimap.cpp: the game's map shows a place of its 
 int albw_input_pad_active(void);   /* the last input came from a gamepad (glyphs.cpp) */
 void albw_input_device(int pad, int sdl_type);   /* video.c: the input just used (0 = keyboard/mouse), for the button names and icons (glyphs.cpp) */
 void albw_input_bindings_changed(void);
-/* Unless the HUD shows, an Xbox or PlayStation pad chooses with its bottom face button and goes back with its right one
-   (glyphs.cpp; input.c input_pad_bound): albw_buttons_state (compositor.cpp, each frame) says whether its buttons and its
-   icons follow that layout, albw_menu_buttons whether a pad's buttons do now, albw_pad_choose the SDL button that
-   chooses (touch mode, the settings). */
+/* The game's menus take the bindings as play does (glyphs.cpp; until the playtest build 0.1.0z a pad's bottom face button chose and its
+   right one went back in them, the menus' layout): albw_buttons_state (screen.cpp, each frame) says whether a menu
+   shows, albw_menu_buttons whether a pad's buttons follow a layout of their own now (0), albw_pad_choose the SDL button
+   that chooses in touch mode (the one bound to the game's A), albw_settings_choose in the port's settings menu (the
+   bottom one, a Nintendo pad's right one, whatever the bindings). */
 void albw_buttons_state(int input, int icons);
 int albw_menu_buttons(void);
 int albw_pad_choose(void);
 int albw_pad_back(void);   /* the SDL button that goes back there */
-/* The Controls tab's Nintendo menu layout (off by default): no menus' layout for any pad; menus choose with the button
-   bound to the game's A and go back with the one bound to its B */
-void albw_set_menu_confirm_right(int on);
-int albw_menu_confirm_right(void);
+int albw_settings_choose(void);
+int albw_settings_back(void);
 int albw_glyph_sheet(const uint8_t *level0, uint32_t w, uint32_t h, int fmt);   /* pica_vk.c: one of the face-button icon sheets (1, 2) or 0 */
 void albw_glyph_patch(int sheet, uint8_t *rgba, uint32_t w, uint32_t h);
 unsigned albw_glyph_version(void);

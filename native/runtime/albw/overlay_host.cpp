@@ -117,8 +117,8 @@ void RefreshControls() {
     s.controller_connected = video_pad_connected() != 0;
     s.right_stick_option = true;
     s.right_stick_dpad = input_right_stick_dpad() != 0;
-    s.menu_layout_option = true;
-    s.menu_confirm_right = albw_menu_confirm_right() != 0;
+    s.face_option = true;
+    for (int i = 0; i < 4; ++i) s.face[static_cast<std::size_t>(i)] = input_pad_control(SDL_CONTROLLER_BUTTON_A + i);
     s.trigger_option = true;
     s.trigger_press = input_trigger_press();
     s.stick_deadzone = input_stick_deadzone();
@@ -136,7 +136,7 @@ void SaveControls() {
         file.SetNumber("native_controls", key + "_pad", input_pad_binds()[c]);
     }
     file.SetBool("native_controls", "right_stick_dpad", input_right_stick_dpad() != 0);
-    file.SetBool("native_controls", "menu_confirm_right", albw_menu_confirm_right() != 0);
+    file.SetBool("native_controls", "face_layout", true);   // the face buttons as the Controls tab sets them (0.1.0za); LoadControls
     file.SetNumber("native_controls", "trigger_press", input_trigger_press());
     file.SetNumber("native_controls", "stick_deadzone", input_stick_deadzone());
     file.SetNumber("native_controls", "rumble", albw_rumble_level());
@@ -150,7 +150,6 @@ void SaveControls() {
 void LoadControls() {
     const AlbwIni::File file(albw_settings_file());
     input_set_right_stick_dpad(file.Bool("native_controls", "right_stick_dpad", input_right_stick_dpad() != 0));
-    albw_set_menu_confirm_right(file.Bool("native_controls", "menu_confirm_right", albw_menu_confirm_right() != 0));
     input_set_trigger_press(static_cast<int>(file.Number("native_controls", "trigger_press", input_trigger_press())));
     input_set_stick_deadzone(static_cast<int>(file.Number("native_controls", "stick_deadzone", input_stick_deadzone())));
     albw_set_rumble_level(static_cast<int>(file.Number("native_controls", "rumble", albw_rumble_level())));
@@ -168,6 +167,17 @@ void LoadControls() {
         }
         if (file.Raw("native_controls", key + "_pad")) {
             input_pad_binds()[c] = static_cast<int>(file.Number("native_controls", key + "_pad", input_pad_binds()[c]));
+        }
+    }
+    // Until the playtest build 0.1.0z the game's menus chose with a pad's bottom button whatever A and B did in play, and A was on its right
+    // button by default (as on the 3DS) unless the Nintendo menu layout was on: a file of then that kept that default
+    // (A right, B bottom) and the menus' layout gets the face buttons' new default, Cross / A choosing and acting
+    // alike (the user: "that seems inconsistent"); one with the Nintendo menu layout, or other faces, keeps its own
+    if (!file.Bool("native_controls", "face_layout", false) && !file.Bool("native_controls", "menu_confirm_right", false)) {
+        const int* pad = input_pad_binds();
+        if (pad[C_A] == SDL_CONTROLLER_BUTTON_B && pad[C_B] == SDL_CONTROLLER_BUTTON_A) {
+            input_face_default();
+            std::fprintf(stderr, "[settings] the face buttons: the game's A now on the bottom one, as in menus (0.1.0za)\n");
         }
     }
     // Before 2.0.3 the triggers were always ZL and ZR's, beside any button bound to them (a pad binding of -1, the
@@ -415,7 +425,7 @@ ImGuiKey PadKeyOf(int button) {
     // pad's choosing button (glyphs.cpp albw_pad_choose: the bottom one, the right one on a Nintendo pad) is given as it.
     // Its back button (albw_pad_back) is given as the bottom one, ImGui's back; the other face buttons choose and go
     // back nowhere (the Nintendo menu layout can put the game's A and B on any two).
-    const int choose = albw_pad_choose(), back = albw_pad_back();
+    const int choose = albw_settings_choose(), back = albw_settings_back();   // (the menu's own: never the bindings')
     if (button == choose) return ImGuiKey_GamepadFaceRight;
     if (button == back) return ImGuiKey_GamepadFaceDown;
     switch (button) {
@@ -929,8 +939,11 @@ extern "C" void albw_overlay_frame(void) {
             SaveControls();
             RefreshControls();
             break;
-        case Kind::MenuConfirmRight:
-            albw_set_menu_confirm_right(action.value);
+        case Kind::FaceButton:   // the Controls tab's face buttons: one set, or all as by default or on the 3DS
+            if (action.value == ALBW::OverlayAction::FaceDefault) input_face_default();
+            else if (action.value == ALBW::OverlayAction::Face3ds) input_face_3ds();
+            else input_set_face(action.value >> 8, action.value & 0xff);
+            albw_input_bindings_changed();
             SaveControls();
             RefreshControls();
             break;

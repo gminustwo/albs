@@ -92,15 +92,14 @@ inline std::atomic<bool> show_abilities{true};
 inline std::atomic<bool> hud_within_16_9{false};
 /// The HUD in play: the hearts, the energy gauge, the rupees, the action prompt and the counters (off: left out).
 inline std::atomic<bool> show_hud{true};
-/// The equipped items (the touch screen's X and Y slots) in a row by the rupees in play (albw/screen.cpp).
-inline std::atomic<bool> show_items{true};
 /// The hearts and the energy gauge at this size (.5 to 1), toward their corner (pica_sw.c).
 inline std::atomic<float> hearts_size{.7f};
-/// The hearts and the energy gauge at the view's upper left (else its lower left, as the game has them; the rupees and
-/// the items then at the upper left): albw/screen.cpp.
-inline std::atomic<bool> hearts_top{true};
-/// The game's counters (its upper right): 0 at the top's middle, 1 at the upper left, 2 at the upper right.
-inline std::atomic<int> counters_place{0};
+/// The HUD's pieces in play and where each goes (the HUD tab's grid; albw/screen.cpp, pica_sw.c): HudPiece order, a
+/// HudPlace each.
+enum HudPiece : int { HudHearts, HudRupees, HudItems, HudCounters, HudPieces };
+enum HudPlace : int { HudHidden = -1, HudTopLeft, HudTopMiddle, HudTopRight, HudBottomLeft, HudBottomMiddle,
+                      HudBottomRight /* the action prompt's alone */ };
+inline std::atomic<int> hud_place[HudPieces] = {HudTopLeft, HudBottomLeft, HudTopRight, HudTopMiddle};
 
 /// Height of the bottom-screen panel (pause menu, file select...) relative to the game view.
 inline std::atomic<float> panel_scale{1.f};

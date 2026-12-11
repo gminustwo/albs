@@ -1597,7 +1597,12 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
     extern int albw_hud_place(int piece);   /* (albw/screen.cpp: P::HudPlace, -1 left out; pieces 0 the hearts, 3 the counters) */
     extern float albw_hud_stack(int piece);
     const int layout = albw_hud_layout();
-    const int left_block = layout == 2 ? (y0 + y1) * .5f > 1.f / 3 && !ui_in_wide_stack(x0, x1, y0, y1) : layout && cy > 1.f / 3;
+    /* (not the HUD: what is taller than its tallest piece, the energy gauge's frame at 0.83 of the screen; a dialog's
+       shimmer, sweeping over its window's curled ends in a quad 1.07 tall (e2c3977d, 128 x 64 A4), went to the hearts'
+       place at the view's top, the left one, as the gauge: 2026-12-11, the user's state at the lamp's chest) */
+    extern uint32_t pica_tex_key(void);
+    const int not_hud = x1 - x0 > .95f || pica_tex_key() == 0xe2c3977du;
+    const int left_block = not_hud ? 0 : layout == 2 ? (y0 + y1) * .5f > 1.f / 3 && !ui_in_wide_stack(x0, x1, y0, y1) : layout && cy > 1.f / 3;
     *msy = sy; *msx = sx;
     *moy = left_block || cy > 1.f / 3 ? ey - sy : cy < -1.f / 3 ? sy - ey : 0.f;
     *mox = left_block || ux < -1.f / 3 ? sx - ex : ux > 1.f / 3 ? ex - sx : 0.f;

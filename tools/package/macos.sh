@@ -38,7 +38,7 @@ glslc="$(command -v glslc || true)"; glslang=
 
 cmake -S "$root/native" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_DEPLOYMENT_TARGET=$min \
       -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-      -DNL_SDL2_SOURCE="$ALBW_SDL2_SOURCE" -DNL_ZSTD_SOURCE="$ALBW_ZSTD_SOURCE" -DNL_PNG_SOURCE="$ALBW_PNG_SOURCE" \
+      -DALBW_SDL2_SOURCE="$ALBW_SDL2_SOURCE" -DALBW_ZSTD_SOURCE="$ALBW_ZSTD_SOURCE" -DALBW_PNG_SOURCE="$ALBW_PNG_SOURCE" \
       -DVulkan_LIBRARY="$mvk_lib" -DVulkan_INCLUDE_DIR="$mvk_include" -DCMAKE_IGNORE_PREFIX_PATH="/opt/homebrew;/usr/local" \
       ${glslc:+-DGLSLC="$glslc"} ${glslang:+-DGLSLANG="$glslang"}
 ninja -C "$build" -j "$jobs" alinkbetweenscreens

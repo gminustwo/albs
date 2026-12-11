@@ -76,6 +76,19 @@ static void pica_overlay_draw_note(void);
 /* the touch screen's menu being drawn again into the top screen (pica_sw.c: its draws are placed already) */
 static int overlay_replaying;
 int pica_overlay_replaying(void) { return overlay_replaying; }
+/* The touch screen's menu drawn under the top screen's dim (2026-12-10, the user: paused over the Items or Gear screen,
+   "only part of the screen dims. Like the Close button is not dimmed", "a smaller box within a box"). The game dims each
+   screen with its own black quad: the top screen's over all of it, under the pause's window; the touch screen's over
+   the touch screen, which the menu's replay placed where the touch screen sits (moved apart, the Items board at one
+   side and the Close bar in the middle): the view darkened twice inside that box, the Close bar's part outside it not
+   at all. So as the top screen comes to its dim (pica_sw.c pica_top_dim_draw), the menu is drawn there first, without
+   the touch screen's own dim (ov_under), and the top screen's dim goes over the view and the menu alike, the pause's
+   window over both; the replay after the frame (pica_overlay_transfer) is not made again (ov_under_done: the game's frame's
+   [0], frame interpolation's picture's [1]; the pictures are made between the game's draws, and one flag for both had a
+   picture's end take the game's frame's for its own: at 120 FPS the menu was gone from the pictures, and drawn after
+   the game's frame, undimmed). */
+static int ov_under, ov_under_done[2];
+static void overlay_under_dim(int indexed);
 uint32_t g_pica_list_va;   /* (a test, PWR_DRAWSTAT) the command buffer being read */
 static int jump_req = -1;   /* write_reg: the list jumps to command buffer 0 or 1 (0x23C, 0x23D) */
 /* PWR_ALBW_SEQLOG=<s>: from that run time, the next 300 changes of color buffer (0x11D, its size 0x11E), each run of
@@ -138,6 +151,7 @@ static void write_reg(uint32_t id, uint32_t value, uint32_t mask) {
         pica_overlay_draw_note();
         if (pica_right_eye_skip()) { eye_count[1]++; goto skipped; }   /* the right eye, which only stereoscopic 3D shows */
         if (f24(regs[0x043]) == 200.f && !g_fi_replaying && !pica_overlay_replaying()) eye_count[0]++;
+        if (!overlay_replaying && !ov_under_done[g_fi_replaying ? 1 : 0]) overlay_under_dim(id == 0x22F);
         fi_draw_pre(id == 0x22F);   /* frame interpolation: the draw's uniforms kept, or moved toward the frame before's */
         n_draws++; pica_sw_draw(id == 0x22F);
         fi_draw_post();
@@ -483,6 +497,7 @@ int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) 
                                                     (regs[0x085] & 0x0fffffffu) << 3, regs[0x082] >> 16 & 0x7ff, regs[0x082] & 0x7ff, regs[0x08E] & 15, regs[0x065], regs[0x066], regs[0x067]); }
         /* a scissor that clips it to part of the screen: not the backdrop (A Link Between Worlds' map window, filled by two
            such quads under the map) */
+        if (ov_under && tex_key() == 0xdc38d7a7u) return 1;   /* (its dim: the top screen's covers it, ov_under) */
         const uint32_t sm = regs[0x065] & 3, s0 = regs[0x066], s1 = regs[0x067];
         const int clipped = sm == 3 && ((s1 & 0x3ff) - (s0 & 0x3ff) < 228 || (s1 >> 16 & 0x3ff) - (s0 >> 16 & 0x3ff) < 304);
         extern int albw_overlay_whole_kept(uint32_t key);
@@ -975,18 +990,37 @@ static int hud_replay(void) {
 }
 /* gsp.c: a DisplayTransfer from the color buffer at in (in_dim, out_dim: height << 16 | width), before it runs: a top
    screen's (240 x 400 out) or the touch screen's (240 x 320 out, its input the buffer's last 320 lines) */
+static void overlay_under_dim(int indexed) {
+    static int off = -1; if (off < 0) off = getenv("PWR_ALBW_NO_UNDER_DIM") != NULL;   /* (=1: the menu after the frame, as before; a test) */
+    static int lg = -1; if (lg < 0) lg = getenv("PWR_ALBW_UNDERLOG") != NULL;   /* (=1: each time it is asked, a test) */
+    if (off || !top_fb_ok || !rec_ready_n || !rec_ready_draws) return;
+    extern int pica_top_dim_draw(int indexed);
+    const int dim = pica_top_dim_draw(indexed);
+    if (lg && dim) { static unsigned n; if (n++ < 5000) fprintf(stderr, "under: dim, fi %d, last_was_bottom %d, menu %d/%d\n", g_fi_replaying, last_was_bottom, fi_frame_menu(), albw_overlay_wanted()); }
+    /* (the game's frame: its left eye's, as after it, pica_overlay_transfer; a picture between: as the game's frame had it) */
+    extern int albw_touch_dimmed(void);   /* (the game dims its touch screen too: else the menu stays bright, after the frame) */
+    if (!dim || !(g_fi_replaying ? fi_frame_menu() : last_was_bottom && albw_overlay_wanted()) || !albw_touch_dimmed()) return;
+    static int told; if (!told) { told = 1; fprintf(stderr, "pica: the touch screen's menu drawn under the top screen's dim\n"); }
+    ov_under = 1; ov_under_done[g_fi_replaying ? 1 : 0] = 1;
+    overlay_replay();   /* (the state saved and put back: this draw goes on as it was) */
+    ov_under = 0;
+}
 void pica_overlay_transfer(uint32_t in, uint32_t in_dim, uint32_t out_dim) {
     const uint32_t w = out_dim & 0xffff, h = out_dim >> 16;
     if ((in_dim & 0xffff) != 240 || w != 240 || (h != 400 && h != 320)) return;
     pthread_mutex_lock(&P);
+    { static int lg = -1; if (lg < 0) lg = getenv("PWR_ALBW_UNDERLOG") != NULL; static unsigned n;   /* (PWR_ALBW_UNDERLOG=1, a test) */
+      if (lg && h == 400 && n++ < 5000) fprintf(stderr, "under: transfer, picture between %d, drawn under %d, menu %d\n", g_fi_replaying, ov_under_done[g_fi_replaying ? 1 : 0],
+                                               g_fi_replaying ? fi_frame_menu() : albw_overlay_wanted()); }
     if (g_fi_replaying) {   /* frame interpolation's picture: the menu drawn into it too, nothing else changed */
         const uint32_t cb = fi_remap_va(pa_to_va((top_fb[3] & 0x0fffffffu) << 3));
         if (h == 400 && top_fb_ok && cb == in && rec_ready_n && rec_ready_draws && fi_frame_menu()) {   /* (as the game's frame had it) */
-            overlay_replay();
+            if (!ov_under_done[1]) overlay_replay();   /* (drawn already, under the top screen's dim) */
             if (pica_vk_enabled()) pica_vk_flush();
         } else if (h == 400 && top_fb_ok && cb == in && rec_ready_n && rec_ready_draws && fi_frame_hud()) {   /* the course's HUD too */
             if (hud_replay() && pica_vk_enabled()) pica_vk_flush();
         }
+        if (h == 400) ov_under_done[1] = 0;
         pthread_mutex_unlock(&P);
         return;
     }
@@ -996,7 +1030,7 @@ void pica_overlay_transfer(uint32_t in, uint32_t in_dim, uint32_t out_dim) {
         int shown = 0;
         int hud = 0;
         if (left_eye && top_fb_ok && cb == in && rec_ready_n && rec_ready_draws && albw_overlay_wanted()) {
-            overlay_replay();
+            if (!ov_under_done[0]) overlay_replay();   /* (drawn already, under the top screen's dim) */
             if (pica_vk_enabled()) pica_vk_flush();
             shown = 1;
         } else if (left_eye && top_fb_ok && cb == in && rec_ready_n && rec_ready_draws && albw_course_hud_on_top()) {
@@ -1004,6 +1038,7 @@ void pica_overlay_transfer(uint32_t in, uint32_t in_dim, uint32_t out_dim) {
             if (hud && pica_vk_enabled()) pica_vk_flush();
         }
         if (left_eye) { albw_overlay_menu_set(shown); hud_shown = hud; }
+        ov_under_done[0] = 0;
         last_was_bottom = 0;
         rec_on = 1; rec_n = 0; rec_draws = 0;   /* the touch screen's writes come next (after the right eye's, if any) */
         touch_used = 0;

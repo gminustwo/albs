@@ -122,15 +122,19 @@ struct PlayerSettings {
 
 /// The languages the North American game (revision 1) has text for, by 3DS system language (cfg block 0x000A0002):
 /// English, French and Spanish (its LocalizedData: UsEnglish, UsFrench, UsSpanish).
+/// The game's languages (3DS system language values): the European game has all five, the North American one those
+/// marked `usa` (English, French and Spanish)
 struct Language {
     const char* name;
     int value;
-    bool european;
+    bool usa;
 };
-inline constexpr std::array<Language, 3> Languages{{
-    {"English", 1, false},
-    {"Fran\xC3\xA7" "ais", 2, false},
-    {"Espa\xC3\xB1" "ol", 5, false},
+inline constexpr std::array<Language, 5> Languages{{
+    {"English", 1, true},
+    {"Fran\xC3\xA7" "ais", 2, true},
+    {"Deutsch", 3, false},
+    {"Italiano", 4, false},
+    {"Espa\xC3\xB1" "ol", 5, true},
 }};
 
 /// Camera zoom range: the widest and the closest view in play (1 is the game's).

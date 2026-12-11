@@ -1,12 +1,12 @@
 """Builds the recompiled code from the player's own dump into a library the game loads.
 
 The launcher runs this (Game tab, "Recompiled code"): any build of the port, the public one
-included, can then run Samus Returns' code natively instead of on the JIT, while the package
+included, can then run A Link Between Worlds' code natively instead of on the JIT, while the package
 itself holds no code from the game. The steps, like Woohoo! Flight School's pipeline:
 
-  1. check    the dump: a decrypted Samus Returns (USA, Europe or Japan) whose game code has
+  1. check    the dump: a decrypted A Link Between Worlds (USA or Europe) whose game code has
               the SHA-256 the recompiler's tables were made for (patchable.txt, extra_entries.txt,
-              the port's patches; the Japanese game's through release_map_japan.inc); anything
+              the port's patches; the European game's through release_map_europe.inc); anything
               else is refused
   2. extract  the decompressed ExeFS .code and the ExHeader (ctr.py)
   3. analyze  find the code and recompile it to C++ (analyze.py, generate.py), with the timing
@@ -67,15 +67,31 @@ sys.path.insert(0, str(HERE))
 
 # The releases the recompiler's tables fit (patchable.txt, extra_entries.txt, the port's patches): by program id, the
 # release's name and the SHA-256 of its decompressed ExeFS .code. The tables name the North American game's addresses
-# (The Legend of Zelda: A Link Between Worlds, 2013).
+# (The Legend of Zelda: A Link Between Worlds, 2013); the European game is another build of the same code, its
+# addresses translated (release_map_europe.inc, release_map.py).
 RELEASES = {
     '00040000000EC300': ('USA', 'f1fb7b5a601c89b8f7bd35b05c0ec5399e67af59ddd67ae0d36d91575ff7778f'),
+    '00040000000EC400': ('Europe', '3c9c605be4d0788702b11e4da2a17a7fa8552147d0800f2e3da5916fa2e98b5e'),
 }
+EUROPE = '00040000000EC400'
 
 
 def translator(program_id):
-    """The North American game's address -> this release's: None, the same addresses (one release so far)."""
-    return None
+    """The North American game's address -> this release's (None: none), for the tables; None: the same addresses."""
+    if program_id != EUROPE:
+        return None
+    import bisect
+    import re
+    rows = [(int(a, 16), int(b, 16), int(c)) for a, b, c in re.findall(
+        r'\{0x([0-9A-F]+)u, 0x([0-9A-F]+)u, (-?\d+)\}', (HERE / 'release_map_europe.inc').read_text())]
+    starts = [r[0] for r in rows]
+
+    def translate(address):
+        i = bisect.bisect_right(starts, address) - 1
+        return address + rows[i][2] if i >= 0 and address < rows[i][1] else None
+    return translate
+
+
 STEPS = 5
 WINDOWS = os.name == 'nt'
 MACOS = sys.platform == 'darwin'
@@ -123,7 +139,7 @@ def recipe_sha256(target='host'):
     """Everything besides the dump that decides the library's contents."""
     digest = hashlib.sha256()
     files = sorted(HERE.glob('*.py')) + sorted(HERE.glob('*.txt')) + [HERE / 'ticks.cpp'] + \
-        sorted(RUNTIME.glob('aot_*')) + (sorted(A64.glob('*.h')) if uses_a64(target) else [])
+        sorted(HERE.glob('*.inc')) + sorted(RUNTIME.glob('aot_*')) + (sorted(A64.glob('*.h')) if uses_a64(target) else [])
     for path in files:
         digest.update(path.name.encode() + b'\0' + path.read_bytes().replace(b'\r', b''))
     return digest.hexdigest()
@@ -287,7 +303,8 @@ def check_dump(dump):
     except (OSError, struct.error) as error:
         raise BuildError('The dump could not be read (%s).' % error)
     if layout['program_id'] not in RELEASES:
-        raise BuildError('This is not The Legend of Zelda: A Link Between Worlds (USA): program %s.' % layout['program_id'])
+        raise BuildError('This is not The Legend of Zelda: A Link Between Worlds (USA or Europe): program %s.' %
+                         layout['program_id'])
     name, expected = RELEASES[layout['program_id']]
     digest = hashlib.sha256(code).hexdigest()
     if digest != expected:

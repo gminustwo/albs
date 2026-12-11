@@ -8,8 +8,9 @@ screen fills yours, and the touch screen's menus are drawn over it.
 
 You need
 --------
-- A decrypted dump of The Legend of Zelda: A Link Between Worlds, the USA release: a .3ds, .cci or .cxi
-  file, or one compressed by Azahar (.zcci, .zcxi), which is read as it is.
+- A decrypted dump of The Legend of Zelda: A Link Between Worlds, the USA or the European
+  release: a .3ds, .cci or .cxi file, or one compressed by Azahar (.zcci, .zcxi), which is read
+  as it is. The European release plays in English, French, German, Italian or Spanish.
 - A graphics card with Vulkan 1.3.
 - About 1 GB of free space and an internet connection for the first build (it downloads
   the build tools: Zig, capstone and, on Windows, Python; about 105 MB).

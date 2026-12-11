@@ -18,6 +18,7 @@
 #include <mutex>
 #include <string>
 #include "cpu.h"
+#include "release.h"
 extern "C" {
 #include "../third_party/albw-native/rumble.h"
 #include "../third_party/albw-native/rumble_hooks.h"
@@ -27,7 +28,7 @@ uint32_t k_region_state(uint32_t addr);   // kernel.c
 }
 
 namespace {
-constexpr uint32_t kSetupSound = 0x0040A7ECu, kItemLabel = 0x0056CAD4u, kSoundType = 0x0056CB18u;
+constexpr GameAddr kSetupSound{0x0040A7ECu}, kItemLabel{0x0056CAD4u}, kSoundType{0x0056CB18u};   // (the running release's: release.h)
 std::mutex sfx_lock;
 std::deque<std::string> sfx;   // (sfx_lock) names started, for the main thread
 std::atomic<bool> sfx_on{false};
@@ -132,9 +133,10 @@ extern "C" void albw_rumble_frame(void) {
 
 // screen.cpp (at the start): the sound hook, where the game's code is as albw-native knows it
 extern "C" void albw_rumble_install(void) {
-    if (!rt_has_code(kSetupSound) || !rt_has_code(kItemLabel) || !rt_has_code(kSoundType)) {
+    if (!kSetupSound || !kItemLabel || !kSoundType || !rt_has_code(kSetupSound) || !rt_has_code(kItemLabel) || !rt_has_code(kSoundType)) {
         std::fprintf(stderr, "albw: rumble: the game's sound functions are not where albw-native has them: no sound-effect cues\n");
         return;
     }
-    if (rt_add_call_hook(kSetupSound, SoundHook)) std::fprintf(stderr, "albw: rumble: sound-effect cues from the game's sounds (0x%06X)\n", kSetupSound);
+    if (rt_add_call_hook(kSetupSound, SoundHook))
+        std::fprintf(stderr, "albw: rumble: sound-effect cues from the game's sounds (0x%06X)\n", static_cast<uint32_t>(kSetupSound));
 }

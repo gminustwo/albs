@@ -975,11 +975,11 @@ int main(int argc, char **argv) {
         albw_mods_boot(packs_given);
     }
     {   /* code the module lacks goes beside the settings, where the launcher's next build of the native code reads it; the
-           Japanese game's addresses are its own, so its list too (the European game's are the North American game's) */
+           European game's addresses are its own, so its list too */
         static char entries[4096]; const char *slash = strrchr(settings, '/'), *bslash = strrchr(settings, '\\');
         if (bslash && (!slash || bslash > slash)) slash = bslash;
         snprintf(entries, sizeof entries, "%.*srecomp-jit-entries-%s-native.txt", slash ? (int)(slash - settings + 1) : 0, settings,
-                 g_release == ALBW_JAPAN ? "japan" : "core");
+                 g_release == ALBW_EUROPE ? "europe" : g_release == ALBW_JAPAN ? "japan" : "core");
         rt_set_entries_file(entries);
     }
     if (!fps) fps = albw_settings_frame_rate();

@@ -57,26 +57,29 @@ Your files
 Everything goes in the user folder ("Open the user folder" on the GAME tab): user\ beside
 albs.exe, user/ beside the AppImage on Linux, ~/Library/Application Support/alinkbetweenscreens
 on a Mac (or a user folder you make beside alinkbetweenscreens.app). It holds your saves
-(native-save/savedata/GameData.bin), settings, logs, save states, the native code and its
+(native-save/savedata/: SaveCommon.bin and Save_0.bin to Save_2.bin), settings, logs, save states, the native code and its
 build tools. To bring saves from a 3DS or an emulator, use "Import saves..." and choose the
 folder they are in (a Checkpoint or JKSM backup, or the emulator's folder); your current
 saves are kept in albw/save-backups.
 
 Controls
 --------
-Controller (by button position, as on the 3DS):
-  Move: left stick or D-pad     Jump: A or B          Run, throw: hold X or Y
-  Crouch, ground pound: LB, RB, LT or RT              Turn the camera: right stick
-  Use the stocked item: Back    Pause: Start          Settings: Back + Start
-  Save state: Back + RB         Load state: Back + LB     Fast-forward: hold the right stick's click
+Controller (the face buttons by position, as on the 3DS; the CONTROLS tab rearranges them):
+  Move: left stick or D-pad     Action (talk, lift, merge into walls): A     Sword: B
+  Items (the game's X, Y): Y, X                    L, R (as the game uses them): LB, RB
+  Items screen: RT              Gear screen: LT     Pause: Start
+  The touch screen over the view (the map, its pins): Back to show it, Back or B to put it away
+  Its pointer: right stick (with the map up, either stick); touch: L3 (with the map up, A)
+  With the touch screen up: LB Gear, RB Items
+  Settings: Back + Start        Save state: Back + RB     Load state: Back + LB
+  Fast-forward: hold the right stick's click
 Keyboard (change them in the menu's CONTROLS tab):
-  Move WASD or the arrows       Jump Space or F       Run V or R
-  Crouch Q, E, Left Shift or C  Camera 2 / 3, or drag with the right mouse button
-  Stocked item Backspace
-  Pause Tab                     Settings F1           Save state F5, load state F8
-  Fast-forward: hold G
-  Fullscreen F11
-The picture fills 16:10, 21:9 and 32:9 screens with more of the level; the HUD keeps its
+  Move WASD or the arrows       Action F            Sword Space         Items R, V
+  L, R: Q, E                    Items screen Backspace                  Gear screen N
+  The touch screen: M (M or Space puts it away), the mouse points and touches
+  Pause Tab                     Settings F1         Save state F5, load state F8
+  Fast-forward: hold G          Fullscreen F11
+The picture fills 16:10, 21:9 and 32:9 screens with more of the world; the HUD keeps its
 shape in the corners.
 
 Licenses

@@ -33,7 +33,7 @@
         {
             "id": "saves",
             "label": "Saves",
-            "help": "The game's save, GameData.bin: its three files and its settings.",
+            "help": "The game's saves: SaveCommon.bin and its three files, Save_0.bin to Save_2.bin.",
             "open": "saves"
         },
         {

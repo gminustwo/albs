@@ -1134,7 +1134,7 @@ int pica_top_hud_timer(float box[4]) {
     box[1] = hud_tr[1]; box[0] = hud_tr[1] - held_h; box[2] = hud_tr[2]; box[3] = hud_tr[3];
     return 1;
 }
-typedef struct { float x0, x1, y0, y1; } UiBox;
+typedef struct { float x0, x1, y0, y1; int stay; } UiBox;   /* (stay: a choice's plate in it, ui_choice_plate) */
 #define UI_BOXES 256
 static UiBox ui_now[UI_BOXES], ui_groups[UI_BOXES];
 static int ui_nnow, ui_ngroups;
@@ -1218,6 +1218,7 @@ static void ui_frame_end(void) {   /* this frame's boxes -> groups (connected wh
         UiBox *g = &ui_groups[slot[r]]; const UiBox *b = &ui_now[i];
         if (b->x0 < g->x0) g->x0 = b->x0; if (b->x1 > g->x1) g->x1 = b->x1;
         if (b->y0 < g->y0) g->y0 = b->y0; if (b->y1 > g->y1) g->y1 = b->y1;
+        g->stay |= b->stay;
     }
     /* the stacks (above): boxes over one another */
     for (int i = 0; i < ui_nnow; i++) parent[i] = i;
@@ -1273,6 +1274,13 @@ static void panel_axis(float lo, float hi, float squeeze, float *scale, float *o
     if (s < squeeze) s = squeeze;
     if (s > 1.f) s = 1.f;
     *scale = s; *off = a * (1.f - s); *anchor = a;
+}
+/* the draw is a dialog's choice plate (its 32 x 16 textures: the plate, its shadow), by the texture's content (pica.c) */
+static int ui_choice_plate(void) {
+    if (!(R(0x080) & 1) || R(0x082) != 0x00200010u) return 0;
+    extern uint32_t pica_tex_key(void);
+    const uint32_t k = pica_tex_key();
+    return k == 0xf8de320eu || k == 0xd941b182u;
 }
 int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, float *msx, float *msy, float *mox, float *moy, UiExtend *ext) {
     /* its box on the screen (x/w, y/w: Super Mario 3D Land draws its HUD through a perspective camera, w about 290, for
@@ -1455,9 +1463,10 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
         if (ui_frame_seen != g_pica_ui_frame) { ui_frame_seen = g_pica_ui_frame; ui_frame_end(); }
         const float own_y = cy;
         float group_w = y1 - y0;
+        int stay = 0;
         for (int i = 0; i < ui_ngroups; i++) {
             const UiBox *g = &ui_groups[i];
-            if (cx >= g->x0 && cx <= g->x1 && own_y >= g->y0 && own_y <= g->y1) { cy = (g->y0 + g->y1) * .5f; group_w = g->y1 - g->y0; break; }
+            if (cx >= g->x0 && cx <= g->x1 && own_y >= g->y0 && own_y <= g->y1) { cy = (g->y0 + g->y1) * .5f; group_w = g->y1 - g->y0; stay = g->stay; break; }
         }
         {   /* ...or, lying over a wider stack in the middle (the stacks below), that stack's: a dialog's name tag sits on
                its window's corner, above the text (not on its line), and went to the view's edge while the window stayed
@@ -1471,6 +1480,12 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
             }
             if (best_w > group_w && fabsf(mid) <= 1.f / 3) cy = mid;
         }
+        /* A dialog's choices ("What sword?" / "I'm scared!", a plate each, its text and the cursor on it) hang at the
+           right of its window, right-aligned with it: they stay with the window in the middle. Each choice was placed
+           by its own group, and one in the right third went to the view's edge while the one touching the window stayed:
+           they no longer lined up, at 16:9 a little, at 21:9 by a quarter of the view (2026-12-10, the user's state at
+           Dampe's). */
+        if (stay) cy = 0.f;
         /* up and down by its stack's middle (the smallest one round its middle) */
         static int own_up = -1;   /* PWR_ALBW_UI_OWN_UP=1: up and down by its own middle, as before (a test) */
         if (own_up < 0) own_up = getenv("PWR_ALBW_UI_OWN_UP") != NULL;
@@ -1480,7 +1495,7 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
             const float area = (s->x1 - s->x0) * (s->y1 - s->y0);
             if (cx >= s->x0 && cx <= s->x1 && own_y >= s->y0 && own_y <= s->y1 && area < best) { best = area; ux = (s->x0 + s->x1) * .5f; }
         }
-        if (!g_fi_replaying && ui_nnow < UI_BOXES) ui_now[ui_nnow++] = (UiBox){ x0, x1, y0, y1 };
+        if (!g_fi_replaying && ui_nnow < UI_BOXES) ui_now[ui_nnow++] = (UiBox){ x0, x1, y0, y1, ui_choice_plate() };
         grp_w = group_w;
     }
     {   /* "Show the HUD" off (albw/screen.cpp albw_hud_hidden: in play, no dialog): what goes to the view's sides, left out */

@@ -704,7 +704,8 @@ static int tex_upload_(Tex *t) {
             char key[16]; snprintf(key, sizeof key, "%08x", t->addr);
             static int seq;
             if (dl && (!strcmp(dl, "all") || strstr(dl, key)) && seq < (strcmp(dl, "all") ? 64 : 400)) {
-                char fn[64]; snprintf(fn, sizeof fn, "tex_%s_%02d.pam", key, seq++);
+                extern uint64_t albw_texture_new_hash(const uint8_t *level0, uint32_t w, uint32_t h, int fmt);   /* (its hash in the name: as packs and the badges name it) */
+                char fn[96]; snprintf(fn, sizeof fn, "tex_%s_%02d_%016llX_%u.pam", key, seq++, (unsigned long long)albw_texture_new_hash(g_mem + t->addr, t->w, t->h, t->fmt), (unsigned)t->fmt);
                 FILE *f = fopen(fn, "wb");
                 if (f) {
                     fprintf(f, "P7\nWIDTH %u\nHEIGHT %u\nDEPTH 4\nMAXVAL 255\nTUPLTYPE RGB_ALPHA\nENDHDR\n", t->w, t->h);

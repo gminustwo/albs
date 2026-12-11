@@ -312,6 +312,11 @@ constexpr Badge kBadges[] = {
     // the Quick Equip's "Select" bubble's Y: the letter alone (white, a dark edge), held turned and mirrored as the
     // Items cursor's (its Y showed whatever the pad, 2026-12-10, the user's clip at 44 s)
     {0x6B6822068B041961ull, 16, 16, 13, 1, {{G::Y, 8.0f, 8.0f, 4.5f, 1 + 4, 7.5f, false, {0.f, 0.f, 0.f, 0.f}, true}}},
+    // the Items screen's tutorial (the lamp just got: "press Y to equip it"): the Y slot's grey bowl with its letter cut
+    // in, and the small disc in the red ring that points at the item, held turned and mirrored as the plugs' (both still
+    // said Y on a PlayStation pad, 2026-12-10, the user's state)
+    {0x36C32D3B949F0D98ull, 32, 32, 13, 1, {{G::Y, 14.5f, 15.0f, 4.0f, 1 + 4, 5.5f}}},
+    {0x91CAF17998CE63B1ull, 16, 16, 13, 1, {{G::Y, 8.2f, 8.8f, 3.8f, 1 + 4, 5.2f}}},
 };
 constexpr int BadgeBase = 0x100;   // (albw_glyph_sheet's numbers for them: past the icon sheets')
 // The game's font sheet (font_glyphs.cpp): its spare cells drawn with the PlayStation symbols and the keys

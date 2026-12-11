@@ -1020,7 +1020,7 @@ void pica_overlay_transfer(uint32_t in, uint32_t in_dim, uint32_t out_dim) {
         } else if (h == 400 && top_fb_ok && cb == in && rec_ready_n && rec_ready_draws && fi_frame_hud()) {   /* the course's HUD too */
             if (hud_replay() && pica_vk_enabled()) pica_vk_flush();
         }
-        if (h == 400) ov_under_done[1] = 0;
+        if (h == 400) { extern void pica_top_dim_reset(int picture); ov_under_done[1] = 0; pica_top_dim_reset(1); }
         pthread_mutex_unlock(&P);
         return;
     }
@@ -1039,6 +1039,7 @@ void pica_overlay_transfer(uint32_t in, uint32_t in_dim, uint32_t out_dim) {
         }
         if (left_eye) { albw_overlay_menu_set(shown); hud_shown = hud; }
         ov_under_done[0] = 0;
+        { extern void pica_top_dim_reset(int picture); pica_top_dim_reset(0); }
         last_was_bottom = 0;
         rec_on = 1; rec_n = 0; rec_draws = 0;   /* the touch screen's writes come next (after the right eye's, if any) */
         touch_used = 0;

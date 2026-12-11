@@ -1092,6 +1092,13 @@ int pica_top_ui(void) {
    The HUD's corners stay apart (the coins and the time, the world map's course name, medals and lives), and so do the
    title's logo and its copyright line beside it; a line of text in the middle stays together. */
 unsigned g_pica_ui_frame;
+/* The top screen's dim drawn in the frame being drawn (pica_top_ui_scale): the game's frame's [0], frame interpolation's
+   picture's [1] (made between the game's draws); pica.c clears each as its frame is sent out. Paused over the Items or
+   Gear screen, the pause's window, drawn after it in the screen's middle, was placed as the description panel is, at
+   its side and smaller (2026-12-10, the user's zelda8.png; in play, zelda9.png, it is large in the middle): after the
+   dim, the middle is play's. */
+static int top_dim_seen[2];
+void pica_top_dim_reset(int picture) { top_dim_seen[picture ? 1 : 0] = 0; }
 static float hud_tr[4]; static unsigned hud_tr_frame = ~0u;   /* the HUD's upper-right group this frame (x0, x1, y0, y1 placed) */
 /* The port's HUD layout (albw/screen.cpp albw_hud_layout), from the frame before: the top of the lower left's pieces as
    the game places them (the energy gauge's, or the hearts' without it), their bottom, and their left and right edges
@@ -1310,6 +1317,14 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
         if (v->pos.w < w0) w0 = v->pos.w; if (v->pos.w > w1) w1 = v->pos.w;
     }
     if (!count || w1 > w0 * 1.15f) return 0;
+    {   /* the top screen's dim (the game's 8x8 black over the whole screen): what this frame draws after it is a window over
+           everything (the pause's), placed as in play (top_dim_seen; below, the Items and Gear screens' description) */
+        extern int g_fi_replaying;
+        if (count <= 6 && (R(0x080) & 1) && R(0x082) == 0x00080008u && (R(0x08E) & 15) == 10 && x0 <= -.99f && x1 >= .99f && y0 <= -.99f && y1 >= .99f) {
+            extern uint32_t pica_tex_key(void);
+            if (pica_tex_key() == 0xdc38d7a7u) top_dim_seen[g_fi_replaying ? 1 : 0] = 1;
+        }
+    }
     {   /* left out as albw/screen.cpp says, by its texture and box (the file select's ticker; the HUD with "Show the HUD"
            off): asked only while it may leave something out (the texture's key is a hash of it) */
         extern int albw_top_ui_hiding(void); extern int albw_top_ui_hidden(uint32_t key, float x0, float x1, float y0, float y1);
@@ -1575,7 +1590,7 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
                 if (place < 3) { if (at > -1e8f) *mox += ex - margin - at; }
                 else if (ll_bot < 1e8f) *mox += -ex + .044f * *msx - ll_bot;   /* (the hearts' bottom in play: 0.956 of the way down) */
                 if (place % 3 && hb_l > -1e8f && hb_r < 1e8f) *moy -= place % 3 == 2 ? hb_l + hb_r : (hb_l + hb_r) * .5f;
-            } else if (layout == 2 && cy >= -1.f / 3 && cy <= 1.f / 3) {   /* the Items and Gear screens' description */
+            } else if (layout == 2 && cy >= -1.f / 3 && cy <= 1.f / 3 && !top_dim_seen[g_fi_replaying ? 1 : 0]) {   /* the Items and Gear screens' description */
                 extern int albw_equip_panel(float *k, float *oy, float *ox);
                 float k = 1.f, oy = 0.f, ox = 0.f;
                 if (albw_equip_panel(&k, &oy, &ox)) { *msy = sy * k; *msx = sx * k; *moy = oy; *mox = ox; }

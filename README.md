@@ -164,7 +164,7 @@ browser and the logs folder beside it. Please check the open issues first, and r
 per issue. What to have at hand:
 
 - **The version**: at the bottom of the launcher's GAME tab and on the log's first line, e.g.
-  "A Link Between Screens 0.1.0". Newer versions may already fix it: the launcher offers updates.
+  "A Link Between Screens 0.0.1". Newer versions may already fix it: the launcher offers updates.
 - **Your game**: the USA or the European release (the log's `game:` line names it).
 - **What happened and where**: Hyrule or Lorule, the area or dungeon and its floor (or a menu,
   a cutscene, the launcher) and the moment, whether it happens every time, and how to get there.

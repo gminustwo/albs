@@ -25,5 +25,5 @@ body:
     id: version
     attributes:
       label: A Link Between Screens version
-      description: Shown at the bottom of the launcher's GAME tab, e.g. "A Link Between Screens 0.1.0".
-      placeholder: "0.1.0"
+      description: Shown at the bottom of the launcher's GAME tab, e.g. "A Link Between Screens 0.0.1".
+      placeholder: "0.0.1"

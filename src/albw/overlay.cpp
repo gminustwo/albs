@@ -2539,9 +2539,26 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                     Theme::Fade(Theme::Cyan, .45f * ease));
         ImGui::Dummy({0.f, 1.f});
     }
-    const std::string help = ButtonGlyphs::Keys(l.active ? "{MenuChoose} choose     {Tabs} tabs"
-                                                         : "{MenuChoose} choose     {MenuBack} back     {Tabs} tabs     {Close} close");
-    ImGui::TextDisabled("%s", help.c_str());
+    {   // the controls along the footer, fitted to the panel's width: narrower gaps, then smaller (a PlayStation pad's
+        // "Create + Options or F1 close" ran past the panel's edge at a 21:9 window's size, 2026-12-10, the user's clip)
+        const char* wide = l.active ? "{MenuChoose} choose     {Tabs} tabs"
+                                    : "{MenuChoose} choose     {MenuBack} back     {Tabs} tabs     {Close} close";
+        const char* narrow = l.active ? "{MenuChoose} choose   {Tabs} tabs"
+                                      : "{MenuChoose} choose   {MenuBack} back   {Tabs} tabs   {Close} close";
+        const float room = ImGui::GetContentRegionAvail().x;
+        std::string help = ButtonGlyphs::Keys(wide);
+        if (ImGui::CalcTextSize(help.c_str()).x > room) help = ButtonGlyphs::Keys(narrow);
+        const float width = ImGui::CalcTextSize(help.c_str()).x;
+        if (width <= room) {
+            ImGui::TextDisabled("%s", help.c_str());
+        } else {
+            const float k = std::max(.75f, room / width), size = ImGui::GetFontSize() * k;
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), size, {at.x, at.y + (ImGui::GetFontSize() - size) * .5f},
+                                                ImGui::GetColorU32(ImGuiCol_TextDisabled), help.c_str());
+            ImGui::Dummy({room, ImGui::GetFontSize()});
+        }
+    }
     ImGui::End();
     ImGui::PopStyleVar();
 

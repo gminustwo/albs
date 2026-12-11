@@ -1271,12 +1271,13 @@ int main(int argc, char **argv) {
                     reported = 1; fprintf(stderr, "hang: report at %.0f s (PWR_HANG_AT)\n", t - t0); k_hang_report(); gsp_hang_report();
                 }
                 static int quick_loaded;   /* PWR_QUICK_LOAD_AT=<s>: the quick state loaded at that run time (F8 without a keyboard: tests) */
-                if (getenv("PWR_QUICK_LOAD_AT") && !quick_loaded && t - t0 >= atof(getenv("PWR_QUICK_LOAD_AT"))) {
+                extern int pica_vk_starting(void);   /* (tests too wait for the renderer's shaders: state.c) */
+                if (getenv("PWR_QUICK_LOAD_AT") && !quick_loaded && t - t0 >= atof(getenv("PWR_QUICK_LOAD_AT")) && !pica_vk_starting()) {
                     extern void albw_state_quick_load(void); quick_loaded = 1; albw_state_quick_load();
                     extern void albw_test_mark_loaded(void); albw_test_mark_loaded();
                 }
                 static int quick_saved;   /* PWR_QUICK_SAVE_AT=<s>: the quick state saved at that run time (tests: a state made where a script stands) */
-                if (getenv("PWR_QUICK_SAVE_AT") && !quick_saved && t - t0 >= atof(getenv("PWR_QUICK_SAVE_AT"))) {
+                if (getenv("PWR_QUICK_SAVE_AT") && !quick_saved && t - t0 >= atof(getenv("PWR_QUICK_SAVE_AT")) && !pica_vk_starting()) {
                     extern void albw_state_quick_save(void); quick_saved = 1; albw_state_quick_save();
                 }
                 if (getenv("PWR_TEST_CRASH") && t - t0 >= atof(getenv("PWR_TEST_CRASH"))) {   /* a crash on purpose at that run time: the crash report's test */

@@ -26,8 +26,20 @@ body:
         - Windows (the release zip)
         - Steam Deck (the AppImage)
         - Linux desktop, x86_64 (the AppImage)
+        - macOS (Apple Silicon)
         - Android (the APK)
         - Built from source
+    validations:
+      required: true
+
+  - type: dropdown
+    id: game
+    attributes:
+      label: Your game
+      description: The session log names it too (the `game:` line near the start).
+      options:
+        - USA (CTR-P-BZLE)
+        - Europe (CTR-P-BZLP)
     validations:
       required: true
 
@@ -46,7 +58,7 @@ body:
       label: Where, and how to make it happen
       description: The place (Hyrule or Lorule, the area or dungeon and floor; or a menu, a cutscene, the launcher) and the moment. Does it happen every time? The steps to get there help a lot.
       placeholder: |
-        World 1-3, the moving blocks after the checkpoint flag. Every time.
+        Lorule, Swamp Palace, 1F: after raising the water with the lever, the screen goes black when I merge into the wall. Every time.
     validations:
       required: true
 
@@ -56,9 +68,10 @@ body:
       label: Session log (required)
       description: |
         **A bug report needs the log of the play session where the problem happened.** Every start of the game writes a new log, named by the date and time it started (`alinkbetweenscreens_2026-11-20_09-43-50.log`), and the newest 10 are kept. If you started the game again after the problem, the newest log is from that later start: pick the one from the session where it happened, by its date and time. Drag it into this box.
-        It's in the `logs` folder of your user folder (**Open the user folder** on the launcher's Game tab opens it):
+        It's in the `logs` folder of your user folder (**Open the user folder** in the launcher opens it):
         - **Windows**: `user\logs` next to `albs.exe` (or `%LOCALAPPDATA%\alinkbetweenscreens\user\logs` if that folder can't be written)
         - **Steam Deck / Linux**: `user/logs` beside the AppImage (or `~/.local/share/alinkbetweenscreens/user/logs` if that folder can't be written)
+        - **macOS**: `~/Library/Application Support/alinkbetweenscreens/user/logs` (or `user/logs` beside `alinkbetweenscreens.app` if you made a `user` folder there)
         - **Android**: `Android/data/io.github.gminustwo.albw/files/user/logs` (if the game didn't start at all, `launcher.log` in the `user` folder too)
 
         A later start writes a newer log and never overwrites this one. It lists your settings, your PC, the frame rate every 30 seconds, the places you went, and what the game was doing in a freeze or a crash. Your home folder is written as `%USERPROFILE%` or `~`, so you can attach it as it is.
@@ -84,7 +97,7 @@ body:
     attributes:
       label: Before you send it
       options:
-        - label: I'm playing my own decrypted dump of The Legend of Zelda: A Link Between Worlds (USA or Europe)
+        - label: "I'm playing my own decrypted dump of The Legend of Zelda: A Link Between Worlds (USA or Europe)"
           required: true
         - label: The log I attached is from the play session where the problem happened, not from a later start of the game (I checked its date and time)
           required: true

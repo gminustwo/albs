@@ -159,37 +159,43 @@ into the build that made them.
 
 ## Reporting a problem
 
-Open an issue on the [Issues](https://github.com/gminustwo/albs/issues/new/choose) page
-and pick **Bug report** (or **Feature request** for an idea): the form asks for what helps.
-Please check the open issues first, and report one problem per issue. The REPORT tab of the
-settings lists your session logs by date and time and opens the form. What to have at hand:
+Bugs go on [Issues](https://github.com/gminustwo/albs/issues/new/choose): pick **Bug report**, and
+the form asks for what helps. The **REPORT** tab, in the launcher or in the game's menu (F1 or
+Back + Start), lists your session logs by date and time, and its button opens the form in your
+browser and the logs folder beside it. Please check the open issues first, and report one problem
+per issue. What to have at hand:
 
-- **A Link Between Screens' version**: at the bottom of the launcher's GAME tab and on the log's first
-  line, e.g. "A Link Between Screens 0.1.0". Newer versions may already fix it: the launcher offers
-  updates.
+- **The version**: at the bottom of the launcher's GAME tab and on the log's first line, e.g.
+  "A Link Between Screens 0.1.0". Newer versions may already fix it: the launcher offers updates.
+- **Your game**: the USA or the European release (the log's `game:` line names it).
 - **What happened and where**: Hyrule or Lorule, the area or dungeon and its floor (or a menu,
   a cutscene, the launcher) and the moment, whether it happens every time, and how to get there.
 - **The session log (required)**: a bug report needs the log of the play session where the
-  problem happened. Every start writes a new one, named by the date and time it started
-  (`alinkbetweenscreens_2026-12-05_09-43-50.log`), and the newest 10 are kept, so a later start never
-  overwrites it: if you started the game again afterwards, pick the right one by its date
-  and time, and drag it into the issue. It's in the `logs` folder of your user folder
-  (**Open the user folder** in the launcher opens it):
+  problem happened. Every start of the game writes a new one, named by the date and time it
+  started (`alinkbetweenscreens_2026-12-05_09-43-50.log`), and the newest 10 are kept: a later
+  start writes a newer log and never overwrites this one. So if you started the game again
+  afterwards, the newest log is from that later start: pick the right one by its date and time,
+  and drag it into the issue. It's in the `logs` folder of your user folder (**Open the user
+  folder** in the launcher opens it):
   - Windows: `user\logs` next to `albs.exe` (or `%LOCALAPPDATA%\alinkbetweenscreens\user\logs` if
     that folder can't be written)
   - Steam Deck / Linux: `user/logs` beside the AppImage (or
     `~/.local/share/alinkbetweenscreens/user/logs` if that folder can't be written)
+  - macOS: `~/Library/Application Support/alinkbetweenscreens/user/logs` (or `user/logs` beside
+    `alinkbetweenscreens.app` if you made a `user` folder there)
   - Android: `Android/data/io.github.gminustwo.albw/files/user/logs` (over USB from a PC)
 
   It lists your settings, your PC, the frame rate every 30 seconds, where you were, and what
   the game was doing in a freeze or a crash. Your home folder is written as `%USERPROFILE%`
   or `~`, so you can attach it as it is.
-- **Your setup**: the controller (and whether you start A Link Between Screens from Steam), your display
-  and aspect ratio, the frame rate, a texture pack or mods if you use them, your PC's CPU and
-  graphics card.
+- **Your setup**: the controller (and whether you start A Link Between Screens from Steam), your
+  display and aspect ratio, the frame rate, a texture pack or mods if you use them, your PC's CPU
+  and graphics card.
 - **A screenshot or a short video** for anything you can see.
 
-Please report problems and ideas on Issues only.
+Ideas and feature requests go on
+[Discussions > Feature Requests](https://github.com/gminustwo/albs/discussions/categories/feature-requests)
+instead, where others can upvote them; if someone asked already, upvote theirs.
 
 ## How it works
 

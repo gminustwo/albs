@@ -188,7 +188,7 @@ code_done:;
     {   /* which game: its product code and region, title, version and code as loaded (the log's "game:" line) */
         char product[17]; memcpy(product, h + 0x150, 16); product[16] = 0;
         for (int i = 0; i < 16 && product[i]; i++) if (product[i] < 0x20 || product[i] > 0x7e) product[i] = '?';
-        const char r = strlen(product) >= 10 ? product[9] : 0;   /* CTR-P-A9AE: E USA, P Europe, J Japan... */
+        const char r = strlen(product) >= 10 ? product[9] : 0;   /* CTR-P-BZLE: E USA, P Europe, J Japan... */
         const char *region = r == 'E' ? "USA" : r == 'P' ? "Europe" : r == 'J' ? "Japan" : r == 'K' ? "Korea" : r == 'Z' ? "Europe (Z)" : "?";
         const char *file = strrchr(path, '/'), *bs = strrchr(path, '\\');
         if (bs && (!file || bs > file)) file = bs;

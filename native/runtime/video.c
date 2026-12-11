@@ -1732,7 +1732,10 @@ static void pad_describe(SDL_Joystick *j, int gyro, char *out, size_t n) {
     const unsigned vid = SDL_JoystickGetVendor(j), pid = SDL_JoystickGetProduct(j);
     const char *path = SDL_JoystickPath(j); char p[512] = "";
     if (path) { snprintf(p, sizeof p, "%s", path); for (char *c = p; *c; c++) *c = (char)toupper((unsigned char)*c); }
-    const char *how = vid == 0x28DE && pid == 0x11FF ? "Steam Input's virtual pad (the real one is behind Steam)"
+    /* (SDL names a Steam Input pad after the one behind it, from Steam's virtualgamepadinfo.txt: its ids are that pad's,
+       its path still Steam's virtual pad's, and its buttons are the Steam layout's: 2026-12-11, a Steam Controller's
+       Menu button sent RT, and Back + Start did nothing) */
+    const char *how = (vid == 0x28DE && pid == 0x11FF) || strstr(p, "VID_28DE&PID_11FF") ? "Steam Input's virtual pad (the real one is behind Steam; its buttons are the Steam layout's)"
                     : strstr(p, "{00001124-") || strstr(p, "BTHENUM") || strstr(p, "_VID&0002") ? "Bluetooth"
                     : strstr(p, "{00001812-") || strstr(p, "BTHLE") ? "Bluetooth LE"
                     : strstr(p, "XINPUT") ? "XInput (USB, Bluetooth or a receiver: Windows does not say)"

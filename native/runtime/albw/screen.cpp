@@ -451,11 +451,15 @@ constexpr uint32_t kItemBoard[2] = {0x0d887fcb, 0xbb842864};   // the Items scre
 // ...and a piece of the Items screen the player opens (83629260) the game's own showing of the board lacks: as an item
 // goes into it (the lamp, "Equip it on the Touch Screen"), the board alone with the item flying in, no X and Y slots
 constexpr uint32_t kItemsOpened = 0x83629260;
+// ...and the Gear screen's red board (its upper and lower halves, 64 x 64 ETC1A4 each): drawn from the screen's first frame,
+// a frame before the wood grain, when the board alone was taken for another menu and shown large in the view's middle
+// for that frame (2026-12-11, the user's clip at 7 s: LT, "it momentarily flashes the lower screen up")
+constexpr uint32_t kGearBoard[2] = {0x4b02e1f7, 0x4e9d139f};
 enum class Equip { None, Items, Gear };
 Equip EquipScreen() {
     if (FrameKind() != FrameMenu) return Equip::None;
     std::lock_guard<std::mutex> g(keys_lock);
-    if (HasKey(kGearWood)) return Equip::Gear;
+    if (HasKey(kGearWood) || (HasKey(kGearBoard[0]) && HasKey(kGearBoard[1]))) return Equip::Gear;
     if (HasKey(kItemPlate) && HasKey(kXYFrame)) return Equip::Items;
     if (HasKey(kItemBoard[0]) && HasKey(kItemBoard[1]) && HasKey(kItemsOpened)) return Equip::Items;   // (no items yet: its board alone)
     return Equip::None;

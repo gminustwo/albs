@@ -1252,7 +1252,21 @@ static void ui_frame_end(void) {   /* this frame's boxes -> groups (connected wh
    3DS's screen), the rest at the panel's own shape when that still reaches as far past the view's other edge as it
    reached past the screen's (at its own shape: a curtain's far edge, its teeth, stays out of sight), stretched as far as
    it must otherwise (a backdrop the size of the screen: across the whole view) */
+/* One past both of the screen's edges (a backdrop; a layer the game lays over its whole picture: A Link Between Worlds'
+   light over the field, two quads with the world's camera, one 27 screens across): each overhang at the panel's own
+   shape, the screen's part across the view. Which edge was nearer decided its place, and a layer centered on the screen
+   is nearer neither: the choice flipped on a hair of rounding or of the camera's drift as Link moved a little, and the
+   layer jumped from one side to the other and back, a flicker over the ground and the trees (2026-12-10, the user's clip
+   at 3:36: two fifths of the screen at 16:9, more in wider views). The same as keeping the nearer edge the moment one
+   edge is at the screen's, so a curtain sweeping past it goes on smoothly. PWR_PANEL_EDGE=1: as before (a test). */
 static void panel_axis(float lo, float hi, float squeeze, float *scale, float *off, float *anchor) {
+    static int edge = -1; if (edge < 0) edge = getenv("PWR_PANEL_EDGE") != NULL;
+    if (!edge && lo <= -1.f && hi >= 1.f && hi - lo > 2.f) {
+        const float s = (2.f + (hi - lo - 2.f) * squeeze) / (hi - lo);
+        *scale = s; *off = 1.f + (hi - 1.f) * squeeze - hi * s;
+        *anchor = s < 1.f ? *off / (1.f - s) : (lo + hi) * .5f;   /* (the point it is scaled about) */
+        return;
+    }
     float a, f, e;   /* the edge kept, the far edge, the screen's edge on the far side */
     if (lo + 1.f >= 1.f - hi) { a = lo; f = hi; e = 1.f; } else { a = hi; f = lo; e = -1.f; }
     float s = (e - a + (f - e) * squeeze) / (f - a);
@@ -1591,6 +1605,47 @@ static void job_raster(int id, int n) {
    shaded on the CPU (shaded != 0). PWR_DRAWDBG_BOX=1: one `box:` line per draw (needs PWR_VK_CPU_VS=1). PWR_DRAWDBG_TEX=<hex va>[-<hex va>]: only draws sampling a texture at that address (range) on unit 0, 1 or 2 */
 static int force_dd;   /* PWR_SKIP_DUMP: print the draws PWR_SKIP selects (once, in one frame) instead of dropping them */
 static void draw_debug(uint32_t n, int topo, const uint32_t *idx, int shaded) {
+    {   /* PWR_FRAMESIG=1 (a test): one line per top-screen frame, each draw as <target>/<shader entry>/<texture 0>/<count>/
+           then hashes of its float uniforms, its texture and combiner registers, all its registers, the lighting and fog
+           LUTs, and the vertices it reads: what of the game's commands changes from frame to frame (2026-12-10: in a
+           flicker, nothing did, and the renderer's placement did) */
+        static int on = -1; if (on < 0) on = getenv("PWR_FRAMESIG") != NULL;
+        if (on) {
+            extern unsigned g_gsp_top_swaps;
+            static unsigned frame = ~0u; static char line[32768]; static size_t len;
+            if (frame != g_gsp_top_swaps) {
+                if (len) fprintf(stderr, "framesig %u:%s\n", frame, line);
+                frame = g_gsp_top_swaps; len = 0; line[0] = 0;
+            }
+            uint32_t hu = 2166136261u, hr = 2166136261u;
+            const uint8_t *u = (const uint8_t *)pica_vs_cf;
+            for (size_t i = 0; i < sizeof pica_vs_cf; i++) hu = (hu ^ u[i]) * 16777619u;
+            static const uint16_t regs[] = { 0x080, 0x081, 0x082, 0x083, 0x085, 0x08E, 0x092, 0x095, 0x09A, 0x09D, 0x0C0, 0x0C1, 0x0C2, 0x0C3, 0x0C8, 0x0C9, 0x0CA, 0x0CB, 0x100, 0x101 };
+            for (size_t i = 0; i < sizeof regs / sizeof regs[0]; i++) { const uint32_t v = R(regs[i]); for (int k = 0; k < 4; k++) hr = (hr ^ ((v >> (8 * k)) & 0xff)) * 16777619u; }
+            uint32_t hall = 2166136261u, hlut = 2166136261u;   /* (every register but the vertex buffers' and the command buffer's; the LUTs) */
+            for (uint32_t r = 0x040; r < 0x200; r++) { const uint32_t v = R(r); for (int k = 0; k < 4; k++) hall = (hall ^ ((v >> (8 * k)) & 0xff)) * 16777619u; }
+            { const uint8_t *l = (const uint8_t *)light_lut; for (size_t i = 0; i < sizeof light_lut; i++) hlut = (hlut ^ l[i]) * 16777619u;
+              l = (const uint8_t *)fog_lut; for (size_t i = 0; i < sizeof fog_lut; i++) hlut = (hlut ^ l[i]) * 16777619u; }
+            uint32_t hv = 2166136261u;   /* the vertices it reads (buffers 0-2) and where from */
+            for (int vb = 0; vb < 3; vb++) {
+                const uint32_t stride = (R(0x205 + 3 * vb) >> 16) & 0xff, vbase = vtx_va(R(0x203 + 3 * vb));
+                hv = (hv ^ vbase) * 16777619u;
+                if (stride && R(0x203 + 3 * vb)) for (uint32_t i = 0; i < nvlist; i++) for (uint32_t k = 0; k < stride; k++) hv = (hv ^ rd8(vbase + vlist_index[i] * stride + k)) * 16777619u;
+            }
+            if (len + 80 < sizeof line)
+                len += (size_t)snprintf(line + len, sizeof line - len, " %x/%x/%x/%u/%08x/%08x/%08x/%08x/%08x", (cbuf >> 12) & 0xfff, R(0x2BA) & 0xffff,
+                                        pa_to_va(R(0x085) << 3), n, hu, hr, hall, hlut, hv);
+            static long ue = -2, un;   /* PWR_FRAMESIG_UNI=<hex entry>,<count>: that draw's float uniforms and textures, once a frame */
+            if (ue == -2) { const char *e = getenv("PWR_FRAMESIG_UNI"); ue = -1; if (e) { ue = strtol(e, NULL, 16); const char *c = strchr(e, ','); un = c ? atol(c + 1) : 0; } }
+            static unsigned uframe = ~0u;
+            if (ue >= 0 && (long)(R(0x2BA) & 0xffff) == ue && (long)n == un && uframe != g_gsp_top_swaps) {
+                uframe = g_gsp_top_swaps;
+                fprintf(stderr, "frameuni %u: tex %08x %08x %08x", uframe, pa_to_va(R(0x085) << 3), pa_to_va(R(0x095) << 3), pa_to_va(R(0x09D) << 3));
+                for (int i = 0; i < 96; i++) fprintf(stderr, " c%d=%g,%g,%g,%g", i, pica_vs_cf[i].x, pica_vs_cf[i].y, pica_vs_cf[i].z, pica_vs_cf[i].w);
+                fputc('\n', stderr);
+            }
+        }
+    }
     static int stat = -1;   /* PWR_DRAWSTAT=1 (a test): every 0.1 s, the draws since by target, vertex shader entry and geometry stage */
     if (stat < 0) stat = getenv("PWR_DRAWSTAT") != NULL;
     if (stat) {

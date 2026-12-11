@@ -2129,7 +2129,7 @@ static void dump_write(float paper, float peak, float knee, float desat) {   /* 
         if (hold == -2) { const char *e = getenv("PWR_HDR_DUMP_HOLD"); hold = e ? atol(e) : 0; }
         if (hold > 0) {
             if (!kept) { kw = target.w; kh = target.h; kept = malloc(one * (size_t)hold); if (!kept) { hold = 0; return; } }
-            if (nk == 0) { extern volatile unsigned g_fi_pictures; fprintf(stderr, "video: PWR_HDR_DUMP_HOLD: the first picture kept follows interpolated picture %u\n", g_fi_pictures); }
+            if (nk == 0) { extern volatile unsigned g_fi_pictures; extern unsigned g_gsp_top_swaps; fprintf(stderr, "video: PWR_HDR_DUMP_HOLD: the first picture kept follows interpolated picture %u (top-screen frame %u)\n", g_fi_pictures, g_gsp_top_swaps); }
             if (nk < hold && target.w == kw && target.h == kh) memcpy(kept + one * (size_t)nk++, dump_ptr, one);
             if (nk == hold) {
                 for (int i = 0; i < nk; i++) {

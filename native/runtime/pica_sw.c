@@ -1850,9 +1850,11 @@ static int screen_quad_probe(void) {
                     if (v->pos.w < w0) w0 = v->pos.w; if (v->pos.w > w1) w1 = v->pos.w;
                 }
                 extern uint32_t pica_tex_key(void);
-                fprintf(stderr, "sqprobe: vs %x tex %08x key %08x %ux%u fmt %u, %u vertices (%d behind), x %.3f..%.3f y %.3f..%.3f w %.2f..%.2f, depth %u blend %08x cb %08x\n",
+                fprintf(stderr, "sqprobe: vs %x tex %08x key %08x %ux%u fmt %u, %u vertices (%d behind), x %.3f..%.3f y %.3f..%.3f w %.2f..%.2f, depth %u blend %08x cb %08x param %08x lod %08x units %x (0x080 %08x); 1: %08x %ux%u fmt %u param %08x lod %08x; 2: %08x %ux%u fmt %u param %08x lod %08x\n",
                         R(0x2BA) & 0xffff, R(0x085) << 3, (R(0x080) & 1) ? pica_tex_key() : 0u, R(0x082) >> 16, R(0x082) & 0xffff, R(0x08E) & 15, nvlist, bad,
-                        x0, x1, y0, y1, w0, w1, R(0x107) & 1, R(0x101), (R(0x11D) & 0x0fffffffu) << 3);
+                        x0, x1, y0, y1, w0, w1, R(0x107) & 1, R(0x101), (R(0x11D) & 0x0fffffffu) << 3, R(0x083), R(0x084), R(0x080) & 7, R(0x080),
+                        R(0x095) << 3, R(0x092) >> 16, R(0x092) & 0xffff, R(0x096) & 15, R(0x093), R(0x094),
+                        R(0x09D) << 3, R(0x09A) >> 16, R(0x09A) & 0xffff, R(0x09E) & 15, R(0x09B), R(0x09C));
             }
         }
     }

@@ -300,7 +300,15 @@ bool cmp_func(uint f, float a, float b) {
 void main() {
     uint tex_en = SC_ON != 0u ? SC_TEXEN : R(0x080u);
     vec4 tex[3] = vec4[3](vec4(0, 0, 0, 1), vec4(0, 0, 0, 1), vec4(0, 0, 0, 1));
-    if ((tex_en & 1u) != 0u) tex[0] = sample_unit(0, v_uv01.xy);
+    // unit 0's projected type (0x083 bits 28-30 = 3, Projection2D): its coordinates divided by texcoord0's w first. A Link
+    // Between Worlds' fissure swirl (between Hyrule and Lorule) maps its 256x256 pattern so about the camera: sampled
+    // straight, it repeated many times over the view, a grid of small dark marks over the wall as the crossing ended
+    // (2026-12-10, the user's clip at 3 and 8 s; Azahar's shows the wall smeared smoothly)
+    if ((tex_en & 1u) != 0u) {
+        vec2 uv0 = v_uv01.xy;
+        if (((R(0x083u) >> 28) & 7u) == 3u && v_uv2tw.z != 0.0) uv0 /= v_uv2tw.z;
+        tex[0] = sample_unit(0, uv0);
+    }
     if ((tex_en & 2u) != 0u) tex[1] = sample_unit(1, v_uv01.zw);
     if ((tex_en & 4u) != 0u) tex[2] = sample_unit(2, ((tex_en >> 13) & 1u) != 0u ? v_uv01.zw : v_uv2tw.xy);
     vec4 lp = vec4(0), ls = vec4(0);

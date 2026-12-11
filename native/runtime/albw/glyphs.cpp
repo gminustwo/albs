@@ -334,6 +334,38 @@ void BadgeMark(u32 face, u32& symbol, char& letter) {
     } else if (dev == G::Keyboard) letter = G::LetterOf(G::letters.load(), face);
 }
 
+// what the L or R button (0, 1) shows: the bound button's PlayStation symbol (a face button), or its name in up to two
+// letters or digits (an Xbox pad's LB, RB, LT, RT, a PlayStation pad's L1, R1, L2, R2, a Nintendo pad's ZL, ZR, a face
+// button's letter, the keyboard's key); false: the game's own (a Nintendo pad's L and R, a longer name)
+bool ShoulderMark(int which, char text[3], u32& symbol) {
+    text[0] = 0; symbol = 0;
+    static const char* test = std::getenv("PWR_ALBW_BADGE_TEST");   // (a test: that letter in every badge)
+    if (test && *test) { text[0] = *test; text[1] = 0; return true; }
+    const u32 dev = G::device.load(std::memory_order_relaxed);
+    if (dev == G::Keyboard) {
+        const char c = static_cast<char>(G::shoulder_letters.load() >> (which * 8) & 0xFF);
+        if (!c) return false;
+        text[0] = c; text[1] = 0;
+        return true;
+    }
+    if (dev != G::Xbox && dev != G::PlayStation && dev != G::Nintendo) return false;
+    const int b = input_pad_bound(C_L + which, 0);
+    if (b >= SDL_CONTROLLER_BUTTON_A && b <= SDL_CONTROLLER_BUTTON_Y) {
+        static const u32 ps[4] = {G::Cross, G::Circle, G::Square, G::Triangle};
+        if (dev == G::PlayStation) { symbol = ps[b]; return true; }
+        text[0] = (dev == G::Xbox ? "ABXY" : "BAYX")[b]; text[1] = 0;
+        return true;
+    }
+    const char* l = b >= 0 ? Label(b) : "";
+    const std::size_t n = std::strlen(l);
+    if (!n || n > 2) return false;
+    for (std::size_t i = 0; i < n; i++)
+        if (!((l[i] >= 'A' && l[i] <= 'Z') || (l[i] >= '0' && l[i] <= '9'))) return false;
+    if (dev == G::Nintendo && !std::strcmp(l, which ? "R" : "L")) return false;   // (the game's own)
+    std::memcpy(text, l, n + 1);
+    return true;
+}
+
 void PatchBadge(const Badge& b, uint8_t* rgba, uint32_t w, uint32_t h) {
     if (w % b.w || h % b.h || w / b.w != h / b.h || !w) return;
     const float k = static_cast<float>(w / b.w);   // (a pack's: a whole multiple)
@@ -455,6 +487,127 @@ void PatchBadge(const Badge& b, uint8_t* rgba, uint32_t w, uint32_t h) {
     }
 }
 
+// ---- The file select's delete prompt: the buttons to hold, X, L and R, as three icons of their own (white strokes, the
+// edges soft: a ring with the 3DS's X cross in it, and a box with a letter); they light up as each is held. The frame
+// stays; the mark inside is cleared and drawn again in the same white for the device: the button the 3DS's X is bound
+// to (its PlayStation symbol, its letter, the key's), the shoulders' names (L1, LB, a key's letter). On a PlayStation
+// pad the 3DS's X cross read as Cross, the bottom button, where the button is Triangle (2026-12-10, the user: "it still
+// says hold X, L, R for my playstation controller"). Each texture holds its icon turned a quarter (the L reads as a
+// gamma): the mark is turned as the badges' are. Held, each shows a glow behind it, a texture of its own (the icon's
+// strokes with a soft halo, 4 pixels): drawn again the same way, the new mark with a halo, and the frame's halo inside
+// it drawn again from the frame's inner edge (the old mark's halo met it there: its traces stayed).
+// what: 0-3 a face, 4 L, 5 R; the inside cleared: the ring's (radius) or the box's; the mark's half height; the turn;
+// the halo (a glow's)
+struct Outline { u64 hash; u32 w, h; int fmt; int what; float cx, cy, ring; float box[4]; float half; int turn; float halo; };
+constexpr Outline kOutlines[] = {
+    {0x4D30357662044797ull, 64, 64, 9, G::X, 40.5f, 24.0f, 13.2f, {0.f, 0.f, 0.f, 0.f}, 8.5f, 3, 0.f},
+    {0xE0497D6DD625A22Full, 64, 64, 9, 4, 40.5f, 24.0f, 0.f, {29.f, 12.f, 53.f, 37.f}, 9.5f, 3, 0.f},
+    {0xB2DF87916FA2C729ull, 64, 64, 9, 5, 40.5f, 24.0f, 0.f, {29.f, 12.f, 53.f, 37.f}, 9.5f, 3, 0.f},
+    // their glows (X's and R's only alpha: A4)
+    // their glows (X's and R's only alpha: A4): the frame's glow whole a pixel past the part cleared (measured: the ring's
+    // from radius 15, the boxes' within x 26.6..54.7, y 10.7..38.6), fading inward over 4 pixels
+    {0x8A7A2D3C0BBD36E0ull, 64, 64, 11, G::X, 40.5f, 24.0f, 14.0f, {0.f, 0.f, 0.f, 0.f}, 8.5f, 3, 4.5f},
+    {0xC41CF54484BABBD2ull, 64, 64, 9, 4, 40.5f, 24.0f, 0.f, {27.6f, 11.7f, 53.7f, 37.6f}, 9.5f, 3, 4.5f},
+    {0x5AA1B4F6602B26AEull, 64, 64, 11, 5, 40.5f, 24.0f, 0.f, {27.6f, 11.7f, 53.7f, 37.6f}, 9.5f, 3, 4.5f},
+};
+constexpr int OutlineBase = 0x180;
+
+void PatchOutline(const Outline& o, uint8_t* rgba, uint32_t w, uint32_t h) {
+    if (w % o.w || h % o.h || w / o.w != h / o.h || !w) return;
+    u32 symbol = 0;
+    char text[3] = {};
+    if (o.what < 4) { char letter; BadgeMark(static_cast<u32>(o.what), symbol, letter); text[0] = letter; text[1] = 0; }
+    else ShoulderMark(o.what - 4, text, symbol);
+    const std::size_t nch = std::strlen(text);
+    if (!symbol && !nch) return;
+    for (std::size_t i = 0; i < nch; i++) if (G::LetterStrokes(text[i]).empty()) return;
+    const float k = static_cast<float>(w / o.w);
+    const auto px = [&](int x, int y) { return rgba + (static_cast<std::size_t>(h - 1 - static_cast<uint32_t>(y)) * w + static_cast<uint32_t>(x)) * 4; };
+    const float cx = o.cx * k, cy = o.cy * k, hs = o.half * k;
+    const auto inside = [&](float x, float y) {
+        if (o.ring > 0.f) return std::hypot(x - cx, y - cy) < o.ring * k;
+        return x >= o.box[0] * k && x < o.box[2] * k && y >= o.box[1] * k && y < o.box[3] * k;
+    };
+    // the strokes: as wide as the game's (two letters narrower), a unit of the stroke font's 4 x 6 grid fitted across
+    const float wide = (nch > 1 ? .17f : .22f) * hs;
+    const float unit = nch > 1 ? std::min(2.f * hs / 6.f, 2.f * hs * 1.05f / (4.f * nch + 1.3f * (nch - 1)) ) : 2.f * hs / 6.f;
+    const float total = nch ? (4.f * nch + 1.3f * (nch - 1)) * unit : 0.f;
+    const auto seg = [](float qx, float qy, float ax, float ay, float bx, float by) {
+        const float dx = bx - ax, dy = by - ay, t = std::clamp(((qx - ax) * dx + (qy - ay) * dy) / (dx * dx + dy * dy), 0.f, 1.f);
+        return std::hypot(qx - ax - t * dx, qy - ay - t * dy);
+    };
+    const auto distance = [&](float qx, float qy) {
+        for (int q = 0; q < (o.turn & 3); q++) { const float dx = qx - cx, dy = qy - cy; qx = cx - dy; qy = cy + dx; }
+        if (o.turn & 4) qx = 2.f * cx - qx;
+        if (nch) {
+            float best = 1e9f;
+            for (std::size_t c = 0; c < nch; c++) {
+                const std::vector<float>& st = G::LetterStrokes(text[c]);
+                const float lx = cx - total * .5f + static_cast<float>(c) * 5.3f * unit, ly = cy - 3.f * unit;
+                for (std::size_t j = 0; j + 3 < st.size(); j += 2) {
+                    if (st[j] < 0.f) { j -= 1; continue; }
+                    if (st[j + 2] < 0.f) { j += 1; continue; }
+                    best = std::min(best, seg(qx, qy, lx + st[j] * unit, ly + st[j + 1] * unit, lx + st[j + 2] * unit, ly + st[j + 3] * unit));
+                }
+            }
+            return best;
+        }
+        const float a = hs * .72f;
+        switch (symbol) {
+        case G::Cross: return std::min(seg(qx, qy, cx - a, cy - a, cx + a, cy + a), seg(qx, qy, cx - a, cy + a, cx + a, cy - a));
+        case G::Circle: return std::fabs(std::hypot(qx - cx, qy - cy) - hs * .72f);
+        case G::Square: {
+            const float q = hs * .64f;
+            return std::min({seg(qx, qy, cx - q, cy - q, cx + q, cy - q), seg(qx, qy, cx + q, cy - q, cx + q, cy + q),
+                             seg(qx, qy, cx + q, cy + q, cx - q, cy + q), seg(qx, qy, cx - q, cy + q, cx - q, cy - q)});
+        }
+        default: {   // Triangle, point up
+            const float r = hs * .86f, ty = cy + hs * .1f;
+            const float ax = cx, ay = ty - r, bx = cx + r * .866f, by = ty + r * .5f, ex = cx - r * .866f, ey = ty + r * .5f;
+            return std::min({seg(qx, qy, ax, ay, bx, by), seg(qx, qy, bx, by, ex, ey), seg(qx, qy, ex, ey, ax, ay)});
+        }
+        }
+    };
+    const float halo = o.halo * k;
+    const int reach = static_cast<int>(std::ceil((o.ring > 0.f ? o.ring : std::max(o.box[2] - o.box[0], o.box[3] - o.box[1])) * k + halo));
+    const int x0 = std::max(0, static_cast<int>(cx) - reach), x1 = std::min(static_cast<int>(w) - 1, static_cast<int>(cx) + reach);
+    const int y0 = std::max(0, static_cast<int>(cy) - reach), y1 = std::min(static_cast<int>(h) - 1, static_cast<int>(cy) + reach);
+    uint8_t ink[3] = {255, 255, 255};   // the strokes' color: the texture's most opaque pixel's (an A4 glow has none of its own)
+    {
+        int best = -1;
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++) if (px(x, y)[3] > best) { best = px(x, y)[3]; std::memcpy(ink, px(x, y), 3); }
+    }
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++) {
+            const bool in = inside(x + .5f, y + .5f);
+            if (!in && halo <= 0.f) continue;
+            float cover = 0.f;   // 4 x 4 samples a pixel, the edge softened over half a pixel as the game's, or the halo
+            for (int j = 0; j < 4; j++)
+                for (int m = 0; m < 4; m++) {
+                    const float d = distance(x + (m + .5f) / 4.f, y + (j + .5f) / 4.f);
+                    const float mh = nch > 1 ? halo * .75f : halo;   // (two letters: thinner strokes, a halo to match)
+                    const float c = halo > 0.f ? std::pow(std::clamp((wide + mh - d) / mh, 0.f, 1.f), 1.5f)
+                                               : std::clamp((wide - d) / (.5f * k) + .5f, 0.f, 1.f);
+                    cover += c / 16.f;
+                }
+            if (in && halo > 0.f) {   // (the frame's halo inward: by the distance to its inner edge, a pixel past the cleared part)
+                const float fx = x + .5f, fy = y + .5f;
+                const float edge = o.ring > 0.f ? (o.ring + 1.f) * k - std::hypot(fx - cx, fy - cy)
+                                                : std::min({fx - (o.box[0] - 1.f) * k, (o.box[2] + 1.f) * k - fx, fy - (o.box[1] - 1.f) * k, (o.box[3] + 1.f) * k - fy});
+                cover = std::max(cover, std::pow(std::clamp((halo - edge) / halo, 0.f, 1.f), 1.5f));
+            }
+            uint8_t* p = px(x, y);
+            const int a = static_cast<int>(std::lround(255.f * cover));
+            // (the color as the game's textures have it: an icon's the strokes' where nearly opaque, black at the soft
+            // edges and where clear (the icon dimmed after a press showed its color where its alpha was 0: the mark hidden
+            // in white); a glow's its color throughout)
+            const auto put = [&] { if (halo > 0.f || a >= 0xF0) std::memcpy(p, ink, 3); else p[0] = p[1] = p[2] = 0; p[3] = static_cast<uint8_t>(a); };
+            if (in) put();   // (the inside: cleared, the new mark)
+            else if (a > p[3]) put();   // (a halo reaching out: over the frame's)
+        }
+}
+
 // pica_vk.c: whether a texture is one of the game's icon sheets (1-3) or its button badges (BadgeBase + i), 0 if not;
 // by its size, format and the CityHash64 of its bytes (only computed for the sheets' sizes). PWR_ALBW_TRACE lists the
 // hashes of textures of a sheet's size that are not it (a sheet of another release).
@@ -462,6 +615,21 @@ extern "C" int albw_glyph_sheet(const uint8_t* level0, uint32_t w, uint32_t h, i
     static const int bits[16] = {32, 24, 16, 16, 16, 16, 16, 8, 8, 8, 4, 4, 4, 8, 0, 0};
     static const bool trace = std::getenv("PWR_ALBW_TRACE") != nullptr;
     if (albw_font_sheet(level0, w, h, fmt)) return FontSheet;
+    {   /* PWR_ALBW_TEXHASH=<w>x<h>:<format> (a test): each texture of that size and format once, its hash (as packs name
+           it), and its bytes in texhash_<hash>.bin in the working folder, to tell icons apart for the tables here */
+        static int tw = -2, th, tf;
+        if (tw == -2) { tw = -1; if (const char* e = std::getenv("PWR_ALBW_TEXHASH")) std::sscanf(e, "%dx%d:%d", &tw, &th, &tf); }
+        if (tw > 0 && static_cast<int>(w) == tw && static_cast<int>(h) == th && fmt == tf) {
+            const u64 hh = Common::CityHash64(reinterpret_cast<const char*>(level0), std::size_t{w} * h * bits[fmt & 15] / 8);
+            static u64 seen[64]; static int ns; bool dup = false; for (int i = 0; i < ns; i++) dup |= seen[i] == hh;
+            if (!dup && ns < 64) {
+                seen[ns++] = hh;
+                std::fprintf(stderr, "texhash: %ux%u fmt %d %016llx\n", w, h, fmt, static_cast<unsigned long long>(hh));
+                char fn[64]; std::snprintf(fn, sizeof fn, "texhash_%016llx.bin", static_cast<unsigned long long>(hh));   // (its bytes)
+                if (FILE* f = std::fopen(fn, "wb")) { std::fwrite(level0, 1, std::size_t{w} * h * bits[fmt & 15] / 8, f); std::fclose(f); }
+            }
+        }
+    }
     for (std::size_t i = 0; i < sizeof kBadges / sizeof kBadges[0]; ++i) {
         const Badge& b = kBadges[i];
         if (w != b.w || h != b.h || fmt != b.fmt) continue;
@@ -469,6 +637,15 @@ extern "C" int albw_glyph_sheet(const uint8_t* level0, uint32_t w, uint32_t h, i
             static unsigned told;
             if (!(told >> i & 1)) { told |= 1u << i; std::fprintf(stderr, "albw: button badge %zu (%016llx) found: drawn for the device\n", i, static_cast<unsigned long long>(b.hash)); }
             return BadgeBase + static_cast<int>(i);
+        }
+    }
+    for (std::size_t i = 0; i < sizeof kOutlines / sizeof kOutlines[0]; ++i) {
+        const Outline& o = kOutlines[i];
+        if (w != o.w || h != o.h || fmt != o.fmt) continue;
+        if (Common::CityHash64(reinterpret_cast<const char*>(level0), std::size_t{w} * h * bits[fmt & 15] / 8) == o.hash) {
+            static unsigned told;
+            if (!(told >> i & 1)) { told |= 1u << i; std::fprintf(stderr, "albw: button icon %zu (%016llx) found: drawn for the device\n", i, static_cast<unsigned long long>(o.hash)); }
+            return OutlineBase + static_cast<int>(i);
         }
     }
     for (std::size_t i = 0; i < G::Sheets.size(); ++i) {
@@ -490,6 +667,10 @@ extern "C" void albw_glyph_patch(int sheet, uint8_t* rgba, uint32_t w, uint32_t 
     if (sheet == FontSheet) { albw_font_sheet_patch(rgba, w, h); return; }
     if (sheet >= BadgeBase && sheet < BadgeBase + static_cast<int>(sizeof kBadges / sizeof kBadges[0])) {
         PatchBadge(kBadges[sheet - BadgeBase], rgba, w, h);
+        return;
+    }
+    if (sheet >= OutlineBase && sheet < OutlineBase + static_cast<int>(sizeof kOutlines / sizeof kOutlines[0])) {
+        PatchOutline(kOutlines[sheet - OutlineBase], rgba, w, h);
         return;
     }
     if (sheet < 1 || sheet > static_cast<int>(G::Sheets.size())) return;
@@ -535,3 +716,11 @@ extern "C" int albw_glyph_play_face(int control, int* pad_button) {
     return -1;
 }
 extern "C" const char* albw_pad_label(int button) { return Label(button); }
+// font_glyphs.cpp: what the font's L and R glyphs (0, 1) show (ShoulderMark): 1 with text (up to 2 characters) or a
+// PlayStation symbol (G::Symbol), 0 for the game's own
+extern "C" int albw_shoulder_mark(int which, char* text, unsigned* symbol) {
+    char t[3]; u32 sym = 0;
+    if (!ShoulderMark(which, t, sym)) { text[0] = 0; *symbol = 0; return 0; }
+    std::memcpy(text, t, 3); *symbol = sym;
+    return 1;
+}

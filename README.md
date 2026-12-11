@@ -100,7 +100,8 @@ The Japanese release is not supported yet: the launcher says so when it sees it.
 In menus, an Xbox or PlayStation controller chooses with its bottom button (A, Cross) and goes
 back with its right one; in play its buttons keep the game's layout by position. The game's own
 button symbols follow the device and the bindings, in its text and on the X and Y badges of the
-map and Items screens: an Xbox controller's letters (in play the game's A is its B), a
+map and Items screens, and the file delete prompt names its X, L and R the same way (L1 and R1,
+LB and RB, or the keys): an Xbox controller's letters (in play the game's A is its B), a
 PlayStation controller's symbols, or the keyboard's keys. With a texture pack the pack's font
 stays (the symbols are drawn into it). A Nintendo
 layout for menus, rebinding every control, the trigger press point, the stick's dead zone

@@ -503,6 +503,7 @@ bool BellMoved() {
 // they fit at 55% (16:9 at full size fits them at 65%), the menu stays in the middle over the panel.
 constexpr float kPanelY0 = -.878f, kPanelY1 = .828f, kPanelX0 = -.499f, kPanelX1 = .981f;
 constexpr float kSplitMargin = 8.f;   // top-screen buffer pixels along its 400 (the view's width)
+float PlaceHeight(int place);          // (below: how tall the HUD's pieces in a place stack, clip units)
 struct Split { int side; float s; };  // side 1: the menu at the left (Gear), -1: at the right (Items), 0: not split
 Split EquipSplit() {
     static const bool off = std::getenv("PWR_ALBW_NO_SPLIT") != nullptr;   // (a test: as before)
@@ -530,8 +531,10 @@ extern "C" int albw_equip_panel(float* k, float* oy, float* ox) {
     const float bar_top = (place[0] + (240.f - 212.f) * place[2]) / 120.f - 1.f;   // (the Close bar's top: touch line 212)
     const float floor_x = bar_top + 6.f / 120.f;
     float ceil_x = 1.f - 4.f / 120.f;
-    if (sp.side < 0 && P::hearts_top.load(std::memory_order_relaxed))
-        ceil_x -= 8.f / 120.f + .83f * std::clamp(P::hearts_size.load(std::memory_order_relaxed), .5f, 1.f);   // (the gauge's height)
+    if (sp.side < 0) {   // (on the Items screen, under what the HUD's upper left holds: by default the hearts and the gauge)
+        const float held = PlaceHeight(P::HudTopLeft);
+        if (held > 0.f) ceil_x -= held + 4.f / 120.f;
+    }
     const float h = (kPanelX1 - kPanelX0) * sx, cx = (kPanelX0 + kPanelX1) * .5f, cy = (kPanelY0 + kPanelY1) * .5f;
     // Gear: the description smaller beside the menu, a gap between, and up and down in the view's middle (at the right
     // edge, it sat far from the middle of the view: 2026-12-10, the user); Items: at the left edge, under the hearts
@@ -792,12 +795,48 @@ extern "C" int albw_overlay_focus_ring(float ring[3]) {
 namespace {
 constexpr uint32_t kRupeeIcon = 0xf897ddec, kDim = 0xdc38d7a7;
 constexpr float kHudPx = 19.f, kHudBottom = 4.f, kHudSide = 9.f;   // the group's box (its glyphs' padding in it: the digits as tall as the hearts) and margins (top-screen pixels)
+// The HUD's places (the HUD tab's grid, P::hud_place): pieces in one place stack from the view's edge in HudPiece order,
+// each by the height it last had (clip units, up the view), noted as it is placed (pica_sw.c the hearts and the
+// counters, albw_hud_anchor the rupees and the items); one not placed for a quarter second is not there (the counters
+// come and go; the items are not drawn behind the Items screen)
+constexpr float kStackGap = 5.f / 120.f;
+std::atomic<float> piece_h[P::HudPieces];
+std::atomic<double> piece_at[P::HudPieces];
+int PieceAt(int piece) {
+    if (piece < 0 || piece >= P::HudPieces) return P::HudHidden;
+    const int v = P::hud_place[piece].load(std::memory_order_relaxed);
+    return v >= P::HudTopLeft && v < P::HudBottomRight ? v : P::HudHidden;
+}
+bool PieceShown(int piece) { return Seconds() - piece_at[piece].load(std::memory_order_relaxed) < .25; }
+// how far from its place's edge a piece goes: the heights of those before it there, a gap after each
+float StackBefore(int piece) {
+    const int at = PieceAt(piece);
+    float d = 0.f;
+    for (int i = 0; i < piece; i++)
+        if (PieceAt(i) == at && PieceShown(i)) d += piece_h[i].load(std::memory_order_relaxed) + kStackGap;
+    return d;
+}
 bool Dimmed() {
     std::lock_guard<std::mutex> g(keys_lock);
     for (int i = 0; i < frame_key_count; i++) if (frame_keys[i] == kDim) return true;
     return false;
 }
+float PlaceHeight(int place) {
+    float d = 0.f;
+    for (int i = 0; i < P::HudPieces; i++)
+        if (PieceAt(i) == place && PieceShown(i)) d += (d > 0.f ? kStackGap : 0.f) + piece_h[i].load(std::memory_order_relaxed);
+    return d;
+}
 }  // namespace
+// pica_sw.c: where a piece of the HUD goes (P::HudPlace; -1 left out), and the height it has there (clip units)
+extern "C" int albw_hud_place(int piece) { return PieceAt(piece); }
+extern "C" void albw_hud_note(int piece, float h) {
+    if (piece < 0 || piece >= P::HudPieces || !(h > 0.f)) return;
+    piece_h[piece].store(h, std::memory_order_relaxed);
+    piece_at[piece].store(Seconds(), std::memory_order_relaxed);
+}
+// ...how far from its place's edge it goes (those before it there)
+extern "C" float albw_hud_stack(int piece) { return StackBefore(piece); }
 extern "C" int albw_course_shown(void) { return 0; }   // (msr2ds's and 3DNewLand's camera: none here)
 extern "C" int albw_map_shown(void) { return 0; }      // (3DNewLand's world maps: none here)
 extern "C" int albw_course_hud_on_top(void) {
@@ -815,12 +854,9 @@ extern "C" float albw_hud_size_now(void) {
     if (!HudLayoutNow()) return 1.f;
     return std::clamp(P::hearts_size.load(std::memory_order_relaxed), .5f, 1.f);
 }
-// ...and the layout (pica_sw.c pica_top_ui_scale): the hearts and the energy gauge at the upper left (1) or the lower
-// left, as the game has them (0); the counters at the top's middle (0), at the upper left (1) or the upper right (2)
-extern "C" int albw_hud_layout(int* hearts_top, int* counters) {
+// ...and whether the port's layout places it now (pica_sw.c pica_top_ui_scale: each piece at its place, albw_hud_place)
+extern "C" int albw_hud_layout(void) {
     if (!HudLayoutNow()) return 0;
-    *hearts_top = P::hearts_top.load(std::memory_order_relaxed) ? 1 : 0;
-    *counters = std::clamp(P::counters_place.load(std::memory_order_relaxed), 0, 2);
     return EquipScreen() != Equip::None ? 2 : 1;   // (2: the Items or Gear screen, its description panel placed too)
 }
 extern "C" int albw_hud_hidden(void) {
@@ -846,8 +882,8 @@ constexpr Slot kSlots[3] = {{289.f, 72.f, 36.f}, {289.f, 137.f, 36.f}, {299.f, 1
 constexpr float kSlotScale = .6f;   // a slot's size on the top screen: 60% of the touch screen's (the X ring ~30 pixels)
 }
 extern "C" int albw_hud_group(uint32_t key, const float b[4]) {
-    if ((key == kRupeeIcon || key == kFont) && b[0] > .7f && b[3] < -.55f) return 0;
-    if (!P::show_items.load(std::memory_order_relaxed)) return -1;
+    if ((key == kRupeeIcon || key == kFont) && b[0] > .7f && b[3] < -.55f) return PieceAt(P::HudRupees) < 0 ? -1 : 0;
+    if (PieceAt(P::HudItems) < 0) return -1;
     {
         std::lock_guard<std::mutex> g(keys_lock);
         if (HasKey(kItemPlate) || HasKey(kXYFrame) || HasKey(kGearWood)) return -1;
@@ -865,29 +901,39 @@ extern "C" int albw_hud_group(uint32_t key, const float b[4]) {
 extern "C" float albw_hud_group_scale(int group) {
     return group >= 1 && group <= 2 ? kSlotScale : 0.f;
 }
-// ...and where it goes: its bottom edge (clip x) and right edge (clip y, from the right) in the top screen. With the
-// hearts and the energy gauge at the upper left (the default), the rupees at the lower left with the X and Y slots in a
-// row above them; with those at the lower left, as the game has them, the rupees at the upper left with the row below.
-// (The lower right stays the action prompt's.)
-extern "C" void pica_hud_top_left_note(float right_edge);   // (pica_sw.c: the counters placed beside them)
-extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy, float* dx0, float* dy0) {
-    (void)ref;
+// ...and where it goes: its bottom edge (clip x) and right edge (clip y, from the right) in the top screen, at its
+// place (the HUD tab's grid): kHudBottom from the view's top or bottom edge past what stacks there before it, kHudSide
+// in from its left or right edge, or in its middle. The X and Y slots go as one row, X then Y.
+namespace {
+void PlaceBox(int piece, float w, float h, float* bottom, float* right) {
     float ux = 1.f, uy = 1.f;
     albw_ui_scale(&ux, &uy);
     float ex = 1.f, ey = 1.f;
     albw_ui_edges(&ex, &ey);   // (with "HUD within 16:9", the middle 16:9's edge)
-    const bool low = P::hearts_top.load(std::memory_order_relaxed);
-    if (group == 1 || group == 2) {   // the slots in a row at the view's upper right, X then Y, Y against the right edge
-        // (2026-12-10, the user: "put the weapons on the top right"; the lower right stays the action prompt's)
+    const int at = PieceAt(piece), col = at % 3;
+    const float stack = StackBefore(piece), side = kHudSide / 200.f * uy;
+    *bottom = at < 3 ? ex - kHudBottom / 120.f - stack - h : -ex + kHudBottom / 120.f + stack;
+    *right = col == 0 ? ey - side - w : col == 2 ? -ey + side : -w * .5f;
+}
+}  // namespace
+extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy, float* dx0, float* dy0) {
+    (void)ref;
+    float ux = 1.f, uy = 1.f;
+    albw_ui_scale(&ux, &uy);
+    if (group == 1 || group == 2) {   // the slots in a row, X then Y (by default at the view's upper right: 2026-12-10,
+        // the user, "put the weapons on the top right")
         const float ring = 2.f * 25.f * kSlotScale / 120.f;                // the X ring's height (clip)
+        const float ring_w = 2.f * 25.f * kSlotScale / 200.f * uy;         // ...and width (clip, across)
         const float pitch = 70.f * kSlotScale / 200.f * uy;                // slot to slot (clip, across)
-        *dx0 = 1.f - kHudBottom / 120.f - ring * .5f - h * .5f;           // (the row's middle half a ring below the top margin)
-        *dy0 = -ey + kHudSide / 200.f * uy + (2 - group) * pitch;          // (its right edge: Y's at the right margin, X's a pitch in)
+        float bottom = 0.f, right = 0.f;
+        PlaceBox(P::HudItems, pitch + ring_w, ring, &bottom, &right);
+        *dx0 = bottom + ring * .5f - h * .5f;   // (each slot's middle on the row's)
+        *dy0 = right + static_cast<float>(2 - group) * pitch;   // (Y's right edge the row's, X's a pitch in)
+        albw_hud_note(P::HudItems, ring);
         return;
     }
-    *dx0 = low ? -1.f + kHudBottom / 120.f : 1.f - kHudBottom / 120.f - h;   // (kHudBottom from the bottom or the top)
-    *dy0 = ey - kHudSide / 200.f * uy - wy;                                   // (its left edge kHudSide in from the view's left)
-    if (!low) pica_hud_top_left_note(*dy0);
+    PlaceBox(P::HudRupees, wy, h, dx0, dy0);
+    albw_hud_note(P::HudRupees, h);
 }
 
 // ---- the touch screen's controls on buttons (input.c, each VBlank) ----
@@ -1113,6 +1159,26 @@ void ApplyCheats() {
         }
     }
     const uint32_t kRupees = PlayerField(kCountsAt, kRupeesOff, 2), kMaiamai = kRupees ? kRupees + (kMaiamaiOff - kRupeesOff) : 0;
+    {   // PWR_ALBW_SET_RUPEES=<count>[,<seconds>] (a test): the rupees set once that long after the start (10 s), the
+        // game's count rolling to it (its counts at the HUD's upper right: the HUD tab's Counters)
+        static int want = -2;
+        static double after, t0;
+        if (want == -2) {
+            want = -1;
+            t0 = Seconds();
+            if (const char* e = std::getenv("PWR_ALBW_SET_RUPEES")) {
+                want = std::atoi(e);
+                const char* c = std::strchr(e, ',');
+                after = c ? std::atof(c + 1) : 10.0;
+            }
+        }
+        if (want >= 0 && kRupees && Seconds() - t0 > after) {
+            const uint16_t v = static_cast<uint16_t>(want);
+            std::memcpy(g_mem + kRupees, &v, 2);
+            std::fprintf(stderr, "test: the rupees set to %u\n", static_cast<unsigned>(v));
+            want = -1;
+        }
+    }
     if ((on & ALBW::Cheats::MaxRupees) && kRupees) {
         const uint16_t rupees = Rd16(kRupees), maiamai = Rd16(kMaiamai);
         if (rupees < 9999 && maiamai <= 100) {

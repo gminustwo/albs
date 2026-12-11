@@ -1094,8 +1094,11 @@ int pica_top_ui(void) {
 unsigned g_pica_ui_frame;
 static float hud_tr[4]; static unsigned hud_tr_frame = ~0u;   /* the HUD's upper-right group this frame (x0, x1, y0, y1 placed) */
 /* The port's HUD layout (albw/screen.cpp albw_hud_layout), from the frame before: the top of the lower left's pieces as
-   placed (the energy gauge's, or the hearts' without it), and the right edge of what the upper left holds (clip y) */
-static float ll_top = -1e9f, ll_top_now = -1e9f, ll_bot = 1e9f, ll_bot_now = 1e9f, tl_edge = 1e9f, tl_edge_now = 1e9f;
+   the game places them (the energy gauge's, or the hearts' without it), their bottom, and their left and right edges
+   (clip y: hb_l the larger); the game's counters' box the same way */
+static float ll_top = -1e9f, ll_top_now = -1e9f, ll_bot = 1e9f, ll_bot_now = 1e9f;
+static float hb_l = -1e9f, hb_l_now = -1e9f, hb_r = 1e9f, hb_r_now = 1e9f, hb_vb = 1e9f, hb_vb_now = 1e9f;
+static float cn_t = -1e9f, cn_t_now = -1e9f, cn_b = 1e9f, cn_b_now = 1e9f, cn_l = -1e9f, cn_l_now = -1e9f, cn_r = 1e9f, cn_r_now = 1e9f;
 /* ...and the hearts' top as placed, the frame before's (their rows', not the beating heart's: it grows and shrinks over the
    rows' top, and they would go up and down with it). (Held as the highest of the last 3 seconds, it kept the file select's
    hearts' place after a file was loaded, and the hearts sat in the middle of the view for seconds: 2026-12-10, the user's
@@ -1109,12 +1112,22 @@ static void hud_layout_frame(void) {
     ll_top = ll_top_now; ll_top_now = -1e9f;
     ll_bot = ll_bot_now; ll_bot_now = 1e9f;
     hh_top = hh_top_now; hh_top_now = -1e9f;
-    tl_edge = tl_edge_now; tl_edge_now = 1e9f;
-}
-/* pica.c hud_replay (albw/screen.cpp albw_hud_anchor): the touch screen's rupees and items, at the upper left, end there */
-void pica_hud_top_left_note(float right_edge) {
-    hud_layout_frame();
-    if (right_edge < tl_edge_now) tl_edge_now = right_edge;
+    hb_l = hb_l_now; hb_l_now = -1e9f; hb_r = hb_r_now; hb_r_now = 1e9f; hb_vb = hb_vb_now; hb_vb_now = 1e9f;
+    cn_t = cn_t_now; cn_t_now = -1e9f; cn_b = cn_b_now; cn_b_now = 1e9f;
+    cn_l = cn_l_now; cn_l_now = -1e9f; cn_r = cn_r_now; cn_r_now = 1e9f;
+    /* their heights, for what stacks after them in their places (albw/screen.cpp albw_hud_stack) */
+    extern void albw_hud_note(int piece, float h);
+    const float top = ll_top > hh_top ? ll_top : hh_top;
+    if (top > -1e8f && hb_vb < 1e8f) albw_hud_note(0, top - hb_vb);   /* (to the bottom of its rows: the beating heart's
+                                                                          texture reaches 0.03 below them) */
+    {   /* PWR_ALBW_HUDSTACK=1 (a test): the pieces' boxes as the game places them, once a second */
+        static int on = -1; if (on < 0) on = getenv("PWR_ALBW_HUDSTACK") != NULL;
+        static unsigned n;
+        if (on && n++ % 60 == 0)
+            fprintf(stderr, "hudstack: hearts gauge top %.3f hearts top %.3f bottom %.3f (not beating %.3f) left %.3f right %.3f; counts %.3f..%.3f, %.3f..%.3f\n",
+                    ll_top, hh_top, ll_bot, hb_vb, hb_l, hb_r, cn_b, cn_t, cn_r, cn_l);
+    }
+    if (cn_t > -1e8f && cn_b < 1e8f) albw_hud_note(3, cn_t - cn_b);
 }
 /* pica.c: the top screen's HUD timer as this frame placed it (clip units: x up the screen, y from the right), 0 when the
    frame drew none (no HUD shown). Its height is held while it stays within a tenth of the one before (a pulse leaves the
@@ -1456,7 +1469,6 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
         }
     }
     float cy = (y0 + y1) * .5f, cx = (x0 + x1) * .5f, ux = cx;   /* (ux: the middle it goes up or down by) */
-    float grp_w = y1 - y0;   /* (its group's width) */
     {   /* its group's middle (last frame's groups), and its box for this frame's (not the pictures frame interpolation
            makes: the game's own frames) */
         extern int g_fi_replaying;
@@ -1496,7 +1508,6 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
             if (cx >= s->x0 && cx <= s->x1 && own_y >= s->y0 && own_y <= s->y1 && area < best) { best = area; ux = (s->x0 + s->x1) * .5f; }
         }
         if (!g_fi_replaying && ui_nnow < UI_BOXES) ui_now[ui_nnow++] = (UiBox){ x0, x1, y0, y1, ui_choice_plate() };
-        grp_w = group_w;
     }
     {   /* "Show the HUD" off (albw/screen.cpp albw_hud_hidden: in play, no dialog): what goes to the view's sides, left out */
         extern int albw_hud_hidden(void);
@@ -1508,9 +1519,10 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
        told by its own box, not its group's: the gauge's top touches the description panel's frame there, and the
        hearts, the gauge and the panel made one group in the middle (the hearts and the gauge stayed at the game's
        places, full size); a piece of the panel (its title, at its upper left) lies within the panel's wide stack. */
-    extern int albw_hud_layout(int *hearts_top, int *counters);
-    int hearts_top = 0, counters = 2;
-    const int layout = albw_hud_layout(&hearts_top, &counters);
+    extern int albw_hud_layout(void);
+    extern int albw_hud_place(int piece);   /* (albw/screen.cpp: P::HudPlace, -1 left out; pieces 0 the hearts, 3 the counters) */
+    extern float albw_hud_stack(int piece);
+    const int layout = albw_hud_layout();
     const int left_block = layout == 2 ? (y0 + y1) * .5f > 1.f / 3 && !ui_in_wide_stack(x0, x1, y0, y1) : layout && cy > 1.f / 3;
     *msy = sy; *msx = sx;
     *moy = left_block || cy > 1.f / 3 ? ey - sy : cy < -1.f / 3 ? sy - ey : 0.f;
@@ -1530,43 +1542,55 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
     }
     {   /* The port's HUD layout (albw/screen.cpp albw_hud_layout: in play, and behind the Items and Gear screens, where the
            game draws its HUD as in play and it stays where it is in play; drawn at the 3DS's places there, it moved back
-           to the lower left behind them, 2026-12-09, the user's clip): the left side's block (the hearts, the energy
-           gauge) at the view's upper left, its top (the frame before's, as placed: the gauge's top, or the hearts' without
-           the gauge) 4 pixels below the view's top; or at the lower left, its bottom where the game has it in play (also
-           where the game has slid it up); the upper right's (the game's rolling counts) at the top's middle, or at the
-           upper left beside what is there, or left. The lower right (the action prompt) keeps its place. */
+           to the lower left behind them, 2026-12-09, the user's clip): each piece at its place (the HUD tab's grid,
+           albw_hud_place: a corner, or the middle of the top or bottom edge), moved as a whole by its box as the game
+           placed it the frame before. The left side's block (the hearts, the energy gauge): at the top its top (the
+           gauge's, or the hearts' without the gauge) 4 pixels below the view's top; at the bottom its bottom where the
+           game has it in play (also where the game has slid it up); at the right or in the middle, as far in from that
+           edge as the game has it from the left, or about the middle. The game's counts at its upper right (the rupees
+           rolling, and the like) the same way, past what stacks before them in their place. The lower right (the action
+           prompt) keeps its place. */
         extern int g_fi_replaying;
         hud_layout_frame();
         if (layout) {
             const float margin = 4.f / 120.f;
             if (left_block) {
-                /* at the upper left the gauge and the hearts each along the view's top (the hearts beside the gauge's top,
+                const int place = albw_hud_place(0);
+                if (place < 0) return 3;   /* (left out: Hidden) */
+                /* at the top the gauge and the hearts each along the view's top (the hearts beside the gauge's top,
                    not its bottom, where the game has them: 2026-12-10, the user's clip at 22 s); the gauge is the column
                    at the left edge (its pieces' middles 0.8 or more across from the middle), the rest the hearts */
                 const int gauge = (y0 + y1) * .5f >= .8f;
                 if (!g_fi_replaying) {
-                    const float top = x1 * *msx + *mox, bot = x0 * *msx + *mox;
+                    const float top = x1 * *msx + *mox, bot = x0 * *msx + *mox, left = y1 * *msy + *moy, right = y0 * *msy + *moy;
                     const int beating = (R(0x08E) & 15) == 9 && R(0x082) == 0x00200010u;   /* (the beating heart: 32 x 16, LA4) */
                     if (gauge) { if (top > ll_top_now) ll_top_now = top; }
                     else if (!beating && top > hh_top_now) hh_top_now = top;
                     if (bot < ll_bot_now) ll_bot_now = bot;
+                    if (left > hb_l_now) hb_l_now = left;
+                    if (!beating && bot < hb_vb_now) hb_vb_now = bot;
+                    if (right < hb_r_now) hb_r_now = right;
                 }
                 const float at = gauge ? ll_top : hh_top;
-                if (hearts_top && at > -1e8f) {
-                    *mox += ex - margin - at;
-                    if (!g_fi_replaying) { const float right = y0 * *msy + *moy; if (right < tl_edge_now) tl_edge_now = right; }
-                } else if (!hearts_top && ll_bot < 1e8f)
-                    *mox += -ex + .044f * *msx - ll_bot;   /* (the hearts' bottom in play: 0.956 of the way down) */
+                if (place < 3) { if (at > -1e8f) *mox += ex - margin - at; }
+                else if (ll_bot < 1e8f) *mox += -ex + .044f * *msx - ll_bot;   /* (the hearts' bottom in play: 0.956 of the way down) */
+                if (place % 3 && hb_l > -1e8f && hb_r < 1e8f) *moy -= place % 3 == 2 ? hb_l + hb_r : (hb_l + hb_r) * .5f;
             } else if (layout == 2 && cy >= -1.f / 3 && cy <= 1.f / 3) {   /* the Items and Gear screens' description */
                 extern int albw_equip_panel(float *k, float *oy, float *ox);
                 float k = 1.f, oy = 0.f, ox = 0.f;
                 if (albw_equip_panel(&k, &oy, &ox)) { *msy = sy * k; *msx = sx * k; *moy = oy; *mox = ox; }
-            } else if (ux > 1.f / 3 && cy < -1.f / 3 && counters != 2) {   /* the upper right */
-                if (counters == 0) *moy = -cy * *msy;   /* (its group's middle at the view's) */
-                else {
-                    const float edge = tl_edge < 1e8f ? tl_edge - 12.f / 200.f : ey - 9.f / 200.f;
-                    *moy = edge - (cy + grp_w * .5f) * *msy;   /* (its group's left edge there) */
+            } else if (ux > 1.f / 3 && cy < -1.f / 3) {   /* the upper right: the game's counts */
+                const int place = albw_hud_place(3);
+                if (place < 0) return 3;
+                if (!g_fi_replaying) {
+                    const float top = x1 * *msx + *mox, bot = x0 * *msx + *mox, left = y1 * *msy + *moy, right = y0 * *msy + *moy;
+                    if (top > cn_t_now) cn_t_now = top; if (bot < cn_b_now) cn_b_now = bot;
+                    if (left > cn_l_now) cn_l_now = left; if (right < cn_r_now) cn_r_now = right;
                 }
+                if (!(cn_t > -1e8f) || !(cn_l > -1e8f)) return 3;   /* (its first frame: where it goes is known from the next) */
+                const float stack = albw_hud_stack(3);
+                *mox += place < 3 ? -stack : stack - (cn_t + cn_b);   /* (at the bottom as far up as the game has it down) */
+                if (place % 3 != 2) *moy -= place % 3 == 0 ? cn_l + cn_r : (cn_l + cn_r) * .5f;
             }
         }
     }

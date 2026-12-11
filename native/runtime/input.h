@@ -22,6 +22,12 @@ int input_pad_bound(int c, int menu);           /* the pad button control c has 
 void input_binding_text(int c, char *buf, size_t n);   /* "Key X, Gamepad B" */
 void input_bind_key(int c, int sdl_keycode);
 void input_bind_pad(int c, int sdl_button);
+/* the Controls tab's face buttons: control c on face button sdl_button (SDL_CONTROLLER_BUTTON_A..Y), the control that was
+   there taking c's old button (a swap) */
+void input_set_face(int sdl_button, int c);
+/* ...as they are by default (Cross / A the game's A), or as on the 3DS (A on the right) */
+void input_face_default(void);
+void input_face_3ds(void);
 /* The triggers as buttons a control can be bound to (#35), pressed past the press point (input_trigger_press, % of their
    travel) and let go under 60% of it; ZL and ZR's by default. Beyond SDL's buttons, so a pad button is never one. */
 #define PAD_TRIGGER_LEFT 100

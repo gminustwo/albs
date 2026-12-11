@@ -44,8 +44,9 @@ void input_bind(KObject *mem, KObject *pad0) { pthread_mutex_lock(&I); shmem = m
  * X and Y run (and throw), L and R crouch (and ground-pound in the air, roll and long-jump with a jump), the D-pad
  * moves the camera, Start pauses and Select uses the stocked item. The keyboard: WASD (and the arrows where they are
  * not bound) the circle pad, Space = B (jump), F = A, R = X, V = Y (run), Q / E and Left Shift / C = L and R (crouch),
- * 1 / 2 / 3 / 4 = the D-pad (camera), Tab = Start, Backspace = Select (F1 opens the settings). The pad by position
- * (east = A, south = B, north = X, west = Y) in play, the menus' layout (video.c) in menus; LB / RB and LT / RT are
+ * 1 / 2 / 3 / 4 = the D-pad (camera), Tab = Start, Backspace = Select (F1 opens the settings). The pad: south = A (the
+ * action, choosing in menus), east = B (the sword, going back), north = X, west = Y, in play and in menus alike (the
+ * Controls tab's face buttons; until 0.1.0z by position as on the 3DS, east = A and south = B, in play only); LB / RB and LT / RT are
  * L and R (ZL and ZR: the 3DS of 2011 has none, so here they are a second L and R), its left stick the circle pad and,
  * by default, its right stick the D-pad: the camera (rstick_dpad, below; the pad's D-pad then moves too). */
 static const char *const ctrl_label[C_COUNT] = { "A (action)", "B (sword)", "X (item)", "Y (item)", "L", "R",
@@ -68,7 +69,7 @@ static const uint32_t ctrl_bit[C_COUNT] = { B_A, B_B, B_X, B_Y, B_L, B_R, B_ZL, 
    (G stays fast-forward).) */
 #define KEY_DEFAULTS { SDLK_f, SDLK_SPACE, SDLK_r, SDLK_v, SDLK_q, SDLK_e, SDLK_m, SDLK_c, SDLK_TAB, SDLK_BACKSPACE, \
                        SDLK_1, SDLK_4, SDLK_2, SDLK_3, SDLK_w, SDLK_s, SDLK_a, SDLK_d, SDLK_n }
-#define PAD_DEFAULTS { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_X, \
+#define PAD_DEFAULTS { SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_X, \
                        SDL_CONTROLLER_BUTTON_LEFTSHOULDER, SDL_CONTROLLER_BUTTON_RIGHTSHOULDER, SDL_CONTROLLER_BUTTON_BACK, \
                        SDL_CONTROLLER_BUTTON_LEFTSTICK, SDL_CONTROLLER_BUTTON_START, PAD_TRIGGER_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_UP, \
                        SDL_CONTROLLER_BUTTON_DPAD_DOWN, SDL_CONTROLLER_BUTTON_DPAD_LEFT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT, -1, -1, -1, -1, \
@@ -90,8 +91,9 @@ int input_pad_control(int button) { for (int c = 0; c < C_COUNT; c++) if (pad_bi
    HUD shows, if the pad is not a Nintendo one (albw_menu_buttons, glyphs.cpp; a Nintendo pad's labels already are the
    game's layout), the bottom face button is 3DS A (choose) and the right one 3DS B (back), whatever they do in play;
    the buttons bound to A and B for play do nothing there. A button keeps what it pressed until it comes up
-   (pad_held), so a menu closing under it does not make it another button. The Controls tab's Nintendo menu layout
-   turns this off for every pad (albw_menu_buttons is then 0: menus take the bindings, as play does). */
+   (pad_held), so a menu closing under it does not make it another button. Since 0.1.0za the menus take the bindings, as
+   play does (albw_menu_buttons is 0: the Controls tab's face buttons set both; 2026-12-10, the user, Circle picking up
+   in play while Cross chose in menus "seems inconsistent"); `menu` is kept for a layout of their own. */
 int input_pad_bound(int c, int menu) {
     if (c < 0 || c >= C_COUNT) return -1;
     if (menu && (c == C_A || c == C_B)) return c == C_A ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B;
@@ -188,6 +190,22 @@ void input_bind_pad(int c, int button) {
     for (int o = 0; o < C_COUNT; o++) if (pad_bind[o] == button) pad_bind[o] = -1;
     pad_bind[c] = button; input_release_all();
 }
+/* The Controls tab's face buttons (2026-12-10, the user: "make a grid for the button layouts on the controller face as
+   well ... You can make it generic"): control c onto a face button, the control there swapping to c's old button, so
+   the four stay on the four */
+void input_set_face(int button, int c) {
+    if (c < 0 || c >= C_COUNT || button < SDL_CONTROLLER_BUTTON_A || button > SDL_CONTROLLER_BUTTON_Y) return;
+    const int old = pad_bind[c];
+    for (int o = 0; o < C_COUNT; o++) if (o != c && pad_bind[o] == button) pad_bind[o] = old;
+    pad_bind[c] = button; input_release_all();
+}
+void input_face_default(void) {
+    for (int c = C_A; c <= C_Y; c++) input_set_face(pad_default[c], c);
+}
+void input_face_3ds(void) {   /* by position as on the 3DS: A on the right, B at the bottom, X at the top, Y at the left */
+    static const int pos[4] = { SDL_CONTROLLER_BUTTON_B, SDL_CONTROLLER_BUTTON_A, SDL_CONTROLLER_BUTTON_Y, SDL_CONTROLLER_BUTTON_X };
+    for (int c = C_A; c <= C_Y; c++) input_set_face(pos[c], c);
+}
 /* Gamepad combos for Quick save and Quick load (2026-11-14, the user: "multiple button combos such as back+L on the
    controller for save state and back+R to load state"; the settings' main and Controls tabs, which take whatever is
    held when a 5 s count ends; settings.ini [native_controls] quick_save_combo, quick_load_combo): a bit per SDL
@@ -265,13 +283,13 @@ void input_pad_sdl(int button, int down) {
     pad_recount();
     pthread_mutex_unlock(&I);
 }
-/* raw joysticks (no SDL mapping, video.c): positional layout, south = 3DS B, east = A, west = Y, north = X; in menus
-   south = A and east = B, and under the right stick option the hat moves the circle pad, as the mapped pads */
+/* raw joysticks (no SDL mapping, video.c): its first four buttons the face buttons by position (south, east, west,
+   north: SDL's order), as the mapped pads' are bound; under the right stick option the hat moves the circle pad */
 void input_pad_button(int b, int down) {
-    static const int map[12] = { C_B, C_A, C_Y, C_X, C_L, C_R, C_SELECT, C_START, C_UP, C_DOWN, C_LEFT, C_RIGHT };
+    static const int map[12] = { C_A, C_B, C_Y, C_X, C_L, C_R, C_SELECT, C_START, C_UP, C_DOWN, C_LEFT, C_RIGHT };
     if (b < 0 || b >= 12) return;
     int c = map[b];
-    if (down && b < 2 && albw_menu_buttons()) c = b == 0 ? C_A : C_B;
+    if (b < 4) c = input_pad_control(SDL_CONTROLLER_BUTTON_A + b);
     if (down && b >= 8 && rstick_dpad) c = C_CUP + (b - 8);
     pthread_mutex_lock(&I);
     raw_held[b] = down ? (unsigned char)(c + 1) : 0;

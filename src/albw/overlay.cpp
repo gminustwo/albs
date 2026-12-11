@@ -334,6 +334,147 @@ void Note(const char* text) {
     ImGui::PopStyleColor();
 }
 
+/// The HUD tab's grid (2026-12-10, the user: "the HUD element locations should be user defined ... make a grid in the
+/// launcher where you can define what goes where. the bottom right will always be the accept button"): the view in
+/// small, with its corners and the middles of its top and bottom edges, each holding the HUD's pieces placed there, a
+/// button each, and a Hidden tray under it. A piece is picked up (its button), then put down where it goes (any place
+/// but the lower right, the action prompt's; the tray leaves it out); pieces in one place stack from its edge in
+/// HudPiece order. With a pad: the D-pad moves between them, A picks up and puts down. Returns whether a place changed.
+bool HudGrid(std::array<int, 4>& place) {
+    static constexpr std::array<const char*, 4> names{"Hearts and energy", "Rupees", "Equipped items", "Counters"};
+    static int moving = -1;      // the piece picked up (-1: none)
+    static int focus_next = -9;  // the button to focus as the grid next draws: a place (0-4), the tray (-1), a piece (10 + i)
+    static int drawn = -1;       // the frame it last drew: a piece still picked up as the tab was left is put back
+    if (drawn != ImGui::GetFrameCount() - 1) moving = -1, focus_next = -9;
+    drawn = ImGui::GetFrameCount();
+    bool changed = false;
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    ImDrawList* draw = window->DrawList;
+    const float font = ImGui::GetFontSize();
+    const float w = std::min(ImGui::GetContentRegionAvail().x, font * 40.f), h = std::round(w * 9.f / 16.f);
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const ImU32 gold = ImGui::GetColorU32(ImVec4{1.f, .82f, .16f, .6f}), faint = ImGui::GetColorU32(ImVec4{1.f, .82f, .16f, .22f});
+    const ImU32 red = ImGui::GetColorU32(ImVec4{.93f, .24f, .20f, 1.f});
+    // the view: a dark field in a gold frame, "The view" faint in its middle
+    draw->AddRectFilled(at, {at.x + w, at.y + h}, ImGui::GetColorU32(ImVec4{.07f, .11f, .06f, .92f}), 6.f);
+    draw->AddRect(at, {at.x + w, at.y + h}, gold, 6.f, 0, 2.f);
+    {
+        const char* text = moving >= 0 ? "Where does it go?" : "The view";
+        const ImVec2 size = ImGui::CalcTextSize(text);
+        draw->AddText({at.x + (w - size.x) * .5f, at.y + (h - size.y) * .5f},
+                      ImGui::GetColorU32(ImVec4{1.f, .97f, .9f, moving >= 0 ? .85f : .3f}), text);
+    }
+    const float pad = std::round(font * .45f), cw = (w - pad * 4.f) / 3.f, ch = std::round(h * .38f);
+    const float gap = std::round(font * .25f), chip_h = std::min(ImGui::GetFrameHeight(), (ch - pad - 3.f * gap) / 4.f);
+    const auto cell = [&](int c) {
+        const ImVec2 a{at.x + pad + static_cast<float>(c % 3) * (cw + pad), c < 3 ? at.y + pad : at.y + h - pad - ch};
+        return ImRect(a, {a.x + cw, a.y + ch});
+    };
+    // a piece's button (or, while one is picked up, its label in a frame) in its place, the stack's next slot
+    const auto chip = [&](int piece, ImVec2 pos, float width, bool button) {
+        const ImVec2 size{width, chip_h};
+        if (button) {
+            ImGui::SetCursorScreenPos(pos);
+            ImGui::PushID(100 + piece);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {ImGui::GetStyle().FramePadding.x * .6f, 0.f});
+            const bool hit = ImGui::Button(names[static_cast<std::size_t>(piece)], size);
+            ImGui::PopStyleVar();
+            // (the focus moved on to the button that now does what comes next: FocusItem, the one just drawn;
+            // SetKeyboardFocusHere tabs to the next tab stop, which a place, an InvisibleButton, is not)
+            if (focus_next == 10 + piece) { ImGui::FocusItem(); focus_next = -9; }
+            if (hit) {
+                moving = piece;
+                focus_next = place[static_cast<std::size_t>(piece)];
+            }
+            ImGui::PopID();
+            return;
+        }
+        const bool picked = piece >= 0 && piece == moving;
+        draw->AddRectFilled(pos, {pos.x + size.x, pos.y + size.y},
+                            ImGui::GetColorU32(picked ? ImVec4{.93f, .24f, .20f, .8f} : ImVec4{.42f, .26f, .13f, .75f}), 2.f);
+        const char* text = piece < 0 ? "Action prompt" : names[static_cast<std::size_t>(piece)];
+        const ImVec2 ts = ImGui::CalcTextSize(text);
+        ImGui::PushClipRect(pos, {pos.x + size.x, pos.y + size.y}, true);
+        draw->AddText({pos.x + std::max(4.f, (size.x - ts.x) * .5f), pos.y + (size.y - ts.y) * .5f},
+                      ImGui::GetColorU32(piece < 0 ? ImGuiCol_TextDisabled : ImGuiCol_Text), text);
+        ImGui::PopClipRect();
+    };
+    for (int c = 0; c < 6; c++) {
+        const ImRect r = cell(c);
+        const bool target = moving >= 0 && c != 5;
+        if (target) {   // while a piece is picked up: each place a button that puts it there
+            ImGui::SetCursorScreenPos(r.Min);
+            ImGui::PushID(200 + c);
+            const bool hit = ImGui::InvisibleButton("place", r.GetSize(), ImGuiButtonFlags_EnableNav);
+            if (focus_next == c) { ImGui::FocusItem(); focus_next = -9; }
+            if (hit) {
+                changed |= place[static_cast<std::size_t>(moving)] != c;
+                place[static_cast<std::size_t>(moving)] = c;
+                focus_next = 10 + moving;
+                moving = -1;
+            }
+            const bool lit = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+            ImGui::PopID();
+            draw->AddRectFilled(r.Min, r.Max, ImGui::GetColorU32(ImVec4{1.f, .82f, .16f, lit ? .30f : .08f}), 4.f);
+            draw->AddRect(r.Min, r.Max, lit ? red : gold, 4.f, 0, lit ? 3.f : 1.5f);
+        } else {
+            draw->AddRect(r.Min, r.Max, faint, 4.f, 0, 1.f);
+        }
+        // its pieces, stacked from the view's edge (the top's down, the bottom's up)
+        std::vector<int> here;
+        if (c == 5) here.push_back(-1);
+        for (int i = 0; i < 4; i++) if (place[static_cast<std::size_t>(i)] == c) here.push_back(i);
+        for (std::size_t k = 0; k < here.size(); k++) {
+            const float y = c < 3 ? r.Min.y + gap + static_cast<float>(k) * (chip_h + gap)
+                                  : r.Max.y - gap - chip_h - static_cast<float>(k) * (chip_h + gap);
+            chip(here[k], {r.Min.x + gap, y}, cw - 2.f * gap, moving < 0 && here[k] >= 0);
+        }
+    }
+    // the tray: the pieces left out
+    const float tray_y = at.y + h + pad, tray_h = chip_h + 2.f * gap;
+    const ImRect tray({at.x, tray_y}, {at.x + w, tray_y + tray_h});
+    {
+        const char* label = "Hidden:";
+        const ImVec2 ls = ImGui::CalcTextSize(label);
+        draw->AddText({tray.Min.x + pad, tray.Min.y + (tray_h - ls.y) * .5f}, ImGui::GetColorU32(ImGuiCol_TextDisabled), label);
+        float x = tray.Min.x + pad * 2.f + ls.x;
+        const float tw = (w - (x - tray.Min.x) - pad - 3.f * gap) / 4.f;
+        if (moving >= 0) {
+            ImGui::SetCursorScreenPos({x, tray.Min.y});
+            ImGui::PushID(299);
+            const bool hit = ImGui::InvisibleButton("hide", {tray.Max.x - x, tray_h}, ImGuiButtonFlags_EnableNav);
+            if (focus_next == -1) { ImGui::FocusItem(); focus_next = -9; }
+            if (hit) {
+                changed |= place[static_cast<std::size_t>(moving)] != -1;
+                place[static_cast<std::size_t>(moving)] = -1;
+                focus_next = 10 + moving;
+                moving = -1;
+            }
+            const bool lit = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+            ImGui::PopID();
+            draw->AddRectFilled({x, tray.Min.y}, tray.Max, ImGui::GetColorU32(ImVec4{1.f, .82f, .16f, lit ? .30f : .08f}), 4.f);
+            draw->AddRect({x, tray.Min.y}, tray.Max, lit ? red : gold, 4.f, 0, lit ? 3.f : 1.5f);
+        } else {
+            draw->AddRect({x, tray.Min.y}, tray.Max, faint, 4.f, 0, 1.f);
+        }
+        bool any = false;
+        for (int i = 0; i < 4; i++) {
+            if (place[static_cast<std::size_t>(i)] != -1) continue;
+            chip(i, {x + gap, tray.Min.y + gap}, tw, moving < 0);
+            x += tw + gap;
+            any = true;
+        }
+        if (!any && moving < 0) {
+            const char* none = "(none)";
+            draw->AddText({x + gap * 2.f, tray.Min.y + (tray_h - ImGui::CalcTextSize(none).y) * .5f},
+                          ImGui::GetColorU32(ImGuiCol_TextDisabled), none);
+        }
+    }
+    ImGui::SetCursorScreenPos({at.x, tray.Max.y + ImGui::GetStyle().ItemSpacing.y});
+    ImGui::Dummy({w, 0.f});
+    return changed;
+}
+
 /// The height Note(text) takes, spacing included.
 float NoteHeight(const char* text) {
     return ImGui::CalcTextSize(text, nullptr, false, ImGui::GetContentRegionAvail().x).y +
@@ -417,10 +558,18 @@ void PlayerSettings::Load(const QString& path) {
     show_abilities = file.value(QStringLiteral("show_abilities"), show_abilities).toBool();
     hud_within_16_9 = file.value(QStringLiteral("hud_within_16_9"), hud_within_16_9).toBool();
     show_hud = file.value(QStringLiteral("show_hud"), show_hud).toBool();
-    show_items = file.value(QStringLiteral("show_items"), show_items).toBool();
     hearts_size = std::clamp(file.value(QStringLiteral("hearts_size"), hearts_size).toFloat(), .5f, 1.f);
-    hearts_top = file.value(QStringLiteral("hearts_top"), hearts_top).toBool();
-    counters_place = std::clamp(file.value(QStringLiteral("counters_place"), counters_place).toInt(), 0, 2);
+    {   // (as the native build's, native/runtime/albw/settings.cpp)
+        const bool top = file.value(QStringLiteral("hearts_top"), true).toBool();
+        const bool items = file.value(QStringLiteral("show_items"), true).toBool();
+        const int counters = std::clamp(file.value(QStringLiteral("counters_place"), 0).toInt(), 0, 2);
+        const std::array<int, 4> before{top ? 0 : 3, top ? 3 : 0, items ? 2 : -1, counters == 1 ? 0 : counters == 2 ? 2 : 1};
+        static constexpr std::array<const char*, 4> keys{"hud_hearts", "hud_rupees", "hud_items", "hud_counters"};
+        for (std::size_t i = 0; i < 4; i++) {
+            const int v = file.value(QString::fromLatin1(keys[i]), before[i]).toInt();
+            hud_place[i] = v >= -1 && v < 5 ? v : before[i];
+        }
+    }
     panel_scale = file.value(QStringLiteral("panel_scale"), panel_scale).toFloat();
     fit_pause = file.value(QStringLiteral("fit_pause"), fit_pause).toBool();
     menu_backdrop = file.value(QStringLiteral("menu_backdrop"), menu_backdrop).toFloat();
@@ -473,10 +622,11 @@ void PlayerSettings::Save(const QString& path) const {
     file.setValue(QStringLiteral("show_abilities"), show_abilities);
     file.setValue(QStringLiteral("hud_within_16_9"), hud_within_16_9);
     file.setValue(QStringLiteral("show_hud"), show_hud);
-    file.setValue(QStringLiteral("show_items"), show_items);
     file.setValue(QStringLiteral("hearts_size"), hearts_size);
-    file.setValue(QStringLiteral("hearts_top"), hearts_top);
-    file.setValue(QStringLiteral("counters_place"), counters_place);
+    file.setValue(QStringLiteral("hud_hearts"), hud_place[0]);
+    file.setValue(QStringLiteral("hud_rupees"), hud_place[1]);
+    file.setValue(QStringLiteral("hud_items"), hud_place[2]);
+    file.setValue(QStringLiteral("hud_counters"), hud_place[3]);
     file.setValue(QStringLiteral("panel_scale"), panel_scale);
     file.setValue(QStringLiteral("fit_pause"), fit_pause);
     file.setValue(QStringLiteral("menu_backdrop"), menu_backdrop);
@@ -543,10 +693,8 @@ void PlayerSettings::Publish() const {
     P::show_abilities = s.show_abilities;
     P::hud_within_16_9 = s.hud_within_16_9;
     P::show_hud = s.show_hud;
-    P::show_items = s.show_items;
     P::hearts_size = s.hearts_size;
-    P::hearts_top = s.hearts_top;
-    P::counters_place = s.counters_place;
+    for (std::size_t i = 0; i < s.hud_place.size(); i++) P::hud_place[i] = s.hud_place[i];
     P::panel_scale = s.panel_scale;
     P::fit_pause = s.fit_pause;
     P::menu_backdrop = s.menu_backdrop;
@@ -1155,6 +1303,71 @@ static std::string ComboPrompt(double until, bool brief) {
     return text;
 }
 
+/// The Controls tab's face buttons (2026-12-10, the user: "make a grid for the button layouts on the controller face as
+/// well. so X, square, triangle, circle (and their xbox counterpart) ... You can make it generic"): the pad's four in a
+/// diamond as the pad in use names them (a PlayStation pad's symbols, an Xbox pad's letters, a Nintendo pad's by
+/// position), what each does beside it. Pressing one gives it the next of the game's A, B, X and Y (the one that had it
+/// taking its old place). Returns the button pressed (SDL's: 0 bottom, 1 right, 2 left, 3 top), or -1.
+int FaceDiamond(const std::array<int, 4>& face, const std::function<std::string(int)>& does) {
+    namespace G = ButtonGlyphs;
+    const u32 dev = G::device.load();
+    ImGuiWindow* window = ImGui::GetCurrentWindow();
+    ImDrawList* draw = window->DrawList;
+    const float font = ImGui::GetFontSize(), r = std::round(font * 1.25f), step = std::round(r * 2.15f);
+    const float label_w = font * 11.f, avail = ImGui::GetContentRegionAvail().x;
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float h = 2.f * step + 2.f * r + font * .4f;
+    const ImVec2 mid{at.x + std::max(label_w + r + font, (avail - 2.f * step) * .5f - font * 4.f), at.y + h * .5f};
+    static constexpr ImVec2 dir[4] = {{0.f, 1.f}, {1.f, 0.f}, {-1.f, 0.f}, {0.f, -1.f}};   // bottom, right, left, top
+    int pressed = -1;
+    const ImU32 ink = ImGui::GetColorU32(ImVec4{1.f, .97f, .9f, 1.f});
+    for (int b = 0; b < 4; b++) {
+        const ImVec2 c{mid.x + dir[b].x * step, mid.y + dir[b].y * step};
+        ImGui::SetCursorScreenPos({c.x - r, c.y - r});
+        ImGui::PushID(300 + b);
+        if (ImGui::InvisibleButton("face", {2.f * r, 2.f * r}, ImGuiButtonFlags_EnableNav)) pressed = b;
+        const bool lit = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+        ImGui::PopID();
+        draw->AddCircleFilled(c, r, ImGui::GetColorU32(lit ? ImVec4{.42f, .26f, .13f, 1.f} : ImVec4{.20f, .12f, .06f, .95f}), 40);
+        draw->AddCircle(c, r, lit ? ImGui::GetColorU32(ImVec4{.93f, .24f, .20f, 1.f}) : ImGui::GetColorU32(ImVec4{1.f, .82f, .16f, .7f}),
+                        40, lit ? 3.f : 1.5f);
+        // its mark: a PlayStation pad's symbol, else a letter (an Xbox pad's, colored; a Nintendo pad's by position)
+        const float m = r * .48f, t = std::max(2.f, r * .14f);
+        if (dev == G::PlayStation) {
+            switch (b) {
+            case 0: {   // cross
+                const ImU32 col = ImGui::GetColorU32(ImVec4{.49f, .70f, .95f, 1.f});
+                draw->AddLine({c.x - m, c.y - m}, {c.x + m, c.y + m}, col, t);
+                draw->AddLine({c.x - m, c.y + m}, {c.x + m, c.y - m}, col, t);
+                break;
+            }
+            case 1: draw->AddCircle(c, m * 1.05f, ImGui::GetColorU32(ImVec4{.95f, .36f, .38f, 1.f}), 32, t); break;   // circle
+            case 2: draw->AddRect({c.x - m * .9f, c.y - m * .9f}, {c.x + m * .9f, c.y + m * .9f},                    // square
+                                  ImGui::GetColorU32(ImVec4{.88f, .56f, .80f, 1.f}), 0.f, 0, t); break;
+            default: draw->AddTriangle({c.x, c.y - m * 1.05f}, {c.x - m * 1.1f, c.y + m * .75f}, {c.x + m * 1.1f, c.y + m * .75f},   // triangle
+                                       ImGui::GetColorU32(ImVec4{.30f, .82f, .70f, 1.f}), t); break;
+            }
+        } else {
+            static constexpr const char* xbox[4] = {"A", "B", "X", "Y"};
+            static constexpr const char* nintendo[4] = {"B", "A", "Y", "X"};
+            static constexpr ImVec4 colors[4] = {{.45f, .80f, .30f, 1.f}, {.93f, .33f, .30f, 1.f}, {.35f, .60f, .95f, 1.f}, {.98f, .80f, .25f, 1.f}};
+            const char* letter = dev == G::Nintendo ? nintendo[b] : xbox[b];
+            const ImU32 col = dev == G::Nintendo ? ink : ImGui::GetColorU32(colors[b]);
+            const float size = font * 1.25f;
+            const ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.f, letter);
+            draw->AddText(ImGui::GetFont(), size, {c.x - ts.x * .5f, c.y - ts.y * .5f}, col, letter);
+        }
+        // what it does, beside it (outside the diamond: the left one's at its left)
+        const std::string text = does(face[static_cast<std::size_t>(b)]);
+        const ImVec2 ts = ImGui::CalcTextSize(text.c_str());
+        const ImVec2 tp = b == 2 ? ImVec2{c.x - r - font * .6f - ts.x, c.y - ts.y * .5f} : ImVec2{c.x + r + font * .6f, c.y - ts.y * .5f};
+        draw->AddText(tp, lit ? ImGui::GetColorU32(ImVec4{1.f, .82f, .16f, 1.f}) : ink, text.c_str());
+    }
+    ImGui::SetCursorScreenPos({at.x, at.y + h});
+    ImGui::Dummy({avail, 0.f});
+    return pressed;
+}
+
 void Overlay::DrawControls(float scale, float label_width,
                            const std::function<void()>& default_focus) {
     ControlsSnapshot snapshot;
@@ -1180,6 +1393,45 @@ void Overlay::DrawControls(float scale, float label_width,
         Act(OverlayAction::Kind::KeyboardLayout);
     }
     if (!snapshot.controller_connected) default_focus();   // (focus stays off a disabled button)
+    // aLinkBetweenScreens: what each face button does, in play and in the game's menus alike
+    if (snapshot.face_option) {
+        Section("FACE BUTTONS");
+        const auto does = [&](int control) -> std::string {
+            switch (control) {
+            case 0: return "A: action, choose";
+            case 1: return "B: sword, back";
+            case 2: return "X: item";
+            case 3: return "Y: item";
+            case -1: return "Nothing";
+            }
+            for (const auto& row : snapshot.rows) if (row.id == control) return row.label;
+            return "Another button";
+        };
+        const int b = FaceDiamond(snapshot.face, does);
+        if (b >= 0) {
+            const int now = snapshot.face[static_cast<std::size_t>(b)];
+            const int next = now >= 0 && now < 4 ? (now + 1) % 4 : 0;
+            {
+                std::scoped_lock lock{mutex};   // (shown at once; the host swaps the bindings and refreshes)
+                for (auto& f : controls.face) if (f == next) f = now;
+                controls.face[static_cast<std::size_t>(b)] = next;
+            }
+            Act(OverlayAction::Kind::FaceButton, b << 8 | next);
+        }
+        const float third = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2.f;
+        if (ImGui::Button("Default (A at the bottom)", {third, 0.f})) {
+            Act(OverlayAction::Kind::FaceButton, OverlayAction::FaceDefault);
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("As on the 3DS (A at the right)", {third, 0.f})) {
+            Act(OverlayAction::Kind::FaceButton, OverlayAction::Face3ds);
+        }
+        Note(ButtonGlyphs::Keys("Press a button above to change what it does (the button that did that takes its old "
+                                "job). The game's menus follow it as play does: the button for A chooses in menus and "
+                                "talks, picks up and reads in play; the one for B goes back and swings the sword. This "
+                                "settings menu always chooses with {MenuChoose} and goes back with {MenuBack}.").c_str());
+        Section("OPTIONS");
+    }
     // aLinkBetweenScreens: the 3DS D-pad on the right stick, the pad's D-pad moving Link as the left stick does (the right
     // stick moves the touch screen's pointer whenever that shows, either way)
     if (snapshot.right_stick_option) {
@@ -1201,14 +1453,6 @@ void Overlay::DrawControls(float scale, float label_width,
         bool beat = snapshot.rumble_heartbeat;
         if (OnOff("Heartbeat rumble while the hearts are low", &beat)) {
             Act(OverlayAction::Kind::RumbleHeartbeat, beat ? 1 : 0);
-        }
-    }
-    // alinkbetweenscreens: menus choose with the game's A as bound below (on: the 3DS's layout, A on the right), not with A /
-    // Cross, the bottom button (off, the default)
-    if (snapshot.menu_layout_option) {
-        bool on = snapshot.menu_confirm_right;
-        if (OnOff("Nintendo menu layout (the game's A confirms, as bound below)", &on)) {
-            Act(OverlayAction::Kind::MenuConfirmRight, on ? 1 : 0);
         }
     }
     // alinkbetweenscreens (#35): the triggers are buttons like the others below; how far one is pulled before it counts. It shows
@@ -1248,12 +1492,11 @@ void Overlay::DrawControls(float scale, float label_width,
             ButtonGlyphs::Keys("Settings: {Close}        Fullscreen: F11"),
             "Fast-forward, held: the right stick's click, or G",
         };
-        // a pad chooses and goes back in menus with its own layout's buttons (albw/glyphs.cpp), whatever A and B do in play
+        // the game's menus choose and go back with the buttons bound to its A and B (albw/glyphs.cpp), as in play
         const u32 dev = ButtonGlyphs::device.load();
         if (dev == ButtonGlyphs::Xbox || dev == ButtonGlyphs::PlayStation || dev == ButtonGlyphs::Nintendo) {
-            reference.push_back(ButtonGlyphs::Keys(snapshot.menu_confirm_right
-                ? "In menus: {Choose} chooses, {Back} goes back"
-                : "In menus: {Choose} chooses, {Back} goes back (the rows above are for play)"));
+            reference.push_back(ButtonGlyphs::Keys("In the game's menus: {Choose} chooses, {Back} goes back        "
+                                                   "This menu: {MenuChoose}, {MenuBack}"));
             if (snapshot.right_stick_dpad) {
                 reference.push_back("The 3DS D-pad: the right stick        The D-pad moves Link, as the left stick");
             }
@@ -2224,34 +2467,18 @@ void Overlay::DrawMenu(float scale, bool appearing) {
             if (!original) default_focus();
             Note("The hearts, the energy gauge, the rupees, the action prompt (A: Pick up, Throw...) and the counters "
                  "that come up in play. Off: the picture alone; dialogs and the game's messages still show.");
-            row("Hearts and energy");
-            {
-                static constexpr std::array<const char*, 2> places{"Upper left", "Lower left (the game's)"};
-                int place = p.hearts_top ? 0 : 1;
-                if (ImGui::Combo("##heartsplace", &place, places.data(), static_cast<int>(places.size()))) {
-                    p.hearts_top = place == 0;
-                    player_changed = true;
-                }
+            Section("WHERE THE HUD GOES");
+            player_changed |= HudGrid(p.hud_place);
+            Note("Pick a piece, then the place it goes; Hidden leaves it out. Pieces in one place stack from the view's "
+                 "edge. The lower right is the action prompt's (A: Pick up, Throw...). The counters are the counts the "
+                 "game brings up for a moment (the rupees rolling as they change, and the like).");
+            if (ImGui::Button("Default places##hudplaces")) {
+                p.hud_place = PlayerSettings{}.hud_place;
+                player_changed = true;
             }
-            Note("The hearts and the energy gauge. The rupees and the equipped items take the other corner on the left; "
-                 "the lower right stays the action prompt's.");
             row("Hearts and energy size");
             player_changed |= ImGui::SliderFloat("##heartssize", &p.hearts_size, .5f, 1.f, "%.2f");
-            Note("Smaller toward their corner (1: as the game draws them; 0.7 by default).");
-            row("Counters");
-            {
-                static constexpr std::array<const char*, 3> places{"Top middle", "Upper left", "Upper right (the game's)"};
-                int place = std::clamp(p.counters_place, 0, 2);
-                if (ImGui::Combo("##counters", &place, places.data(), static_cast<int>(places.size()))) {
-                    p.counters_place = place;
-                    player_changed = true;
-                }
-            }
-            Note("The counts the game brings up for a moment at its upper right (the rupees rolling as they change, and "
-                 "the like). Upper left: beside what is there.");
-            row("Equipped items");
-            player_changed |= OnOff("##showitems", &p.show_items);
-            Note("The items on X and Y, from the touch screen, in a row at the upper right.");
+            Note("Smaller toward their place's edge (1: as the game draws them; 0.7 by default).");
             if (e.ultrawide_option) {
                 row("HUD within 16:9");
                 player_changed |= OnOff("##hud169", &p.hud_within_16_9);
@@ -2312,8 +2539,8 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                     Theme::Fade(Theme::Cyan, .45f * ease));
         ImGui::Dummy({0.f, 1.f});
     }
-    const std::string help = ButtonGlyphs::Keys(l.active ? "{Choose} choose     {Tabs} tabs"
-                                                         : "{Choose} choose     {Back} back     {Tabs} tabs     {Close} close");
+    const std::string help = ButtonGlyphs::Keys(l.active ? "{MenuChoose} choose     {Tabs} tabs"
+                                                         : "{MenuChoose} choose     {MenuBack} back     {Tabs} tabs     {Close} close");
     ImGui::TextDisabled("%s", help.c_str());
     ImGui::End();
     ImGui::PopStyleVar();

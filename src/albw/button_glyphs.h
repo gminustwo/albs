@@ -170,9 +170,11 @@ inline const std::vector<float>& LetterStrokes(char c) {
 /// button bound to it, by control (A, B, X, Y, L, R, ZL, ZR, Start, Select), and a pad's own
 /// buttons by role (`PadRole`). nullptr: the 3DS names.
 enum Control : u32 { CA, CB, CX, CY, CL, CR, CZL, CZR, CStart, CSelect, CGear = 18 };   // (CGear: input.c's C_GEAR, after the circle pad)
-/// PadChoose and PadCancel: the buttons that choose and go back in menus (alinkbetweenscreens: the bottom and right ones, the
-/// right and bottom ones on a Nintendo pad).
-enum PadRole : u32 { PadSouth, PadEast, PadWest, PadNorth, PadL1, PadR1, PadL3, PadBack, PadStick, PadDpad, PadChoose, PadCancel };
+/// PadChoose and PadCancel: the buttons that choose and go back in the game's menus (aLinkBetweenScreens: those bound to
+/// its A and B, as in play); PadMenuChoose and PadMenuCancel: in the port's settings menu (the bottom and right ones, the
+/// right and bottom ones on a Nintendo pad, whatever the bindings).
+enum PadRole : u32 { PadSouth, PadEast, PadWest, PadNorth, PadL1, PadR1, PadL3, PadBack, PadStick, PadDpad, PadChoose, PadCancel,
+                     PadMenuChoose, PadMenuCancel };
 /// The keyboard's own roles, asked of key_name past the controls (alinkbetweenscreens: from its bindings): the circle pad's
 /// keys, moving in touch mode, touch mode's key, its finger and its exit.
 enum KeyRole : u32 { KeyStick = 100, KeyMove, KeyTouch, KeyTap, KeyLeave };
@@ -467,8 +469,8 @@ inline std::string Keys(std::string_view text) {
             if (t == "Move") return "D-pad / stick / arrows";
             if (t == "Tap") return Rename("A", shown.load()) + " / Enter";
             if (t == "Leave") return Rename("B", shown.load()) + " / Esc";
-            if (t == "Choose") return Rename("A", shown.load());
-            if (t == "Back") return Rename("B", shown.load());
+            if (t == "Choose" || t == "MenuChoose") return Rename("A", shown.load());
+            if (t == "Back" || t == "MenuBack") return Rename("B", shown.load());
             if (t == "Tabs") return "LB / RB";
             if (t == "Close") return "Back + Start or F1";
             if (t == "Beams") return "ZR (right trigger)";
@@ -488,8 +490,8 @@ inline std::string Keys(std::string_view text) {
             if (t == "Leave") return named(KeyLeave, "Esc");
             if (t == "Beams") return named(CZR, "?") + " or the mouse wheel";
             if (t == "Morph") return named(CZL, "?");
-            if (t == "Choose") return "Enter";
-            if (t == "Back") return "Esc";
+            if (t == "Choose" || t == "MenuChoose") return "Enter";
+            if (t == "Back" || t == "MenuBack") return "Esc";
             if (t == "Tabs") return "PgUp / PgDn";
             if (t == "Close") return "F1";
             return std::string(t);
@@ -501,6 +503,8 @@ inline std::string Keys(std::string_view text) {
         if (t == "Move") return std::string(role(PadDpad)) + " / " + role(PadStick);
         if (t == "Tap" || t == "Choose") return role(PadChoose);
         if (t == "Leave" || t == "Back") return role(PadCancel);
+        if (t == "MenuChoose") return role(PadMenuChoose);   // (the settings menu's own: alinkbetweenscreens glyphs.cpp)
+        if (t == "MenuBack") return role(PadMenuCancel);
         if (t == "Tabs") return std::string(role(PadL1)) + " / " + role(PadR1);
         if (t == "Close") return std::string(role(PadBack)) + " + " + pad(CStart) + " or F1";   // (video.c combo_event)
         if (t == "Beams") return pad(CZR);

@@ -2018,12 +2018,12 @@ static void mouse_frame(Rect rt) {
     if (cross && want_cross != crossed) { SDL_SetCursor(want_cross ? cross : arrow); crossed = want_cross; }
     if (want_shown != shown) { SDL_ShowCursor(want_shown ? SDL_ENABLE : SDL_DISABLE); shown = want_shown; }
 #ifndef __ANDROID__
-    /* in play with the mouse (no pad in use), the pointer stays in the window (#33: in a window, a shot beside it took
-       the focus away); the settings menu, the game's title and file menus, a pad and leaving the window (Alt+Tab: SDL
-       lets go with the focus and holds it again on return) free it */
-    static int grabbed = -1;
-    const int want_grab = play && !albw_input_pad_active() && (SDL_GetWindowFlags(win) & SDL_WINDOW_INPUT_FOCUS) != 0;
-    if (want_grab != grabbed) { SDL_SetWindowGrab(win, want_grab ? SDL_TRUE : SDL_FALSE); grabbed = want_grab; }
+    /* The pointer is never held in the window: in Samus Returns' port the mouse aimed and shot in play, and a shot
+       beside the window took the focus away (#33); here the mouse only touches the touch screen, and the pointer kept in
+       a window was a nuisance (2026-12-10, the user: "the mouse stays locked in the window ... very annoying"). Let go
+       once, should anything have held it. */
+    static int released;
+    if (!released) { SDL_SetWindowGrab(win, SDL_FALSE); released = 1; }
 #endif
 }
 

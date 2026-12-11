@@ -120,7 +120,7 @@ tests). Tested on Windows with an RTX 5090 at 1x-10x internal resolution (4K = 9
   A Nintendo pad keeps the game's layout, which its labels already match; SDL is asked for every pad's buttons by
   position (SDL 2 gave a Nintendo pad's by label, so its A came as the bottom button). `PWR_ALBW_TRACE=1` logs the
   layouts changing. The Controls tab's "Nintendo menu layout" (off by default; `settings.ini` `[native_controls]`
-  `menu_confirm_right`; aLinkBetweenScreens issue 1) turns the menus' layout off for every pad: menus, dialogs, touch navigation and
+  `menu_confirm_right`; A Link Between Screens issue 1) turns the menus' layout off for every pad: menus, dialogs, touch navigation and
   the settings then choose with the button bound to the game's A and go back with the one bound to its B (by default
   the right and bottom ones), and the icons and reminders name those (`glyphs.cpp` ChooseButton, BackButton).
 - The Aeion abilities on the right stick (2026-11-03; the Controls tab's checkbox, in the launcher and the game's menu,
@@ -447,7 +447,7 @@ DisplayTransfer copies the target's image into the image video.c shows, skipping
 internal resolution, 1x included. `PWR_VK_NO_GPUCOPY=1` goes back to the CPU copies (A/B), `PWR_VK_SYNC=1` waits for
 every batch.
 
-**OpenGL** (2026-11-08, aLinkBetweenScreens issue 34; Windows, and Linux untried: CMake's `ALBW_OPENGL`): for graphics without Vulkan
+**OpenGL** (2026-11-08, A Link Between Screens issue 34; Windows, and Linux untried: CMake's `ALBW_OPENGL`): for graphics without Vulkan
 (Intel's before the 6th generation on Windows, issue 24) or without its 1.3. `--renderer=auto|vulkan|opengl` (the
 Display tab's Graphics API, `settings.ini` `[native]` `renderer`, which the launcher passes on and uses for its own
 window): auto takes Vulkan where its device has 1.3, else OpenGL, else Vulkan in its 1.1 mode (below; the CPU presenter
@@ -510,7 +510,7 @@ where the device has not even 1.1).
   Comparing screenshots with Vulkan's: with HDR on (the test profile's `hdr=true`) a capture of Vulkan's HDR10 window
   looks washed out and glowing; OpenGL has no HDR, so compare with `hdr=false`.
 
-**The Vulkan 1.1 mode** (2026-11-09, aLinkBetweenScreens issue 53: an Adreno 640, Vulkan 1.1, had no picture at all; the Galaxy
+**The Vulkan 1.1 mode** (2026-11-09, A Link Between Screens issue 53: an Adreno 640, Vulkan 1.1, had no picture at all; the Galaxy
 Note 10's GPUs, Adreno 640 and Mali-G76, are the same): where the device has Vulkan 1.1 but not 1.3's dynamic rendering
 and demote to helper invocation (phones' GPUs of about 2019-2021, older PCs' drivers), the hardware renderer and the GPU
 presenter run on Vulkan 1.1 (`g_vk_rp`, `vk_rp.h`). On a PC `--renderer=auto` still tries OpenGL first there, as before;
@@ -657,7 +657,7 @@ program kept busy. Under 95% of the frame rate asked for, it names the likeliest
 Measured overloaded (one processor thread, `PWR_VK_CPU_VS=1`): 21 of 30 FPS, GX commands 45-49 ms a frame, "one processor
 thread (GX commands)".
 
-**Tiled GPUs (phones, aLinkBetweenScreens issue 37, 2026-11-08).** An Adreno 830 (Snapdragon 8 Elite) at 4x with the HD textures:
+**Tiled GPUs (phones, A Link Between Screens issue 37, 2026-11-08).** An Adreno 830 (Snapdragon 8 Elite) at 4x with the HD textures:
 about 40 of 60 FPS, "short of the graphics", 21 ms of GPU a frame (an RTX 5090: 0.8 ms at 3x; the phone's GPU has very
 roughly 1/25 of its throughput, so the size of the work, not one mistake, is most of it). Every pass loaded and stored
 its color and depth attachments, and four in five of a frame's passes (the full-screen effects after the scene, on the
@@ -839,7 +839,7 @@ flashes show up there.
   that base to VRAM and keeps its buffers in FCRAM, so the sum is converted to a virtual address, not the base
   (`pica_sw.c` `vtx_va`).
 - The RomFS is read in place from the dump (`fs.c`), not extracted.
-- Compressed dumps (2026-11-03, aLinkBetweenScreens issue 22): Azahar's Z3DS (`.zcci`, `.zcxi`: a 0x20-byte header, metadata, then
+- Compressed dumps (2026-11-03, A Link Between Screens issue 22): Azahar's Z3DS (`.zcci`, `.zcxi`: a 0x20-byte header, metadata, then
   zstd's seekable format, 256 KiB frames each compressed on its own and their sizes in a seek table at the end) are read
   in place too: `dump.c` serves the loader (`main.c`), the RomFS (`fs.c`, through the one handle `g_dump`) and the game
   mods' rebuilt RomFS (`layered_fs.cpp`), decompressing the frames a read covers (whole ones straight into the game's

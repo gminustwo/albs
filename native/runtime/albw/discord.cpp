@@ -39,7 +39,7 @@
 #define ALBW_NATIVE_VERSION "dev"
 #endif
 #ifndef ALBW_UPDATE_REPO
-#define ALBW_UPDATE_REPO "gminustwo/aLinkBetweenScreens"
+#define ALBW_UPDATE_REPO "gminustwo/albs"
 #endif
 #ifndef ALBW_DISCORD_APP_ID
 #define ALBW_DISCORD_APP_ID ""
@@ -326,8 +326,8 @@ std::string Activity(const Wanted& w, std::string& said) {
     std::string a = "{\"details\":" + Json(details);
     if (!state.empty()) a += ",\"state\":" + Json(state);
     if (!w.launcher && start_time) a += ",\"timestamps\":{\"start\":" + std::to_string(start_time) + "}";
-    a += ",\"assets\":{\"large_image\":\"icon\",\"large_text\":" + Json("aLinkBetweenScreens " ALBW_NATIVE_VERSION) + "}";
-    a += ",\"buttons\":[{\"label\":\"Get aLinkBetweenScreens\",\"url\":" + Json("https://github.com/" ALBW_UPDATE_REPO) + "}";
+    a += ",\"assets\":{\"large_image\":\"icon\",\"large_text\":" + Json("A Link Between Screens " ALBW_NATIVE_VERSION) + "}";
+    a += ",\"buttons\":[{\"label\":\"Get A Link Between Screens\",\"url\":" + Json("https://github.com/" ALBW_UPDATE_REPO) + "}";
     if (*ALBW_DISCORD_INVITE) a += ",{\"label\":\"Join the Discord\",\"url\":" + Json(ALBW_DISCORD_INVITE) + "}";
     a += "]}";
     return a;

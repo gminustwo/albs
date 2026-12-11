@@ -407,13 +407,13 @@ static void gpu_lost_end(const char *how, int message) {
         "from there, so it ends here.\n\n"
         "This can come from the graphics card running out of memory (a texture pack at a high internal resolution on a "
         "card with little memory), a card running too hot or overclocked, or its driver: an update can help.\n\n"
-        "If it happens again, please report it at github.com/gminustwo/aLinkBetweenScreens/issues with this session's log (the "
+        "If it happens again, please report it at github.com/gminustwo/albs/issues with this session's log (the "
         "user/logs folder).";
     const int quiet = getenv("PWR_NO_MESSAGE_BOX") != NULL;   /* (tests: the message in the log instead) */
     if (message && quiet) fprintf(stderr, "native: (the message, left out: PWR_NO_MESSAGE_BOX) %s\n", text);
     log_finish(how);   /* the log's last line (log.c) */
     fflush(NULL);
-    if (message && !quiet) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "aLinkBetweenScreens: the graphics stopped", text, NULL);
+    if (message && !quiet) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "A Link Between Screens: the graphics stopped", text, NULL);
     _exit(1);
 }
 

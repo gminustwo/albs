@@ -1,4 +1,4 @@
-aLinkBetweenScreens - The Legend of Zelda: A Link Between Worlds on PC, on one screen, without an emulator
+A Link Between Screens - The Legend of Zelda: A Link Between Worlds on PC, on one screen, without an emulator
 ==========================================================
 
 The game's code runs as native code that is built on your PC from your own copy of the
@@ -81,7 +81,7 @@ shape in the corners.
 
 Licenses
 --------
-aLinkBetweenScreens is free software under the GNU GPL version 3 or later (LICENSE-GPL-3.0.txt). The
+A Link Between Screens is free software under the GNU GPL version 3 or later (LICENSE-GPL-3.0.txt). The
 parts from the emulator-based Samus Returns port it grew from are GPL 2.0 or later
 (LICENSE-GPL-2.0.txt). zstd, which reads compressed game files, is BSD (LICENSE-zstd.txt).
 shaderc, which compiles the game's vertex shaders for the graphics card, is Apache 2.0 (in

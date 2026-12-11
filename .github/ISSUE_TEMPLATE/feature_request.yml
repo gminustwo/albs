@@ -1,11 +1,11 @@
 name: Feature request
-description: An idea for aLinkBetweenScreens, such as an option, a control, a graphics or sound setting, or support for something.
+description: An idea for A Link Between Screens, such as an option, a control, a graphics or sound setting, or support for something.
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea! aLinkBetweenScreens runs the game's own code, so requests about the PC side (settings, controls, displays, mods) are the easiest to add; changes to the game itself are case by case.
+        Thanks for the idea! A Link Between Screens runs the game's own code, so requests about the PC side (settings, controls, displays, mods) are the easiest to add; changes to the game itself are case by case.
 
   - type: textarea
     id: idea
@@ -24,6 +24,6 @@ body:
   - type: input
     id: version
     attributes:
-      label: aLinkBetweenScreens version
+      label: A Link Between Screens version
       description: Shown at the bottom of the launcher's Game tab, e.g. "alinkbetweenscreens 2.2.0".
       placeholder: "2.2.0"

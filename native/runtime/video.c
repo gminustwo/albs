@@ -863,14 +863,14 @@ void video_explain(const char *log) {
     snprintf(text, sizeof text,
 #if defined(__ANDROID__)
              /* (#54: the PC's text, Mesa and all, on a phone; Android's dialog wraps the lines itself) */
-             "aLinkBetweenScreens could not open its window: this device's Vulkan graphics driver could not show it.\n\n"
-             "Please report it at github.com/gminustwo/aLinkBetweenScreens/issues with your device's name and the file named "
+             "A Link Between Screens could not open its window: this device's Vulkan graphics driver could not show it.\n\n"
+             "Please report it at github.com/gminustwo/albs/issues with your device's name and the file named "
              "below (in Android/data/io.github.gminustwo.albw/files/user).\n\n"
 #elif defined(__APPLE__)
-             "aLinkBetweenScreens could not open its window: its Vulkan driver (MoltenVK, inside the app) could not\n"
+             "A Link Between Screens could not open its window: its Vulkan driver (MoltenVK, inside the app) could not\n"
              "show one. It needs a Mac with Apple Silicon (M1 or newer) and macOS 13 or newer.\n\n"
 #else
-             "aLinkBetweenScreens could not open its window: it needs a graphics driver\n"
+             "A Link Between Screens could not open its window: it needs a graphics driver\n"
 #ifdef ALBW_OPENGL
              "with Vulkan or OpenGL 3.3, and this computer has none that can show one.\n\n"
 #else
@@ -1011,7 +1011,7 @@ static int vk_open(int win_w, int win_h, int probe) {
 #else
     const Uint32 win_flags = SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE;
 #endif
-    win = SDL_CreateWindow("aLinkBetweenScreens", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, win_w, win_h, win_flags | hidden_until_fullscreen());
+    win = SDL_CreateWindow("A Link Between Screens", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, win_w, win_h, win_flags | hidden_until_fullscreen());
     if (!win) {   /* no Vulkan library at all (vulkan-1.dll comes with the graphics driver) */
         fprintf(stderr, "video: SDL_CreateWindow: %s\n", SDL_GetError());
         snprintf(init_error, sizeof init_error, "%s", SDL_GetError());
@@ -1319,7 +1319,7 @@ static int gl_open(int win_w, int win_h) {
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 0);
     SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, 0);
-    win = SDL_CreateWindow("aLinkBetweenScreens", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, win_w, win_h,
+    win = SDL_CreateWindow("A Link Between Screens", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, win_w, win_h,
                            SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | hidden_until_fullscreen());
     if (!win) { snprintf(gl_error, sizeof gl_error, "%s", SDL_GetError()); fprintf(stderr, "video: OpenGL window: %s\n", gl_error); return -1; }
     SDL_SetWindowMinimumSize(win, BOT_W, SCR_H);

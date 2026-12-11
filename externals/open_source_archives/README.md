@@ -1,7 +1,7 @@
 # Open-source 3DS system archives
 
 Super Mario 3D Land asks the system for data that is not part of the game: at its start it opens the Mii data system
-archive (it does not start without it). A 3DS has Nintendo's own; aLinkBetweenScreens ships free replacements instead. They are
+archive (it does not start without it). A 3DS has Nintendo's own; A Link Between Screens ships free replacements instead. They are
 copied into the `sysdata/` folder beside the program. A player's own files in `user/sysdata/` are used first.
 
 | File | What it is |

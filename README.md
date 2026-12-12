@@ -33,7 +33,8 @@ ultrawide, at up to 144 FPS and 4K, with HDR, texture packs and save states.
 
 ## Features
 
-- **One screen**: the title's "Press A" sits below the logo on a small card, and the touch
+- **One screen**: the title's "Press A" sits below the logo on a small card, the opening story's
+  text runs as captions under its paintings, and the touch
   screen's menus (its dialogs, the file select's screens) are drawn in the middle of the view
   while they're open; Items and Gear sit beside their descriptions (Gear's
   panel at the left with the description beside it, Items the other way round), with the Close

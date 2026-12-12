@@ -254,8 +254,10 @@ A Link Between Screens is built on [3DNewLand](https://github.com/gminustwo/3DNe
 [msr2ds](https://github.com/gminustwo/msr2ds), the native *Super Mario 3D Land* and *Metroid:
 Samus Returns* ports: their recompiler, 3DS runtime, renderer, launcher and menus. The ALBW 4K
 texture pack the TEXTURES tab downloads is Henriko Magnifico's; it comes from their server and is
-not part of A Link Between Screens. The controller rumble is from
-[albw-native](https://github.com/spacestate1/albw-native): its cues and what starts them (MIT).
+not part of A Link Between Screens. The controller rumble is by
+[@AbstractMonkey](https://github.com/AbstractMonkey), from
+[albw-native](https://github.com/spacestate1/albw-native)
+([PR #49](https://github.com/spacestate1/albw-native/pull/49), MIT).
 
 ## License
 

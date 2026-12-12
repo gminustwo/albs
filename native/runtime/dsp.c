@@ -416,17 +416,20 @@ void dsp_close_wav(void) {   /* also main.c, which ends without atexit on Linux 
  * thread 14 ms late every third time it takes 83% of it, as a Logitech G733 (a wireless headset) did for 18 s in #5's log:
  * choppy, and half a second late once the ring was full. SDL's DirectSound output keeps up in that test. A device that
  * takes under 97% in two of three seconds is opened again through it, and the settings keep that ([native]
- * audio_directsound; overlay_host.cpp). PWR_AUDIO_STAY=1: never; SDL_AUDIODRIVER set (the tests' dummy) neither. */
+ * audio_directsound; overlay_host.cpp). One that is gone (a headset switched off, a TV asleep) is SDL's to bring back, and if
+ * none opens, it is tried again every 3 s. PWR_AUDIO_STAY=1: never; SDL_AUDIODRIVER set (the tests' dummy) neither. */
 static volatile int a_direct;                       /* 1: DirectSound */
 static volatile int a_direct_new;                   /* chosen in this session, not saved yet */
 void dsp_set_directsound(int on) { a_direct = on; }
 int dsp_take_directsound_new(void) { const int n = a_direct_new; a_direct_new = 0; return n; }
-static void audio_open_device(void);
+static void audio_open_device(int quiet);
 static void audio_watch(double now) {               /* the DSP clock's thread, every tick */
 #ifdef _WIN32
-    static double t0; static unsigned taken0, hist; static int stay = -1;
+    static double t0, tried; static unsigned taken0, hist; static int stay = -1;
     if (stay < 0) stay = getenv("PWR_AUDIO_STAY") != NULL || (getenv("SDL_AUDIODRIVER") && !getenv("PWR_AUDIO_LATE"));
+    if (!adev && tried && now - tried > 3) { tried = now; audio_open_device(1); t0 = 0; }
     if (!adev || a_direct || stay) return;
+    if (SDL_GetAudioDeviceStatus(adev) != SDL_AUDIO_PLAYING) { t0 = 0; return; }
     if (!t0 || now - t0 > 3) { t0 = now; taken0 = a_taken; hist = 0; return; }   /* (just opened; the PC slept) */
     if (now - t0 < 1) return;
     const double part = (a_taken - taken0) / ((now - t0) * 32728.0);
@@ -435,9 +438,9 @@ static void audio_watch(double now) {               /* the DSP clock's thread, e
     if (hist != 3u && hist != 5u && hist != 6u && hist != 7u) return;
     fprintf(stderr, "pwr: audio: the output took %.0f%% of the sound in the last second (late again and again): opening it again through DirectSound\n", part * 100);
     SDL_AudioDeviceID was = adev; adev = 0; SDL_CloseAudioDevice(was); SDL_QuitSubSystem(SDL_INIT_AUDIO);
-    a_direct = 1; audio_open_device();
+    a_direct = 1; tried = now; audio_open_device(0);
     if (adev) a_direct_new = 1;
-    else { a_direct = 0; stay = 1; audio_open_device(); }   /* (no DirectSound: as it was) */
+    else { a_direct = 0; stay = 1; audio_open_device(0); }   /* (no DirectSound: as it was) */
 #else
     (void)now;
 #endif
@@ -454,17 +457,17 @@ static void audio_open(void) {
         if (!getenv("PWR_DSP_DUMMY_TEST")) return;
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
     }
-    audio_open_device();
-    if (!adev && a_direct) { a_direct = 0; audio_open_device(); }
+    audio_open_device(0);
+    if (!adev && a_direct) { a_direct = 0; audio_open_device(0); }
 }
-static void audio_open_device(void) {
+static void audio_open_device(int quiet) {
 #ifdef _WIN32
     SDL_SetHint(SDL_HINT_AUDIODRIVER, a_direct ? "directsound" : NULL);   /* (SDL_AUDIODRIVER in the environment goes first) */
 #endif
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) { fprintf(stderr, "dsp: SDL audio: %s\n", SDL_GetError()); return; }
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) { if (!quiet) fprintf(stderr, "dsp: SDL audio: %s\n", SDL_GetError()); return; }
     SDL_AudioSpec want = { .freq = 32728, .format = AUDIO_S16SYS, .channels = 2, .samples = 512, .callback = audio_cb }, got;
     adev = SDL_OpenAudioDevice(NULL, 0, &want, &got, 0);
-    if (!adev) { fprintf(stderr, "dsp: SDL_OpenAudioDevice: %s\n", SDL_GetError()); return; }
+    if (!adev) { if (!quiet) fprintf(stderr, "dsp: SDL_OpenAudioDevice: %s\n", SDL_GetError()); SDL_QuitSubSystem(SDL_INIT_AUDIO); return; }
     SDL_PauseAudioDevice(adev, 0);
     {   /* and the system's output it plays on, for the log (2026-11-19: which device, and as how many channels) */
         char *name = NULL; SDL_AudioSpec dev; memset(&dev, 0, sizeof dev);

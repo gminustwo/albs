@@ -96,6 +96,11 @@ int frame_key_count;
 // In play the touch screen holds the map in its scroll (its frame's pieces), the rupees, the pins, the zoom, the B
 // button's slot and the Gear and Items buttons. Its scroll's pieces are drawn there only.
 constexpr uint32_t kPlayKeys[] = {0x3625a3c8, 0x03059b48, 0x063ed1f0, 0x4fe11039, 0x839b75b6, 0x9d6a02b8};
+// ...and in a dungeon, instead of the scroll, the dungeon's map and its floors in a stone window (the game's layout
+// Gm_MainSystemDungeonMapB, one for every dungeon and boss's room; its texture DungeonMapBase_00, 256x256 ETC1A4, in no
+// other screen's layouts, the same in the European release). Not known as play's, it was taken for a menu and stayed
+// over the view from the dungeon's door on (2026-12-11, the user's state in the House of Gales)
+constexpr uint32_t kDungeonMap = 0xeafc8b52;
 // The title's: its backdrop and "Press A" in the game's font (the text alone shown in the view, below the logo: the
 // title's prompt, below)
 constexpr uint32_t kTitleBackdrop = 0xe23c07a2, kFont = 0x7a9729cc;
@@ -111,6 +116,7 @@ Frame FrameKind() {
     for (int i = 0; i < frame_key_count; i++) {
         const uint32_t k = frame_keys[i];
         bool known = false;
+        if (k == kDungeonMap) return FramePlay;
         for (uint32_t p : kPlayKeys) if (p == k) { play++; known = true; }
         if (k == kBlankFill) { blank++; known = true; }
         if (!known && k != kTitleBackdrop && k != kFont) other++;

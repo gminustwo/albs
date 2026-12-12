@@ -317,6 +317,7 @@ constexpr int BadgeBase = 0x100;   // (albw_glyph_sheet's numbers for them: past
 constexpr int FontSheet = 0x80;
 extern "C" int albw_font_sheet(const uint8_t* level0, uint32_t w, uint32_t h, int fmt);
 extern "C" void albw_font_sheet_patch(uint8_t* rgba, uint32_t w, uint32_t h);
+extern "C" void albw_font_sheet_fill(const uint8_t* level0, uint32_t gw, uint32_t gh, const uint8_t* pack, uint8_t* out, uint32_t w, uint32_t h);
 extern "C" unsigned albw_font_version(void);
 extern "C" int albw_font_sheet_cells(uint32_t w, uint32_t h, void (*emit)(void* ctx, int x, int y, int cw, int ch, const uint8_t* rgba), void* ctx);
 
@@ -660,6 +661,10 @@ extern "C" int albw_glyph_sheet(const uint8_t* level0, uint32_t w, uint32_t h, i
         }
     }
     return 0;
+}
+// a pack's upload of a sheet, before its cells are drawn: the characters its font lacks, from the game's sheet (level0)
+extern "C" void albw_glyph_fill(int sheet, const uint8_t* level0, uint32_t gw, uint32_t gh, const uint8_t* pack, uint8_t* out, uint32_t w, uint32_t h) {
+    if (sheet == FontSheet) albw_font_sheet_fill(level0, gw, gh, pack, out, w, h);
 }
 // the face cells of an upload of sheet (1-3), RGBA rows bottom first, the game's size or a whole multiple (a pack)
 extern "C" void albw_glyph_patch(int sheet, uint8_t* rgba, uint32_t w, uint32_t h) {

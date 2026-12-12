@@ -374,6 +374,133 @@ extern "C" int albw_font_sheet(const uint8_t* level0, uint32_t w, uint32_t h, in
 }
 extern "C" unsigned albw_font_version(void) { return version.load(std::memory_order_relaxed); }
 
+// ---- the characters a pack's sheet lacks (2026-12-12, the user's state: a signpost's arrows) ----
+// ALBW 4K's font has 279 of the game's 684 characters: the rest of its sheet is empty, and a text with one showed a gap
+// (the signposts' arrows, French's oe, the quotation marks, the euro sign, Greek, Cyrillic, kana). They are drawn from the
+// game's own sheet, enlarged to the pack's size: a character there is a white body over a halo of about half its opacity
+// (level 8 of 15), which the pack draws as a sharp body over a soft halo, so each is enlarged on its own and the body's
+// edge sharpened. The sheet's cells: 26 across, 40 down, 18 x 24 texels each, one between.
+namespace {
+constexpr int kAcross = 26, kDown = 40, kCellW = 18, kCellH = 24;
+// the sheet's texel as the game keeps it (A4, 8 x 8 tiles in Morton order, rows from the top), 0 to 15
+int SheetTexel(const uint8_t* level0, uint32_t w, int x, int y) {
+    const uint32_t ux = static_cast<uint32_t>(x), uy = static_cast<uint32_t>(y);
+    const uint32_t m = (ux & 1) | (uy & 1) << 1 | (ux & 2) << 1 | (uy & 2) << 2 | (ux & 4) << 2 | (uy & 4) << 3;
+    const uint8_t v = level0[((uy / 8) * (w / 8) + ux / 8) * 32 + m / 2];
+    return m & 1 ? v >> 4 : v & 15;
+}
+float Step01(float a, float b, float x) {
+    const float t = std::clamp((x - a) / (b - a), 0.f, 1.f);
+    return t * t * (3.f - 2.f * t);
+}
+// four taps of a cubic (Mitchell and Netravali's b and c) for each of the k positions in a texel: from the texel `first` on
+struct Taps { int first; float w[4]; };
+std::vector<Taps> TapsOf(int k, float b, float c) {
+    const auto f = [&](float t) {
+        t = std::fabs(t);
+        if (t < 1.f) return ((12 - 9 * b - 6 * c) * t * t * t + (-18 + 12 * b + 6 * c) * t * t + (6 - 2 * b)) / 6.f;
+        return t < 2.f ? ((-b - 6 * c) * t * t * t + (6 * b + 30 * c) * t * t + (-12 * b - 48 * c) * t + (8 * b + 24 * c)) / 6.f : 0.f;
+    };
+    std::vector<Taps> out(static_cast<std::size_t>(k));
+    for (int i = 0; i < k; i++) {
+        const float u = (static_cast<float>(i) + .5f) / static_cast<float>(k) - .5f;
+        Taps& t = out[static_cast<std::size_t>(i)];
+        t.first = static_cast<int>(std::floor(u)) - 1;
+        for (int j = 0; j < 4; j++) t.w[j] = f(u - static_cast<float>(t.first + j));
+    }
+    return out;
+}
+// a cell (its texels 0 to 1, clear around it) enlarged k times
+void Enlarge(const float cell[kCellH][kCellW], int k, const std::vector<Taps>& taps, std::vector<float>& across, std::vector<float>& out) {
+    const int w = kCellW * k;
+    across.assign(static_cast<std::size_t>(w) * (kCellH + 4), 0.f);   // (two clear rows above and below)
+    for (int y = 0; y < kCellH; y++) {
+        float* row = &across[static_cast<std::size_t>(y + 2) * w];
+        for (int x = 0; x < w; x++) {
+            const Taps& t = taps[static_cast<std::size_t>(x % k)];
+            for (int j = 0; j < 4; j++) {
+                const int sx = x / k + t.first + j;
+                if (sx >= 0 && sx < kCellW) row[x] += cell[y][sx] * t.w[j];
+            }
+        }
+    }
+    out.assign(static_cast<std::size_t>(w) * kCellH * k, 0.f);
+    for (int y = 0; y < kCellH * k; y++) {
+        const Taps& t = taps[static_cast<std::size_t>(y % k)];
+        float* row = &out[static_cast<std::size_t>(y) * w];
+        for (int j = 0; j < 4; j++) {
+            const int sy = y / k + t.first + j + 2;
+            if (sy < 0 || sy >= kCellH + 4) continue;
+            const float* from = &across[static_cast<std::size_t>(sy) * w];
+            for (int x = 0; x < w; x++) row[x] += from[x] * t.w[j];
+        }
+    }
+}
+}  // namespace
+// pica_vk.c, pica_gl.c (through glyphs.cpp albw_glyph_fill): a pack's sheet on its way to the GPU: pack, its pixels, and out,
+// the copy that goes there (written only: it may be the GPU's memory), rows bottom first; level0: the game's sheet
+extern "C" void albw_font_sheet_fill(const uint8_t* level0, uint32_t gw, uint32_t gh, const uint8_t* pack, uint8_t* out, uint32_t w, uint32_t h) {
+    static const bool off = std::getenv("PWR_ALBW_NO_FONTFILL") != nullptr;   // (a test: as before)
+    if (off || gw != 512 || gh != 1024 || w % gw || h % gh || w / gw != h / gh) return;
+    const int k = static_cast<int>(w / gw);
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto pixel = [&](int x, int y) { return (static_cast<std::size_t>(h - 1 - static_cast<uint32_t>(y)) * w + static_cast<uint32_t>(x)) * 4; };
+    struct Cell { int x, y; };
+    std::vector<Cell> missing;
+    int all = 0;
+    for (int n = 0; n < kAcross * kDown; n++) {
+        const Cell c{n % kAcross * (kCellW + 1) + 1, n / kAcross * (kCellH + 1) + 1};
+        bool ink = false, there = false;
+        for (int y = 0; y < kCellH && !ink; y++) for (int x = 0; x < kCellW && !ink; x++) ink = SheetTexel(level0, gw, c.x + x, c.y + y) != 0;
+        if (!ink) continue;
+        all++;
+        const int step = std::max(1, k / 2);
+        for (int y = 0; y < kCellH * k && !there; y += step)
+            for (int x = 0; x < kCellW * k && !there; x += step) there = pack[pixel(c.x * k + x, c.y * k + y) + 3] != 0;
+        if (!there) missing.push_back(c);
+    }
+    if (missing.empty()) return;
+    const std::vector<Taps> soft = TapsOf(k, 1.f, 0.f), sharp = TapsOf(k, 1.f / 3.f, 1.f / 3.f);
+    std::atomic<std::size_t> next{0};
+    const auto work = [&] {
+        constexpr float kHalo = 8.f / 15.f, kPackHalo = .69f, kEdge = .14f;
+        float halo[kCellH][kCellW], body[kCellH][kCellW];
+        std::vector<float> tmp, ha, bo;
+        std::vector<uint8_t> row(static_cast<std::size_t>(kCellW) * k * 4);
+        for (std::size_t i; (i = next.fetch_add(1)) < missing.size();) {
+            const Cell c = missing[i];
+            for (int y = 0; y < kCellH; y++) for (int x = 0; x < kCellW; x++) {
+                const float v = static_cast<float>(SheetTexel(level0, gw, c.x + x, c.y + y)) / 15.f;
+                halo[y][x] = std::min(v, kHalo) / kHalo;
+                body[y][x] = std::max(v - kHalo, 0.f) / (1.f - kHalo);
+            }
+            Enlarge(halo, k, soft, tmp, ha);
+            Enlarge(body, k, sharp, tmp, bo);
+            for (int y = 0; y < kCellH * k; y++) {
+                for (int x = 0; x < kCellW * k; x++) {
+                    const std::size_t at = static_cast<std::size_t>(y) * kCellW * k + x;
+                    const float b = Step01(.5f - kEdge, .5f + kEdge, bo[at]), o = Step01(0.f, 1.f, ha[at]) * kPackHalo;
+                    uint8_t* p = &row[static_cast<std::size_t>(x) * 4];
+                    p[0] = p[1] = p[2] = 0;   // (its color: as the sheet's own, alpha alone)
+                    p[3] = static_cast<uint8_t>(std::lround((o * (1.f - b) + b) * 255.f));
+                }
+                std::memcpy(out + pixel(c.x * k, c.y * k + y), row.data(), row.size());
+            }
+        }
+    };
+    const unsigned threads = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 6u);
+    std::vector<std::thread> team;
+    for (unsigned i = 1; i < threads; i++) team.emplace_back(work);
+    work();
+    for (std::thread& t : team) t.join();
+    static int told;
+    if (told < 4) {
+        told++;
+        std::fprintf(stderr, "albw: the texture pack's font lacks %zu of the game's %d characters: drawn from the game's own (%.0f ms)\n", missing.size(), all,
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    }
+}
+
 // glyphs.cpp (albw_glyph_patch): the cells drawn into a whole upload of the sheet (RGBA, rows bottom first, the game's
 // size or a whole multiple: a pack's), the game's (or the pack's) cells saved first
 extern "C" void albw_font_sheet_patch(uint8_t* rgba, uint32_t w, uint32_t h) {

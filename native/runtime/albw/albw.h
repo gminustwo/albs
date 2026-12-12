@@ -170,6 +170,8 @@ int albw_settings_choose(void);
 int albw_settings_back(void);
 int albw_glyph_sheet(const uint8_t *level0, uint32_t w, uint32_t h, int fmt);   /* pica_vk.c: one of the face-button icon sheets (1, 2) or 0 */
 void albw_glyph_patch(int sheet, uint8_t *rgba, uint32_t w, uint32_t h);
+/* ...and before it, for a texture pack's: the characters its font lacks, from the game's sheet (level0, gw x gh), into out */
+void albw_glyph_fill(int sheet, const uint8_t *level0, uint32_t gw, uint32_t gh, const uint8_t *pack, uint8_t *out, uint32_t w, uint32_t h);
 unsigned albw_glyph_version(void);
 unsigned albw_glyph_version_of(int sheet);   // a sheet's own (the font sheet's: its spares only)
 /* The pause's Controls page names play's buttons in a menu (compositor.cpp ControlsIcons): the game's face icon (0-3:

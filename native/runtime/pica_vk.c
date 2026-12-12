@@ -1033,7 +1033,10 @@ static void tex_replace(Tex *t) {
             memset(&t->rep, 0, sizeof t->rep); t->rep_key = 0; return;
         }
         memcpy(dst, px, (size_t)n);
-        if (t->glyph_sheet) albw_glyph_patch(t->glyph_sheet, dst, rw, rh);   /* the device's face-button icons, at the pack's size */
+        if (t->glyph_sheet) {   /* the characters the pack's font lacks; the device's face-button icons, at the pack's size */
+            albw_glyph_fill(t->glyph_sheet, g_mem + t->addr, t->w, t->h, px, dst, rw, rh);
+            albw_glyph_patch(t->glyph_sheet, dst, rw, rh);
+        }
     }
     albw_texture_done(t->rep_key);
     to_general(cb_up, t->rep.img, VK_IMAGE_ASPECT_COLOR_BIT);

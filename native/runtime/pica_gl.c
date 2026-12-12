@@ -672,7 +672,11 @@ static void tex_replace(Tex *t) {
     t->rep = tex_new(rw, rh, 0, levels);   /* (bound on the upload unit) */
     if (t->glyph_sheet) {   /* the device's face-button icons, at the pack's size */
         uint8_t *c = scratch((size_t)rw * rh * 4);
-        if (c) { memcpy(c, px, (size_t)rw * rh * 4); albw_glyph_patch(t->glyph_sheet, c, rw, rh); px = c; }
+        if (c) {
+            memcpy(c, px, (size_t)rw * rh * 4);
+            albw_glyph_fill(t->glyph_sheet, g_mem + t->addr, t->w, t->h, px, c, rw, rh);   /* (the characters the pack's font lacks) */
+            albw_glyph_patch(t->glyph_sheet, c, rw, rh); px = c;
+        }
     }
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)rw, (GLsizei)rh, GL_RGBA, GL_UNSIGNED_BYTE, px);
     if (levels > 1) glGenerateMipmap(GL_TEXTURE_2D);

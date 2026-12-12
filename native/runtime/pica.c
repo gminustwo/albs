@@ -547,6 +547,8 @@ int pica_overlay_skip(const Vtx *shaded, const uint32_t *slots, uint32_t count) 
     if (ov_report && count) {   /* (screen.cpp: the file select's touch-only buttons) */
         extern void albw_overlay_draw_seen(uint32_t key, float x0, float x1, float y0, float y1);
         albw_overlay_draw_seen(key, tx0, tx1, ty0, ty1);
+        extern void albw_overlay_draw_alpha(uint32_t key, float alpha);
+        albw_overlay_draw_alpha(key, (float)(regs[0x0DB] >> 24) / 255.f);   /* (a text's color and opacity: the fourth combiner's constant) */
     }
     if (!ov_in_mirror && count) {   /* a bar the bottom edge cuts: this draw down to its middle (above), the rest mirrored after */
         extern int albw_overlay_mirror_bottom(uint32_t key, float x0, float x1, float y0, float y1, float *axis);

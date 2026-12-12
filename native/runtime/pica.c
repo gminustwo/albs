@@ -301,6 +301,12 @@ static int touch_area; static uint32_t touch_used;   /* the touch screen's buffe
 static uint32_t rec_base_rows, rec_ready_base_rows;   /* the touch screen's first line in the buffer (80) */
 static uint32_t top_fb[5], top_fb_ok;                  /* the top screen's 0x116, 0x117, 0x11C, 0x11D, 0x11E at its last draw */
 static int last_was_bottom = 1;                        /* the last transfer was the touch screen's: the next top one is a left eye */
+/* Stereoscopic 3D (#4; 3DNewLand #8): the right eye's 0x116... as top_fb, from its draws (those between the left eye's
+   transfer and its own). What is drawn into the left eye from the touch screen (the menus, the map, the rupees) is drawn
+   into the right one too, or it showed in one eye only. */
+static uint32_t top_fb_r[5]; static int top_fb_r_ok, right_eye_next;
+static int overlay_shown_left;   /* this frame's left eye got the touch screen's menu */
+static int ov_right_eye;         /* overlay_replay into the right eye: reported for the left one already */
 static float ov_sx = 1.f, ov_sy = 1.f, ov_x0, ov_y0;   /* the placement in use while replaying */
 static void rec_push(uint32_t id, uint32_t value, uint32_t mask) {
     if (rec_n == rec_cap) {
@@ -340,6 +346,7 @@ static void pica_overlay_draw_note(void) {
     }
     const uint32_t fh = ((regs[0x11E] >> 12) & 0x3ff) + 1, fw = regs[0x11E] & 0x7ff;
     if (fw == 240 && fh == 400 && !rec_on) { top_fb[0] = regs[0x116]; top_fb[1] = regs[0x117]; top_fb[2] = regs[0x11C]; top_fb[3] = regs[0x11D]; top_fb[4] = regs[0x11E]; top_fb_ok = 1; }
+    if (fw == 240 && fh == 400 && rec_on && right_eye_next) { top_fb_r[0] = regs[0x116]; top_fb_r[1] = regs[0x117]; top_fb_r[2] = regs[0x11C]; top_fb_r[3] = regs[0x11D]; top_fb_r[4] = regs[0x11E]; top_fb_r_ok = 1; }
     if (rec_on) rec_draws++;
 }
 /* the touch screen's viewport and scissor registers placed in the top screen: scaled by ov_sx across the 240 and ov_sy
@@ -730,7 +737,7 @@ static void overlay_replay(void) {
     overlay_replaying = 1;
     ov_menu_seen = 0;
     extern void albw_overlay_frame_begin(void); extern void albw_overlay_frame_end(void);
-    ov_report = !g_fi_replaying;
+    ov_report = !g_fi_replaying && !ov_right_eye;
     if (ov_report) albw_overlay_frame_begin();
     static const uint16_t fbr[5] = { 0x116, 0x117, 0x11C, 0x11D, 0x11E };
     for (int i = 0; i < 5; i++) if (regs[fbr[i]] != top_fb[i]) write_reg(fbr[i], top_fb[i], 0xf);
@@ -988,8 +995,17 @@ static int hud_replay(void) {
     free(saved.p);
     return 1;
 }
-/* gsp.c: a DisplayTransfer from the color buffer at in (in_dim, out_dim: height << 16 | width), before it runs: a top
-   screen's (240 x 400 out) or the touch screen's (240 x 320 out, its input the buffer's last 320 lines) */
+/* stereoscopic 3D: the next thing drawn from the touch screen goes into the right eye's buffers, or the left one's again */
+static void overlay_eye_right(int on) {
+    static uint32_t keep[5];
+    if (on) { memcpy(keep, top_fb, sizeof keep); memcpy(top_fb, top_fb_r, sizeof keep); } else memcpy(top_fb, keep, sizeof keep);
+    ov_right_eye = on;
+}
+/* the draws now are the right eye's, shown, and the left one had the touch screen's menu or HUD this frame */
+static int right_eye_wants(int shown) {
+    extern int video_stereo(void);
+    return !last_was_bottom && right_eye_next && top_fb_r_ok && shown && video_stereo();
+}
 static void overlay_under_dim(int indexed) {
     static int off = -1; if (off < 0) off = getenv("PWR_ALBW_NO_UNDER_DIM") != NULL;   /* (=1: the menu after the frame, as before; a test) */
     static int lg = -1; if (lg < 0) lg = getenv("PWR_ALBW_UNDERLOG") != NULL;   /* (=1: each time it is asked, a test) */
@@ -999,12 +1015,17 @@ static void overlay_under_dim(int indexed) {
     if (lg && dim) { static unsigned n; if (n++ < 5000) fprintf(stderr, "under: dim, fi %d, last_was_bottom %d, menu %d/%d\n", g_fi_replaying, last_was_bottom, fi_frame_menu(), albw_overlay_wanted()); }
     /* (the game's frame: its left eye's, as after it, pica_overlay_transfer; a picture between: as the game's frame had it) */
     extern int albw_touch_dimmed(void);   /* (the game dims its touch screen too: else the menu stays bright, after the frame) */
-    if (!dim || !(g_fi_replaying ? fi_frame_menu() : last_was_bottom && albw_overlay_wanted()) || !albw_touch_dimmed()) return;
+    const int right = !g_fi_replaying && right_eye_wants(overlay_shown_left);
+    if (!dim || !(g_fi_replaying ? fi_frame_menu() : right || (last_was_bottom && albw_overlay_wanted())) || !albw_touch_dimmed()) return;
     static int told; if (!told) { told = 1; fprintf(stderr, "pica: the touch screen's menu drawn under the top screen's dim\n"); }
     ov_under = 1; ov_under_done[g_fi_replaying ? 1 : 0] = 1;
+    if (right) overlay_eye_right(1);
     overlay_replay();   /* (the state saved and put back: this draw goes on as it was) */
+    if (right) overlay_eye_right(0);
     ov_under = 0;
 }
+/* gsp.c: a DisplayTransfer from the color buffer at in (in_dim, out_dim: height << 16 | width), before it runs: a top
+   screen's (240 x 400 out) or the touch screen's (240 x 320 out, its input the buffer's last 320 lines) */
 void pica_overlay_transfer(uint32_t in, uint32_t in_dim, uint32_t out_dim) {
     const uint32_t w = out_dim & 0xffff, h = out_dim >> 16;
     if ((in_dim & 0xffff) != 240 || w != 240 || (h != 400 && h != 320)) return;
@@ -1038,6 +1059,17 @@ void pica_overlay_transfer(uint32_t in, uint32_t in_dim, uint32_t out_dim) {
             if (hud && pica_vk_enabled()) pica_vk_flush();
         }
         if (left_eye) { albw_overlay_menu_set(shown); hud_shown = hud; }
+        if (!left_eye && right_eye_wants(overlay_shown_left || hud_shown) && in == pa_to_va((top_fb_r[3] & 0x0fffffffu) << 3) && rec_ready_n && rec_ready_draws) {
+            /* stereoscopic 3D: the right eye gets what the left one got this frame, into its own buffers */
+            overlay_eye_right(1);
+            if (!overlay_shown_left) hud_replay();
+            else if (!ov_under_done[0]) overlay_replay();   /* (drawn already, under the top screen's dim) */
+            overlay_eye_right(0);
+            if (pica_vk_enabled()) pica_vk_flush();
+            static int told; if (!told++) fprintf(stderr, "pica: stereoscopic 3D: the touch screen's menus and HUD drawn into the right eye too\n");
+        }
+        if (left_eye) overlay_shown_left = shown;
+        right_eye_next = left_eye; if (left_eye) top_fb_r_ok = 0;   /* (the right eye's draws come next, if any) */
         ov_under_done[0] = 0;
         { extern void pica_top_dim_reset(int picture); pica_top_dim_reset(0); }
         last_was_bottom = 0;

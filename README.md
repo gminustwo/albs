@@ -17,6 +17,20 @@ A Link Between Screens holds nothing from the game. You supply your own decrypte
 **Status: early.** The game plays from the title to Lorule Castle, on one screen, at up to
 144 FPS and 4K, in 16:9, 16:10, 21:9 and 32:9.
 
+## 3DNewLand
+
+[3DNewLand](https://github.com/gminustwo/3DNewLand) is the same kind of port for *Super Mario 3D
+Land* (Nintendo 3DS): the game's own code as a native program on one screen, in widescreen and
+ultrawide, at up to 144 FPS and 4K, with HDR, texture packs and save states.
+[Download the newest release](https://github.com/gminustwo/3DNewLand/releases/latest).
+
+## msr2ds
+
+[msr2ds](https://github.com/gminustwo/msr2ds) is the same kind of port for *Metroid: Samus Returns*
+(Nintendo 3DS): one screen in the style of *Metroid Dread*, with the map in the corner, at up to
+144 FPS and 4K, with texture packs, game mods and Randovania.
+[Download the newest release](https://github.com/gminustwo/msr2ds/releases/latest).
+
 ## Features
 
 - **One screen**: the title's "Press A" sits below the logo on a small card, and the touch

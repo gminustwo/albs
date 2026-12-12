@@ -1,3 +1,6 @@
+/* Controller rumble by @AbstractMonkey (albw-native, PR #49: https://github.com/spacestate1/albw-native/pull/49). */
+/* From albw-native (https://github.com/spacestate1/albw-native, MIT: see LICENSE beside this file, the commit in
+   UPSTREAM). */
 /* Rumble observers, phase 1: player damage / KO and camera quakes (feeding rumble.h).
  *
  * The game never asks for rumble (the 3DS has no motor), so these watch game state once per frame

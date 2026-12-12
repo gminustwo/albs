@@ -1,3 +1,4 @@
+/* Controller rumble by @AbstractMonkey (albw-native, PR #49: https://github.com/spacestate1/albw-native/pull/49). */
 /* From albw-native (https://github.com/spacestate1/albw-native, MIT: see LICENSE beside this file, the commit in
    UPSTREAM), adapted for aLinkBetweenScreens: SDL2 game controllers, the game's memory through g_mem. */
 /* Rumble observers (see rumble_hooks.h). Compiled into platform.c's translation unit or on its own;

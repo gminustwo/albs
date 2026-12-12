@@ -1,3 +1,4 @@
+// Controller rumble by @AbstractMonkey (albw-native, PR #49: https://github.com/spacestate1/albw-native/pull/49).
 // aLinkBetweenScreens: the controller's rumble. The 3DS has no rumble motor; the cues and what starts them are albw-native's
 // (native/third_party/albw-native: rumble.c mixes the cues and drives the pad, rumble_hooks.c starts them from the game's
 // state each frame: Link's hearts and the action he is in, the camera's shakes). Its addresses are the USA release's,

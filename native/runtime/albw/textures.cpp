@@ -577,13 +577,9 @@ extern "C" int albw_textures_add_pack(const char* dir) {
 
 extern "C" void albw_textures_start(void) {
     const char* settings = albw_settings_file();
-    // Every texture the game draws is dumped, always (2026-12-09, the user: "like we did with federation force. make sure
-    // you're dumping all in-game textures out. the original textures"): the game's own, whatever a pack replaces them
-    // with, each once (PWR_ALBW_NO_DUMP=1: as the setting says, a test)
-    {
-        const char* no = std::getenv("PWR_ALBW_NO_DUMP");
-        if (!(no && *no == '1') || (settings && *settings && AlbwIni::File(settings).Bool("native", "dump_textures", false))) albw_textures_set_dump(1);
-    }
+    // The textures the game draws, dumped: the game's own, whatever a pack replaces them with, each once. Off unless the
+    // player turns it on (up to 0.0.2 always on: every player's game wrote a PNG for each texture it met, phones too)
+    if (settings && *settings && AlbwIni::File(settings).Bool("native", "dump_textures", false)) albw_textures_set_dump(1);
 #ifndef ALBW_HAVE_PNG
     if (!files.empty()) std::fprintf(stderr, "albw: texture packs need libpng, which this build lacks\n");
     return;

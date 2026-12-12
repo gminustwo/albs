@@ -148,8 +148,9 @@ The settings menu (F1, Back + Start) has these tabs:
   leave the game as it is).
 - **TEXTURES**: texture packs (in `user/mods/textures/`, the first listed wins), the ALBW 4K
   download (4K, 526 MB, or 1080p, 192 MB) into that folder, preloading (every pack texture loaded
-  from the start, so none pops in; about 2 GB of memory for ALBW 4K). Every texture the game draws
-  is saved as you play (the game's own, for making packs) in `user/dump/textures/`.
+  from the start, so none pops in; about 2 GB of memory for ALBW 4K). **Dump game textures** (off
+  by default) saves every texture the game draws as you play (the game's own, for making packs) in
+  `user/dump/textures/`.
 - **CHEATS**: Invincible (Link takes no damage), Infinite energy (the purple gauge stays full),
   Max rupees (kept at 9999).
 - **CONTROLS**, **MODS** and **REPORT** (your session logs, and the bug report form).

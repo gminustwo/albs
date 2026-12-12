@@ -1526,12 +1526,16 @@ int pica_gl_display_transfer(uint32_t in, uint32_t out, uint32_t in_dim, uint32_
        320 of 400), from the target drawn last at that address that holds them */
     /* RGB8 (Samus Returns), or RGB565 for a whole target (Super Mario 3D Land's top screen: until 2026-12-05 it came
        from the CPU's copy at 1x at every internal resolution; its bottom screen, a part of its target, stays that) */
-    const uint32_t ofmt = (flags >> 12) & 7;
-    if (((flags >> 8) & 7) != 0 || (ofmt != 1 && !(ofmt == 2 && oh == ih)) || (flags & 0x0300000Bu) || iw != ow || !oh || oh > ih) return 0;
+    /* ...and an RGB565 target copied whole to an RGB565 framebuffer (A Link Between Worlds' top screen), as Vulkan does since
+       2026-12-08: without it (until 2026-12-12) OpenGL showed the game at 1x whatever the resolution */
+    const uint32_t ofmt = (flags >> 12) & 7, ifmt = (flags >> 8) & 7;
+    static const int target_fmt[8] = { 0, 1, 3, 2, 4, -1, -1, -1 };   /* (a transfer's format -> the PICA color buffer's) */
+    static int no565 = -1; if (no565 < 0) no565 = getenv("PWR_VK_NO_565_SCAN") != NULL;   /* (A/B: as before) */
+    if ((ifmt != 0 && !(ifmt == 2 && ofmt == 2 && oh == ih && !no565)) || (ofmt != 1 && !(ofmt == 2 && oh == ih)) || (flags & 0x0300000Bu) || iw != ow || !oh || oh > ih) return 0;
     Surf *src = NULL;
     for (int i = 0; i < nsurf; i++) {
         Surf *c = &surfs[i];
-        if (c->depth || c->addr != in || c->w != iw || c->fmt != 0 || !c->synced || c->h < oh || c->h > ih) continue;
+        if (c->depth || c->addr != in || c->w != iw || (int)c->fmt != target_fmt[ifmt] || !c->synced || c->h < oh || c->h > ih) continue;
         if (!src || c->use_seq > src->use_seq) src = c;
     }
     if (!src) return 0;

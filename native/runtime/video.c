@@ -206,6 +206,8 @@ static int fs_last = 1;   /* the fullscreen mode F11 toggles to */
 static float opt_window_aspect = 16.f / 9.f;   /* the single layout's window when it opens ("21:9", "2.37") */
 static int opt_bottom_display;   /* the bottom screen on a second display (bottom_display): Android's bottom output below,
                                     Linux's leased panel (second_display_lease.c, from the game's start) */
+static int opt_bottom_swap;      /* Android's bottom output with the screens swapped (bottom_swap): the top screen there, the
+                                    touch screen in the window (its touches the 3DS's) */
 
 static int debug_layout(void);
 static int pick(const char *v, const char *const *names, int n) { for (int i = 0; i < n; i++) if (!strcmp(v, names[i])) return i; return -1; }
@@ -235,6 +237,7 @@ int video_option(const char *name, const char *value) {
     else if (!strcmp(name, "draw_distance")) { i = atoi(value); if (i < 1 || i > 4) return -1; opt_drawdist = i; drawdist_set(i); }
     else if (!strcmp(name, "free_look")) { opt_free_look = !strcmp(value, "1") || !strcmp(value, "on") || !strcmp(value, "true"); freelook_enable(opt_free_look); }
     else if (!strcmp(name, "bottom_display")) opt_bottom_display = !strcmp(value, "1") || !strcmp(value, "on") || !strcmp(value, "true");
+    else if (!strcmp(name, "bottom_swap")) opt_bottom_swap = !strcmp(value, "1") || !strcmp(value, "on") || !strcmp(value, "true");
     else if (!strcmp(name, "display")) { if (strlen(value) >= sizeof opt_display) return -1; snprintf(opt_display, sizeof opt_display, "%s", value); }
     else if (!strcmp(name, "gpu_driver")) { if (strlen(value) >= sizeof opt_gpu_driver || strchr(value, '/')) return -1; snprintf(opt_gpu_driver, sizeof opt_gpu_driver, "%s", value); }
     else return -1;
@@ -352,7 +355,8 @@ static int debug_layout(void) {   /* the two-screen layouts: in 3DS mode (albw/s
 }
 static int effective_layout(void) {
     if (!debug_layout()) return L_SINGLE;
-    if (bottom_live || bottom_leased) return L_TOP;
+    if (bottom_live) return opt_bottom_swap ? L_BOTTOM : L_TOP;
+    if (bottom_leased) return L_TOP;
     return opt_layout == L_AUTO ? (auto_state ? opt_auto_gameplay : L_STACKED) : opt_layout;
 }
 /* whether anything shows the bottom screen's pixels: a two-screen layout (3DS mode, PWR_DEBUG_LAYOUT), a second display,
@@ -2414,16 +2418,18 @@ static void bottom_update(void) {
     }
 }
 
-/* the bottom screen's place on that display: the whole of it at 4:3 (the aspect setting as the window's) */
+/* the screen's place on that display: the whole of it at its shape, 4:3 (or 5:3, the top screen with the screens swapped;
+   the aspect setting as the window's) */
 static Rect bottom_rect(float W, float H) {
-    float sx = W / BOT_W, sy = H / SCR_H;
+    const float sw = opt_bottom_swap ? TOP_W : BOT_W;
+    float sx = W / sw, sy = H / SCR_H;
     if (opt_aspect != 2) { float k = sx < sy ? sx : sy; if (opt_aspect == 1 && k >= 1) k = floorf(k); sx = sy = k; }
-    return (Rect){ (W - BOT_W * sx) / 2, (H - SCR_H * sy) / 2, BOT_W * sx, SCR_H * sy, 1 };
+    return (Rect){ (W - sw * sx) / 2, (H - SCR_H * sy) / 2, sw * sx, SCR_H * sy, 1 };
 }
 
 /* a touch there (the app's event): the 3DS's touch screen */
 static void bottom_touch(const SDL_Event *e) {
-    if (!bottom_live || albw_overlay_visible()) return;
+    if (!bottom_live || opt_bottom_swap || albw_overlay_visible()) return;   /* (swapped: the top screen there, no touches) */
     const Rect r = bottom_rect((float)bo.extent.width, (float)bo.extent.height);
     const float x = (float)(intptr_t)e->user.data1, y = (float)(intptr_t)e->user.data2;
     if (e->user.code && x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
@@ -2440,13 +2446,16 @@ static int bottom_acquire(uint32_t *idx) {
     return 0;
 }
 
-/* into the frame's command buffer: the bottom screen drawn at the display's size, copied into its image */
-static void bottom_draw(const Img *sb, uint32_t idx) {
+/* into the frame's command buffer: the bottom screen (swapped: the top one, as st) drawn at the display's size, copied into
+   its image */
+static void bottom_draw(const Img *sb, const Img *st, uint32_t idx) {
+    const Img *const screen = opt_bottom_swap ? st : sb;
     const float W = (float)bo.extent.width, H = (float)bo.extent.height;
     begin_pass(&bo.target, VK_ATTACHMENT_LOAD_OP_CLEAR);
     const int f = opt_filter == F_NEAREST ? 0 : opt_filter == F_SHARP ? 2 : opt_filter == F_FXAA ? 4 : 1;   /* (FSR: linear here) */
-    float g[4]; const int grade = albw_grade(g), fb = sb == &tex_bot && albw_fxaa() ? 4 : f;
-    gpu_quad_view(pipe_present, sb->view, sb->w, sb->h, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, bottom_rect(W, H), W, H, fb, 0, g, grade && sb == &tex_bot);
+    const int cpu = screen == &tex_bot || screen == &tex_top;   /* (decoded on the CPU: FXAA and the colors here, as the window's) */
+    float g[4]; const int grade = albw_grade(g), fb = cpu && albw_fxaa() ? 4 : f;
+    gpu_quad_view(pipe_present, screen->view, screen->w, screen->h, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0, bottom_rect(W, H), W, H, fb, 0, g, grade && cpu);
     end_pass();
     barrier_img(bo.target.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
     barrier_img(bo.images[idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);
@@ -2921,6 +2930,12 @@ int video_frame(void) {
             fsr_upscale(0, st, &rt); fsr_upscale(1, sb, &rb);
             if (stereo_mode) fsr_upscale(2, sr, &rt_r);
         }
+#ifdef __ANDROID__
+        /* the bottom output before the window's passes: recorded after them, its push descriptor was what the window's
+           earlier draws sampled on an Adreno 650 (driver 512.746, the Vulkan 1.1 mode): the window showed the bottom
+           screen in the top one's place (FSR: at its own size in the corner) */
+        if (bottom_out) bottom_draw(sb, st, bidx);
+#endif
         /* each eye's screens into its picture (without stereo, target alone); the bottom screen's is both eyes' */
         for (int eye = 0; eye < eyes; eye++) {
             const Img *s_top = eye ? sr : st; const Rect r_top = eye ? rt_r : rt;
@@ -2999,9 +3014,6 @@ int video_frame(void) {
             vkCmdCopyImage(cmdbuf, target.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sc_images[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &ic);
             if (dump_wanted() && dump_record_sdr()) { dump_paper = 0; dump_peak = 0; dump_knee = 0; dump_desat = 0; }   /* (PWR_HDR_DUMP in SDR: the picture) */
         }
-#ifdef __ANDROID__
-        if (bottom_out) bottom_draw(sb, bidx);
-#endif
     } else {
         memset(stage_ptr, 0, (size_t)stage_size);
         cpu_blit(top_px, TOP_W, rt); cpu_blit(bot_px, BOT_W, rb);

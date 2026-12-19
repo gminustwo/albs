@@ -3620,6 +3620,7 @@ bool StartGame() {
     // the bottom screen on a second display, a dual-screen handheld's lower screen (Android: video.c's bottom output;
     // Linux: the panel the compositor leases, second_display_lease.c)
     if (file.Bool("native", "bottom_display", false)) args.push_back("--bottom-display=on");
+    if (file.Bool("native", "bottom_swap", false)) args.push_back("--bottom-swap=on");   // (Android: the screens swapped)
     args.insert(args.end(), game_options.begin(), game_options.end());
 #ifdef __ANDROID__
     {   // a GPU driver the player installed (the GPU driver section)

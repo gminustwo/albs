@@ -26,6 +26,11 @@
 extern "C" {
 #include "input.h"   // the triggers as buttons (PAD_TRIGGER_*), their press point
 }
+#ifdef __SWITCH__
+#include "albw_gl_lock.h"   // ImGui's OpenGL calls, under the lock of the rest (one thread at a time)
+#else
+#define ALBW_GL_HOLD() ((void)0)
+#endif
 #ifdef __ANDROID__
 #include "android.h"   // albw_android_bottom_available: the Bottom screen on the second display row
 #endif
@@ -497,6 +502,14 @@ extern "C" void albw_controls_changed(void) { albw_input_bindings_changed(); Ref
 extern "C" void albw_overlay_launcher(int on) {
     launcher_mode = on != 0;
 }
+#ifdef __SWITCH__
+/// The launcher done, the game next in the same program (main.c): the menu is the game's, and closed.
+extern "C" void albw_overlay_launcher_done(void) {
+    launcher_mode = false;
+    O().SetLauncher({});
+    O().SetVisible(false);
+}
+#endif
 
 /// The launcher, after the game ended: what its menu changed (settings.ini).
 extern "C" void albw_overlay_reload(void) {
@@ -614,12 +627,14 @@ extern "C" void albw_overlay_draw(VkCommandBuffer command, uint32_t width, uint3
 
 #ifdef ALBW_OPENGL
 extern "C" void albw_overlay_gl_init(void) {
+    ALBW_GL_HOLD();
     O().InitOpenGL();
     launched.renderer_active = emulator.renderer_active = 2;
     O().SetEmulatorSettings(emulator);
 }
 
 extern "C" void albw_overlay_gl_draw(uint32_t width, uint32_t height) {
+    ALBW_GL_HOLD();
     O().DrawOpenGL(width, height);
 }
 #endif

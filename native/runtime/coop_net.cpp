@@ -26,8 +26,10 @@ typedef SOCKET Sock;
 #else
 #include <arpa/inet.h>
 #include <fcntl.h>
+#ifndef __SWITCH__   // (it has neither; the way out's address: OwnAddress)
 #include <ifaddrs.h>
 #include <net/if.h>
+#endif
 #include <netdb.h>
 #include <netinet/in.h>
 #include <sys/select.h>
@@ -393,7 +395,7 @@ std::string CardAddress() {
         for (auto* u = a->FirstUnicastAddress; u; u = u->Next)   // (a card with a way out, before a virtual one without)
             offer(ntohl(reinterpret_cast<sockaddr_in*>(u->Address.lpSockaddr)->sin_addr.s_addr), a->FirstGatewayAddress ? 4 : 1);
     }
-#else
+#elif !defined(__SWITCH__)
     ifaddrs* list = nullptr;
     if (getifaddrs(&list) != 0) return "";
     for (ifaddrs* i = list; i; i = i->ifa_next) {

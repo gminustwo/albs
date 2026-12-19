@@ -240,4 +240,7 @@ GLuint albw_gl_program(const char *name, const char *header, const char *vs, con
 /* the same in steps: one shader (header NULL: src as it is, its own #version line kept), and a program of two */
 GLuint albw_gl_shader(const char *name, GLenum type, const char *header, const char *src);
 GLuint albw_gl_link(const char *name, GLuint vs, GLuint fs);
+#ifdef __SWITCH__
+#include "albw_gl_lock.h"   /* its driver takes one thread at a time: each call under a lock */
+#endif
 #endif

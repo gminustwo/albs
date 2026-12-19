@@ -101,6 +101,22 @@ English, French or Spanish: the launcher's **Language** (GAME tab). The Japanese
 Densetsu: Kamigami no Triforce 2*) plays in Japanese. All three read the same saves, so a file from one
 continues in another; save states load only into the release that made them.
 
+### On Switch (homebrew)
+
+**Very experimental:** it has only been run in an emulator so far, never on a real Switch, and it ran far below full
+speed there. It needs a Switch that already runs Atmosphère and the homebrew menu, and a game to start the menu from.
+
+1. Unzip `alinkbetweenscreens-<version>-switch.zip` to the top of the SD card: it makes `switch/alinkbetweenscreens/alinkbetweenscreens.nro`.
+2. On a PC, with your game file chosen: GAME tab, **Build for Android** (a few minutes). The Switch runs the same code.
+3. Copy your game file to `switch/alinkbetweenscreens/user` on the SD card, and the PC's `user/albw/recomp-android` folder to
+   `switch/alinkbetweenscreens/user/albw`.
+4. Hold **R** while starting any game, until the homebrew menu opens, and choose A Link Between Screens there. Started from the album,
+   the homebrew menu has too little memory for it.
+
+The first start takes a while (it compiles its shaders). It starts at 2x resolution; the settings change it.
+Restart and Quit go back to the HOME menu. It has no online co-op, in-app updates or bug report sign-in: for a new
+version, copy the new `.nro` over the old one.
+
 ## Online co-op (experimental)
 
 Play with up to three friends. Everyone plays their own game, and in the same area you see each other's Link: where they
@@ -251,6 +267,7 @@ per issue. What to have at hand:
   - macOS: `~/Library/Application Support/alinkbetweenscreens/user/logs` (or `user/logs` beside
     `alinkbetweenscreens.app` if you made a `user` folder there)
   - Android: `Android/data/io.github.gminustwo.albw/files/user/logs` (over USB from a PC)
+  - Switch: `switch/alinkbetweenscreens/user/logs` on the SD card
 
   It lists your settings, your PC, the frame rate every 30 seconds, where you were, and what
   the game was doing in a freeze or a crash. Your home folder is written as `%USERPROFILE%`
@@ -310,6 +327,16 @@ cd native/android
 
 `ALBW_ANDROID_KEYSTORE`, `ALBW_ANDROID_KEYSTORE_PASS` and `ALBW_ANDROID_KEY_ALIAS` sign it with your
 key.
+
+### Switch
+
+devkitPro's devkitA64, libnx, switch-mesa, switch-sdl2, switch-libpng and switch-zstd, and the Vulkan SDK (its headers and `glslc`):
+
+```sh
+cmake -S native -B build-switch -G Ninja -DCMAKE_TOOLCHAIN_FILE=$DEVKITPRO/cmake/Switch.cmake -DCMAKE_BUILD_TYPE=Release
+cmake --build build-switch
+python tools/package/switch.py build-switch   # -> dist/alinkbetweenscreens-<version>-switch.zip
+```
 
 ### The native code by hand
 

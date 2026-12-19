@@ -50,7 +50,22 @@ if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)   # inside the main buil
 endif()
 
 find_package(Threads REQUIRED)
-find_package(Vulkan REQUIRED)
+# The Switch (homebrew, an .nro run by Atmosphere's homebrew loader; devkitPro's Switch.cmake): no Vulkan there, so the
+# renderer is OpenGL (Mesa, through SDL 2's EGL); the Vulkan code still compiles against the headers alone, its functions
+# loaded at run time as on Android (none are found). ALBW_VULKAN_HEADERS: a folder holding vulkan/vulkan.h (the Vulkan SDK's
+# Include).
+if (NINTENDO_SWITCH)
+    set(CMAKE_DL_LIBS "")   # (dlopen and dlsym are nx.c's)
+    set(ALBW_VULKAN_HEADERS "$ENV{VULKAN_SDK}/Include" CACHE PATH "The Vulkan headers for the Switch build (a folder holding vulkan/vulkan.h)")
+    if (NOT EXISTS ${ALBW_VULKAN_HEADERS}/vulkan/vulkan.h)
+        message(FATAL_ERROR "alinkbetweenscreens: the Switch build needs the Vulkan headers: ALBW_VULKAN_HEADERS (${ALBW_VULKAN_HEADERS})")
+    endif()
+    add_library(Vulkan::Headers INTERFACE IMPORTED)
+    set_target_properties(Vulkan::Headers PROPERTIES INTERFACE_INCLUDE_DIRECTORIES ${ALBW_VULKAN_HEADERS})
+    add_library(Vulkan::Vulkan ALIAS Vulkan::Headers)
+else()
+    find_package(Vulkan REQUIRED)
+endif()
 # Windows (MinGW): vulkan-1.dll delay-loaded, loaded at the first Vulkan call instead of when the program starts. A PC
 # whose graphics have no Vulkan driver often has no vulkan-1.dll at all (Intel HD 4600, #57), and Windows then refused to
 # start the program ("vulkan-1.dll was not found") before it could present with OpenGL. Without the DLL, SDL makes no
@@ -80,7 +95,7 @@ endif()
 # The Android app: Vulkan through volk (externals/volk), every Vulkan function a pointer loaded at run time (runtime/vk_load.c),
 # from the system's libvulkan.so or from a GPU driver the player installed (libadrenotools, below). Elsewhere linked as above;
 # -DALBW_VOLK=ON takes the Android app's way on a PC (a check of it where the game can be run).
-if (ANDROID)
+if (ANDROID OR NINTENDO_SWITCH)
     set(ALBW_VOLK_DEFAULT ON)
 else()
     set(ALBW_VOLK_DEFAULT OFF)
@@ -110,6 +125,13 @@ elseif (ALBW_SDL2_SOURCE AND NOT TARGET SDL2::SDL2)
     set(SDL_STATIC_PIC ON CACHE BOOL "" FORCE)
     add_subdirectory(${ALBW_SDL2_SOURCE} ${CMAKE_CURRENT_BINARY_DIR}/sdl2 EXCLUDE_FROM_ALL)
     add_library(SDL2::SDL2 ALIAS SDL2-static)
+endif()
+if (NINTENDO_SWITCH AND NOT TARGET SDL2::SDL2)
+    # devkitPro's SDL 2 (switch-sdl2), with Mesa's EGL and OpenGL for its windows
+    add_library(SDL2::SDL2 INTERFACE IMPORTED)
+    set_target_properties(SDL2::SDL2 PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES ${DEVKITPRO}/portlibs/switch/include/SDL2
+        INTERFACE_LINK_LIBRARIES "${DEVKITPRO}/portlibs/switch/lib/libSDL2.a;${DEVKITPRO}/portlibs/switch/lib/libEGL.a;${DEVKITPRO}/portlibs/switch/lib/libglapi.a;${DEVKITPRO}/portlibs/switch/lib/libdrm_nouveau.a;stdc++")
 endif()
 if (NOT TARGET SDL2::SDL2)   # inside the main build the system SDL2 may already be found
     find_package(SDL2 REQUIRED)
@@ -170,7 +192,7 @@ endforeach()
 
 # OpenGL 3.3 (runtime/video_gl.c, pica_gl.c, gl_load.c): presentation and the PICA renderer where Vulkan has no 1.3 device
 # (--renderer=auto, or opengl), with the shaders as GLSL text (cmake/glsl2inc.cmake) the driver compiles. Windows and Linux.
-if (WIN32 OR (UNIX AND NOT APPLE AND NOT ANDROID))
+if (WIN32 OR NINTENDO_SWITCH OR (UNIX AND NOT APPLE AND NOT ANDROID))
     set(ALBW_OPENGL_DEFAULT ON)
 else()
     set(ALBW_OPENGL_DEFAULT OFF)
@@ -218,6 +240,22 @@ if (ANDROID)
     if (ANDROID)   # the program's own functions and variables without a table lookup each (its library, the game's code, still finds them)
         target_link_options(alinkbetweenscreens PRIVATE "LINKER:-Bsymbolic")
     endif()
+elseif (NINTENDO_SWITCH)
+    # The Switch: alinkbetweenscreens.nro, which Atmosphere's homebrew menu starts (runtime/nx.c: the user folder beside it,
+    # the native code built on a PC for Android loaded as it is, the start again with other arguments for Play)
+    add_executable(alinkbetweenscreens ${ALBW_NATIVE_SOURCES} runtime/nx.c)
+    target_compile_options(alinkbetweenscreens PRIVATE -ffp-contract=off)
+    # every thread may run on each of the program's cores (nx.c __wrap_pthread_create)
+    # (--wrap=rename: over a file that is there, which the Switch's own refuses: nx.c __wrap_rename)
+    target_link_options(alinkbetweenscreens PRIVATE "LINKER:--wrap=pthread_create" "LINKER:--wrap=rename" "LINKER:--wrap=fchmod" "LINKER:--wrap=chmod")
+    # OpenGL contexts that share their objects: devkitPro's EGL drops eglCreateContext's share_context (nx.c)
+    target_link_options(alinkbetweenscreens PRIVATE "LINKER:--wrap=st_create_context")
+    # its RomFS: the open-source 3DS system data (externals/open_source_archives), romfs:/sysdata/ (SDL's base path)
+    foreach(f mii.app.romfs bad_word_list.app.romfs shared_font.app.romfs)
+        configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../externals/open_source_archives/${f} ${CMAKE_BINARY_DIR}/romfs/sysdata/${f} COPYONLY)
+    endforeach()
+    nx_generate_nacp(OUTPUT alinkbetweenscreens.nacp NAME "A Link Between Screens" AUTHOR "gminustwo" VERSION "${ALBW_NATIVE_VERSION}")
+    nx_create_nro(alinkbetweenscreens NACP alinkbetweenscreens.nacp ROMFS ${CMAKE_BINARY_DIR}/romfs)
 else()
     add_executable(alinkbetweenscreens ${ALBW_NATIVE_SOURCES})
     # The open-source 3DS system data (externals/open_source_archives: the Mii data, the bad word list, the system font)
@@ -312,6 +350,10 @@ if (ALBW_OPENGL)   # its loader opens the system's OpenGL library itself
     target_link_libraries(albw_native_imgui PUBLIC ${CMAKE_DL_LIBS})
     target_compile_definitions(alinkbetweenscreens PRIVATE ALBW_OPENGL)
 endif()
+if (NINTENDO_SWITCH)   # what the Switch's C library lacks (runtime/switch/include: dlfcn.h, implemented in nx.c)
+    target_include_directories(albw_native_imgui BEFORE PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/runtime/switch/include)
+    target_compile_definitions(albw_native_imgui PRIVATE IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)   # (no other programs to open)
+endif()
 target_link_libraries(alinkbetweenscreens PRIVATE albw_native_imgui)
 target_compile_options(alinkbetweenscreens PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wno-unused-result>)
 target_link_libraries(alinkbetweenscreens PRIVATE Threads::Threads ${ALBW_VULKAN_LIB} SDL2::SDL2 m ${CMAKE_DL_LIBS})
@@ -386,7 +428,7 @@ endif()
 # and the wayland-client and libdrm headers to build (Debian: libwayland-dev, libwayland-bin, libdrm-dev; Fedora:
 # wayland-devel, libdrm-devel). Both libraries are opened when the game runs, so the program
 # still starts where they are missing. Without the headers it is left out.
-if (UNIX AND NOT APPLE AND NOT ANDROID)
+if (UNIX AND NOT APPLE AND NOT ANDROID AND NOT NINTENDO_SWITCH)
     find_package(PkgConfig)
     if (PKG_CONFIG_FOUND)
         pkg_check_modules(ALBW_LEASE_DEPS wayland-client libdrm)

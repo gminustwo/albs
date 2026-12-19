@@ -1265,9 +1265,16 @@ static unsigned ll_frame = ~0u;
    key's top, the two hearts a row below the beating one (2026-12-11, the user's state in the cave under the Sanctuary:
    "the key is sitting over the hearts"). */
 static int gauge_shown, gauge_seen_now, left_drawn_now, gauge_miss;
-/* ...and the small keys (their icon, 32 x 32 ETC1A4, one a key): at the top they go below the hearts (the game has them
-   above, the hearts at the screen's bottom), their top and bottom as the game places them */
+/* ...and the keys (their icons, 32 x 32 ETC1A4: a small key each, and the big key beside them): at the top they go below
+   the hearts (the game has them above, the hearts at the screen's bottom), their top and bottom as the game places them.
+   (The big key was not known until 2026-12-19: it stood over the hearts, and they went a row down for it) */
 #define HUD_SMALL_KEY 0x76a51947u
+#define HUD_BIG_KEY 0x98cc5be1u
+/* ...and the star that flashes over a key's icon as it appears (64 x 64, half a second, 0.54 to 0.66 of the screen tall): it
+   goes with the key and places nothing. As tall as a gauge at the left edge, it was taken for one: the two first hearts went
+   down below it, the beating one stayed (2026-12-19, the user's state at the chest under the Sanctuary) */
+#define HUD_SPARKLE 0x84395ea0u
+static int hud_key(uint32_t k) { return k == HUD_SMALL_KEY || k == HUD_BIG_KEY || k == HUD_SPARKLE; }
 static float kk_top = -1e9f, kk_top_now = -1e9f, kk_bot = 1e9f, kk_bot_now = 1e9f;
 /* ...and the tops and the bottom as the remembered pieces (hud_kept) last had them, for the first frame they come back in */
 static float ll_top_held = -1e9f, hh_top_held = -1e9f, ll_bot_held = 1e9f; static int held_now, held_prev;
@@ -1765,8 +1772,8 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
             kept = hud_kept_find(k, (y0 + y1) * .5f, g_fi_replaying ? 1 : 0);
             kept_known = kept >= 0 && hud_kept[kept].known;
             if (kept_known) { slide = hud_kept[kept].rest - (x0 + x1) * .5f; if (fabsf(slide) < .012f) slide = 0.f; if (!layout) layout = 1; }
-            else if (k != HUD_SMALL_KEY && (kept < 0 || hud_kept[kept].still < 3)) dialogs = !hud_kept_like(k, x0, x1, y0, y1);
-            if (!g_fi_replaying && layout == 1 && (kept_known || cy > 1.f / 3))
+            else if (!hud_key(k) && (kept < 0 || hud_kept[kept].still < 3)) dialogs = !hud_kept_like(k, x0, x1, y0, y1);
+            if (!g_fi_replaying && layout == 1 && k != HUD_SPARKLE && (kept_known || cy > 1.f / 3))
                 hud_kept_note(kept, k, (y0 + y1) * .5f, (x0 + x1) * .5f, (x1 - x0) * .5f, (y1 - y0) * .5f);
         }
     }
@@ -1808,12 +1815,12 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
                 /* at the top the gauge and the hearts each along the view's top (the hearts beside the gauge's top,
                    not its bottom, where the game has them: 2026-12-10, the user's clip at 22 s); the gauge is the column
                    at the left edge (its pieces' middles 0.8 or more across from the middle) once it is drawn (gauge_shown),
-                   the small keys below them, the rest the hearts */
+                   the keys below them, the rest the hearts */
                 extern uint32_t pica_tex_key(void);
                 const uint32_t tkey = pica_tex_key();
-                const int column = (y0 + y1) * .5f >= .8f, tall = x1 - x0 >= .45f, key = tkey == HUD_SMALL_KEY;
+                const int column = (y0 + y1) * .5f >= .8f, tall = x1 - x0 >= .45f, sparkle = tkey == HUD_SPARKLE, key = hud_key(tkey);
                 const int gauge = !key && column && (tall || gauge_shown);   /* (gauge_shown: its pieces short of 0.45 too) */
-                if (!g_fi_replaying) {
+                if (!g_fi_replaying && !sparkle) {
                     float top = x1, bot = x0, left = y1, right = y0;   /* (the game's units) */
                     hud_envelope(tkey, &top, &bot, &left, &right);   /* (a beat's reach: hud_envelope) */
                     left_drawn_now = 1; if (kept_known) held_now = 1;
@@ -1831,7 +1838,7 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
                         if (right < hb_r_now) hb_r_now = right;
                     }
                 }
-                /* (a small key at the top: its top at the hearts' (and the gauge's) bottom, as placed) */
+                /* (a key at the top: its top at the hearts' (and the gauge's) bottom, as placed) */
                 const float block = (ll_top > hh_top ? ll_top : hh_top) - hb_vb;
                 float at = key ? (kk_top > -1e8f && hb_vb < 1e8f ? kk_top + block : -1e9f) : gauge ? ll_top : hh_top;
                 const int back = kept_known && !key && !held_prev && hh_top_held > -1e8f;   /* (not there the frame before) */

@@ -46,6 +46,8 @@ void albw_nx_memory_line(const char *when);
 void albw_nx_memory(uint64_t *total, uint64_t *used);
 /* This thread's processor time in nanoseconds (svcGetInfo's thread ticks), 0 when unknown */
 uint64_t albw_nx_thread_cpu_ns(void);
+/* PWR_NX_SAMPLE=gx|main|game: where that thread's time goes (nx.c), called by each of them */
+void albw_nx_sample_me(const char *name);
 /* The crash report (the log's last lines: the exception, where, the calls), set up at the start */
 void albw_nx_crash_report(void);
 /* The system for the log's first lines: "Horizon <firmware>, Atmosphere <version>, <model>" */

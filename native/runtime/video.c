@@ -218,9 +218,11 @@ int video_option(const char *name, const char *value) {
     else if (!strcmp(name, "aspect") && (i = pick(value, aspect_names, 3)) >= 0) opt_aspect = i;
     else if (!strcmp(name, "fullscreen") && (i = pick(value, fs_names, 3)) >= 0) { opt_fs = i; if (i) fs_last = i; }
     else if (!strcmp(name, "auto_gameplay") && (i = pick(value, layout_names, L_AUTO)) >= 0) opt_auto_gameplay = i;
-#ifndef __SWITCH__
-    else if (!strcmp(name, "renderer") && (i = pick(value, renderer_names, 3)) >= 0) opt_renderer = i;
+    else if (!strcmp(name, "renderer") && (i = pick(value, renderer_names, 3)) >= 0) {
+#ifndef __SWITCH__   /* (OpenGL is all there is) */
+        opt_renderer = i;
 #endif
+    }
     else if (!strcmp(name, "window_aspect")) {
         float a = 0, b = 1; if ((sscanf(value, "%f:%f", &a, &b) < 1) || b <= 0 || a / b < 1.f || a / b > 4.f) return -1;
         opt_window_aspect = a / b;
@@ -2706,7 +2708,7 @@ int video_frame(void) {
        made then) */
     if (need_bottom) {
         int read_back = 0;
-        if (bottom.valid && (bottom.format & 7) == 1) {
+        if (bottom.valid && (bottom.format & 7) <= 2) {   /* (RGBA8, RGB565: pica_gl.c's copies of a whole target read back too) */
 #ifdef ALBW_OPENGL
             if (use_gl) { extern int pica_gl_bottom_pixels(uint32_t addr, uint8_t *out); read_back = pica_gl_bottom_pixels(bottom.addr, bot_px); }
             else

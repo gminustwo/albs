@@ -1097,6 +1097,9 @@ int main(int argc, char **argv) {
     fprintf(stderr, "native: boot (input=%s, audio=%s)\n", g_input_none ? "none" : "default", g_mute ? "muted" : "on");
 
     recomp_saves_before_boot();   /* save sync's look at the server done (a few seconds at most): the save is the game's now */
+#ifdef __SWITCH__
+    albw_nx_sample_me("main");
+#endif
     volatile int *done = k_start_main(0x100000);
     g_booted = 1;
 #ifdef __ANDROID__

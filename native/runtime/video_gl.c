@@ -388,6 +388,11 @@ void vgl_frame(const VglFrame *f) {
             char name[64]; snprintf(name, sizeof name, "user/gl-shot-%d.ppm", atoi(at));
             if (px) {
                 glPixelStorei(GL_PACK_ALIGNMENT, 4); glReadBuffer(GL_BACK);
+                if (target.id && !albw_overlay_launcher_mode() && getenv("PWR_GL_SHOT_TARGET")) {   /* before the menu and counters: a window nobody sees reads back black (tests on a PC) */
+                    glBindFramebuffer(GL_FRAMEBUFFER, fbo_read);
+                    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target.id, 0);
+                    glReadBuffer(GL_COLOR_ATTACHMENT0);
+                }
                 glReadPixels(0, 0, f->w, f->h, GL_RGBA, GL_UNSIGNED_BYTE, px);
                 FILE *o = fopen(name, "wb");
                 if (o) {

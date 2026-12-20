@@ -33,6 +33,9 @@
  * Coordinates: OpenGL's window and texture rows run from row 0 as Vulkan's do, so targets, uploads and downloads are laid
  * out as pica_vk.c's; only the facing of triangles reads the other way round (glFrontFace(GL_CW) for Vulkan's
  * counter-clockwise), and the depth range is Vulkan's through glClipControl, else pica.vert's CLIP_Z. */
+#ifdef __SWITCH__
+#include <EGL/egl.h>
+#endif
 #include "pica_gl.h"
 #include "gl_load.h"
 #include "runtime.h"
@@ -112,6 +115,20 @@ int pica_gl_gpu_vs(void) { return state == 1 && gpu_vs; }
 void pica_gl_quality(int resolution, int aniso) { q_res = resolution < 1 ? 1 : resolution > 10 ? 10 : resolution; q_aniso = aniso < 1 ? 1 : aniso; }
 void pica_gl_preload(int on) { preload_on = on; }
 
+#if defined(__aarch64__) && defined(__ARM_FEATURE_CRC32)
+#include <arm_acle.h>
+/* the processor's CRC instructions, four lanes (a Cortex-A57 did the multiplies below at under 3 bytes a cycle: 7% of a
+   Switch's GX thread) */
+static uint64_t hash_mem(uint32_t addr, uint32_t size) {
+    uint32_t h[4] = { 0x9E3779B9u ^ size, 0xC2B2AE3Du, 0x165667B1u, 0x27D4EB2Fu };
+    const uint8_t *p = g_mem + addr;
+    uint32_t i = 0;
+    for (; i + 32 <= size; i += 32)
+        for (int l = 0; l < 4; l++) { uint64_t v; memcpy(&v, p + i + 8 * l, 8); h[l] = __crc32cd(h[l], v); }
+    for (; i < size; i++) h[i & 3] = __crc32cb(h[i & 3], p[i]);
+    return ((uint64_t)(h[0] ^ h[2] * 0x9E3779B1u) << 32 | (h[1] ^ h[3] * 0x85EBCA77u)) ^ (uint64_t)size;
+}
+#else
 static uint64_t hash_mem(uint32_t addr, uint32_t size) {   /* pica_vk.c hash_mem_ */
     uint64_t h[4] = { 0x9E3779B97F4A7C15ull ^ size, 0xC2B2AE3D27D4EB4Full, 0x165667B19E3779F9ull, 0x27D4EB2F165667C5ull };
     const uint8_t *p = g_mem + addr;
@@ -122,6 +139,7 @@ static uint64_t hash_mem(uint32_t addr, uint32_t size) {   /* pica_vk.c hash_mem
     for (; i < size; i++) r = (r ^ p[i]) * 0x100000001B3ull;
     return r;
 }
+#endif
 static uint64_t mix64(uint64_t h, uint64_t v) { h ^= v; h *= 0x100000001B3ull; h ^= h >> 31; return h; }
 
 /* the CPU's own memory for uploads and downloads, grown as needed */
@@ -263,13 +281,13 @@ static void clear_color(GLuint tex, const GLfloat c[4]) {
 
 /* ---------------- render targets ---------------- */
 typedef struct { uint32_t addr, w, h; int fmt, depth; GLuint tex, down; uint64_t hash; int synced; uint32_t dirty_batch, checked_list, last_batch;
-                 int pending_clear; uint8_t clear_px[4], clear_st; int sub, read_back; uint32_t use_seq;
-                 GLuint pbo; GLsync wb_fence; int wb_pending;
+                 int pending_clear; uint8_t clear_px[4], clear_st; int sub, read_back; uint32_t use_seq, draw_seq, sup;   /* draw_seq: its picture's last change; sup: so many of its first bytes written by something newer than its read-back on the way */
+                 GLuint pbo, ssbo; uint8_t *ssbo_map; uint32_t ssbo_have; int by_cs; GLsync wb_fence; int wb_pending, owed, by_vblank, unread;   /* by_vblank: read out for the VBlank; unread: so many of those in a row nobody wanted */
                  int shown, filled; uint32_t ggen; } Surf;   /* its read-back at 1x, not yet in guest memory while wb_pending; shown, filled: pica_vk.c's */
 /* as pica_vk.c's: clear_px RGBA8 or float depth, clear_st stencil; down: the 1x copy read back when the scale is above 1;
    sub: a depth window into a larger depth target (depth_window); read_back: a depth target the game copies */
 #define MAX_SURF 64
-static Surf surfs[MAX_SURF]; static int nsurf;
+static Surf surfs[MAX_SURF]; static int nsurf; static uint32_t surf_seq;
 static Surf *cur_c, *cur_d;
 static int world_wide_seen;   /* the last world draw's camera saw more than the 3DS's (pica_vk.c's) */
 
@@ -284,7 +302,9 @@ static uint32_t surf_bpp(const Surf *s) {
 }
 static uint32_t surf_size(const Surf *s) { return s->w * s->h * surf_bpp(s); }
 
+static void cs_free(GLuint *buf, uint8_t **map, uint32_t *have) { if (*buf) { glBindBuffer(0x90D2, *buf); glUnmapBuffer(0x90D2); glDeleteBuffers(1, buf); } *buf = 0; *map = NULL; *have = 0; }
 static void surf_free(Surf *s) {
+    cs_free(&s->ssbo, &s->ssbo_map, &s->ssbo_have);
     tex_delete(&s->tex); tex_delete(&s->down);
     if (s->pbo) glDeleteBuffers(1, &s->pbo);
     if (s->wb_fence) glDeleteSync(s->wb_fence);
@@ -336,9 +356,18 @@ static void decode_px(const Surf *s, const uint8_t *p, uint8_t *o) {
 
 /* guest bytes -> the target's texture, each guest pixel S x S texels at the internal resolution S. Depth and stencil go
    up together (GL_FLOAT_32_UNSIGNED_INT_24_8_REV: the float, then a word with the stencil in its low byte). */
-static void surf_upload(Surf *s) {
-    const uint32_t w = s->w, h = s->h, bpp = surf_bpp(s), S = (uint32_t)cur_scale, W = w * S, H = h * S;
-    bind_scratch(s->tex);
+static void surf_upload_from(Surf *s, uint32_t from);
+static void surf_upload(Surf *s) { surf_upload_from(s, 0); }
+/* (from: the first of its memory's rows to go up, a whole tile row; color targets: the rows before it come from a copy, alias_under) */
+static void surf_upload_from(Surf *s, uint32_t from) {
+    /* above 1x the guest's pixels go up at 1x into the target's 1x copy, which the GPU enlarges (pica_vk.c surf_upload_):
+       each of them written S x S times by the processor took most of a frame on a Switch. PWR_VK_CPU_UPSCALE=1: as before.
+       Depth stays the processor's: few are left (ensure_pass), and Eden ends at Mesa's enlarging of a stencil */
+    static int cpu_up = -1; if (cpu_up < 0) cpu_up = getenv("PWR_VK_CPU_UPSCALE") != NULL;
+    const int enlarge = cur_scale > 1 && !cpu_up && !s->depth;
+    if (enlarge && !s->down) s->down = tex_new(s->w, s->h, 0, 1);
+    const uint32_t w = s->w, h = s->h, bpp = surf_bpp(s), S = enlarge ? 1 : (uint32_t)cur_scale, W = w * S, rows = h - from, H = rows * S;
+    bind_scratch(enlarge ? s->down : s->tex);
     if (s->depth) {
         uint32_t *d = scratch((size_t)W * H * 8);
         if (!d) return;
@@ -352,24 +381,26 @@ static void surf_upload(Surf *s) {
     } else {
         uint8_t *d = scratch((size_t)W * H * 4);
         if (!d) return;
-        for (uint32_t y = 0; y < h; y++) for (uint32_t x = 0; x < w; x++) {
+        for (uint32_t y = 0; y < rows; y++) for (uint32_t x = 0; x < w; x++) {   /* (the picture's row y: the memory's h - 1 - y) */
             uint8_t px[4]; decode_px(s, g_mem + s->addr + fb_off(x, y, w, h, bpp), px);
             for (uint32_t j = 0; j < S; j++) for (uint32_t i = 0; i < S; i++) memcpy(d + ((size_t)(y * S + j) * W + x * S + i) * 4, px, 4);
         }
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, (GLsizei)W, (GLsizei)H, GL_RGBA, GL_UNSIGNED_BYTE, d);
     }
-    s->hash = hash_mem(s->addr, surf_size(s)); s->synced = 1; g_vk_uploads++;
+    if (enlarge) blit_color(s->down, 0, 0, (GLint)w, (GLint)rows, s->tex, 0, 0, (GLint)w * cur_scale, (GLint)rows * cur_scale, GL_NEAREST);
+    s->hash = hash_mem(s->addr, surf_size(s)); s->synced = 1; s->draw_seq = ++surf_seq; g_vk_uploads++;
 }
 
 /* a color target's pixels at 1x (rows from the bottom, RGBA8) -> the guest's tiled layout at dst (pica_vk.c surf_detile) */
-static void detile_color(const Surf *s, const uint8_t *src, uint8_t *dst) {
+static void detile_color(const Surf *s, const uint8_t *src, uint8_t *dst) {   /* (but for its first s->sup bytes: whole tiles) */
     const uint32_t w = s->w, h = s->h, bpp = surf_bpp(s);
     if (!(w & 7) && !(h & 7) && (s->fmt == 0 || s->fmt == 1)) {   /* the eye and display targets: tiles in memory order */
         static uint8_t ox[64], oy[64];
         if (!oy[63]) for (int i = 0; i < 64; i++) { ox[i] = (uint8_t)((i & 1) | (i >> 1 & 2) | (i >> 2 & 4)); oy[i] = (uint8_t)((i >> 1 & 1) | (i >> 2 & 2) | (i >> 3 & 4)); }
         uint8_t *p = dst;
         for (uint32_t ty = 0; ty < h; ty += 8) for (uint32_t tx = 0; tx < w; tx += 8)
-            for (int i = 0; i < 64; i++, p += bpp) {
+            if ((uint32_t)(p - dst) < s->sup) { p += 64 * bpp; continue; }
+            else for (int i = 0; i < 64; i++, p += bpp) {
                 const uint8_t *c = src + ((size_t)(h - 1 - (ty + oy[i])) * w + tx + ox[i]) * 4;
                 if (bpp == 4) { p[0] = c[3]; p[1] = c[2]; p[2] = c[1]; p[3] = c[0]; }
                 else { p[0] = c[2]; p[1] = c[1]; p[2] = c[0]; }
@@ -379,6 +410,7 @@ static void detile_color(const Surf *s, const uint8_t *src, uint8_t *dst) {
     for (uint32_t y = 0; y < h; y++) for (uint32_t x = 0; x < w; x++) {
         const uint8_t *c = src + ((size_t)y * w + x) * 4;
         uint8_t *p = dst + fb_off(x, y, w, h, bpp);
+        if ((uint32_t)(p - dst) < s->sup) continue;
         uint32_t r = c[0], g = c[1], b = c[2], a = c[3], v;
         switch (s->fmt) {
         case 0: p[0] = (uint8_t)a; p[1] = (uint8_t)b; p[2] = (uint8_t)g; p[3] = (uint8_t)r; break;
@@ -392,7 +424,92 @@ static void detile_color(const Surf *s, const uint8_t *src, uint8_t *dst) {
 
 /* a color target's read-back, at the end of a command list: filtered to 1x (linear), read into its pixel buffer, a
    fence after it; nothing waits (the caller flushes) */
+/* ---- read-backs by a compute shader (OpenGL 4.3) ----
+   An RGBA8 target's picture (at 1x) written by the GPU into a buffer mapped for good, already in the 3DS's tiled byte
+   order, so landing it is a copy. glReadPixels into a pixel buffer had been read on the CPU by Mesa 20.1's nouveau: it
+   waited for the GPU and copied each time (with its own buffers made and freed), a sixth of a Switch's GX thread.
+   PWR_GL_READPIXELS=1: glReadPixels as before. */
+#ifndef PICA_GL_HOLD
+#ifdef __SWITCH__
+#define PICA_GL_HOLD() ALBW_GL_HOLD()
+#else
+#define PICA_GL_HOLD() ((void)0)
+#endif
+#endif
+static void (APIENTRY *cs_dispatch)(GLuint, GLuint, GLuint);
+static void (APIENTRY *cs_barrier)(GLbitfield);
+static void (APIENTRY *cs_storage)(GLenum, GLsizeiptr, const void *, GLbitfield);
+static GLuint cs_prog; static GLint cs_dim = -1; static int cs_on = -1;
+static const char cs_src[] =
+    "#version 430\n"
+    "layout(local_size_x = 8, local_size_y = 8) in;\n"
+    "uniform sampler2D src;\n"
+    "uniform vec4 dim;\n"   /* the picture's width and height */
+    "layout(std430, binding = 3) writeonly buffer Out { uint px[]; };\n"
+    "void main() {\n"
+    "    uint w = uint(dim.x), h = uint(dim.y); uvec2 p = gl_GlobalInvocationID.xy;\n"
+    "    if (p.x >= w || p.y >= h) return;\n"
+    "    uvec4 b = uvec4(round(clamp(texelFetch(src, ivec2(p.x, h - 1u - p.y), 0), 0.0, 1.0) * 255.0));\n"   /* memory row y: picture row h-1-y */
+    "    uint x = p.x, y = p.y;\n"
+    "    uint m = (x & 1u) | ((y & 1u) << 1) | ((x & 2u) << 1) | ((y & 2u) << 2) | ((x & 4u) << 2) | ((y & 4u) << 3);\n"
+    "    px[m + (x & ~7u) * 8u + (y & ~7u) * w] = b.a | (b.b << 8) | (b.g << 16) | (b.r << 24);\n"   /* RGBA8 in memory: A, B, G, R */
+    "}\n";
+static int cs_ready(void) {
+    if (cs_on >= 0) return cs_on;
+    cs_on = 0;
+    if (getenv("PWR_GL_READPIXELS") || albw_gl_version() < 43 || (albw_gl_version() < 44 && !albw_gl_has("GL_ARB_buffer_storage"))) return 0;
+    cs_dispatch = (void (APIENTRY *)(GLuint, GLuint, GLuint))SDL_GL_GetProcAddress("glDispatchCompute");
+    cs_barrier = (void (APIENTRY *)(GLbitfield))SDL_GL_GetProcAddress("glMemoryBarrier");
+    cs_storage = (void (APIENTRY *)(GLenum, GLsizeiptr, const void *, GLbitfield))SDL_GL_GetProcAddress("glBufferStorage");
+    if (!cs_dispatch || !cs_barrier || !cs_storage) return 0;
+    const GLuint sh = glCreateShader(0x91B9 /* GL_COMPUTE_SHADER */);
+    const char *src = cs_src; glShaderSource(sh, 1, &src, NULL); glCompileShader(sh);
+    GLint ok = 0; glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (!ok) { char log[1024] = ""; glGetShaderInfoLog(sh, sizeof log, NULL, log); fprintf(stderr, "pica_gl: the read-back shader: %s\n", log); glDeleteShader(sh); return 0; }
+    cs_prog = glCreateProgram(); glAttachShader(cs_prog, sh); glLinkProgram(cs_prog); glDeleteShader(sh);
+    glGetProgramiv(cs_prog, GL_LINK_STATUS, &ok);
+    if (!ok) { glDeleteProgram(cs_prog); cs_prog = 0; return 0; }
+    glUseProgram(cs_prog); glUniform1i(glGetUniformLocation(cs_prog, "src"), 7); cs_dim = glGetUniformLocation(cs_prog, "dim");
+    st_valid = 0;   /* (the draws' program is set again) */
+    fprintf(stderr, "pica_gl: read-backs by a compute shader\n");
+    return cs_on = 1;
+}
+/* the buffer (w * h * 4 bytes, mapped for good) a picture is written into; NULL when it cannot be had */
+static uint8_t *cs_buffer(GLuint *buf, uint8_t **map, uint32_t *have, uint32_t bytes) {
+    if (*buf && *have >= bytes) return *map;
+    if (*buf) { glBindBuffer(0x90D2, *buf); glUnmapBuffer(0x90D2); glDeleteBuffers(1, buf); *buf = 0; *map = NULL; *have = 0; }
+    const GLbitfield f = 0x0001 /* READ */ | 0x0040 /* PERSISTENT */ | 0x0080 /* COHERENT */;
+    glGenBuffers(1, buf); glBindBuffer(0x90D2 /* GL_SHADER_STORAGE_BUFFER */, *buf);
+    { PICA_GL_HOLD(); cs_storage(0x90D2, (GLsizeiptr)bytes, NULL, f); }
+    *map = glMapBufferRange(0x90D2, 0, (GLsizeiptr)bytes, f);
+    if (!*map) { glDeleteBuffers(1, buf); *buf = 0; return NULL; }
+    *have = bytes;
+    return *map;
+}
+/* the picture `from` (w x h, 1x) into the buffer, a fence after it; 0 when done */
+static int cs_read(GLuint from, uint32_t w, uint32_t h, GLuint *buf, uint8_t **map, uint32_t *have, GLsync *fence) {
+    if (!cs_ready() || (w & 7) || (h & 7) || !cs_buffer(buf, map, have, w * h * 4)) return -1;
+    glUseProgram(cs_prog);
+    bind_scratch(from);
+    const GLfloat d[4] = { (GLfloat)w, (GLfloat)h, 0, 0 }; glUniform4fv(cs_dim, 1, d);
+    glBindBufferBase(0x90D2, 3, *buf);
+    { PICA_GL_HOLD(); cs_dispatch((w + 7) / 8, (h + 7) / 8, 1); cs_barrier(0x00004000 /* GL_CLIENT_MAPPED_BUFFER_BARRIER_BIT */); }
+    st_valid = 0;
+    if (*fence) glDeleteSync(*fence);
+    *fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    return 0;
+}
+
+/* Read-backs put off (2026-12-20): a target drawn in a command list owes its bytes (wb_pending, owed), and they are read
+   out when something wants them (wb_complete, on the GX worker) or once a VBlank (pica_gl_issue_owed: the main thread asks,
+   the worker does it when it next waits for work). Each list's end had read out every target it drew: about 18 a frame,
+   two in three never landing, a fifth of a Switch's GX thread in glReadPixels alone. PWR_GL_EAGER_WB=1: as before */
+static int wb_lazy(void) { static int on = -1; if (on < 0) on = getenv("PWR_GL_EAGER_WB") == NULL; return on; }
+static int gl_owner(void) { return state == 1 && pthread_equal(owner, pthread_self()); }
+static atomic_int owed_ask;
 static void wb_issue(Surf *s) {
+    if (s->wb_fence && s->by_vblank) s->unread++;   /* (one read out for the VBlank that nobody wanted) */
+    s->owed = 0; s->by_vblank = 0;
     const uint32_t w = s->w, h = s->h, S = (uint32_t)cur_scale;
     GLuint from = s->tex;
     if (S > 1) {
@@ -400,6 +517,8 @@ static void wb_issue(Surf *s) {
         blit_color(s->tex, 0, 0, (GLint)(w * S), (GLint)(h * S), s->down, 0, 0, (GLint)w, (GLint)h, GL_LINEAR);
         from = s->down;
     }
+    if (s->fmt == 0 && !cs_read(from, w, h, &s->ssbo, &s->ssbo_map, &s->ssbo_have, &s->wb_fence)) { s->by_cs = 1; s->wb_pending = 1; s->sup = 0; return; }
+    s->by_cs = 0;
     read_from(from);
     if (!s->pbo) { glGenBuffers(1, &s->pbo); glBindBuffer(GL_PIXEL_PACK_BUFFER, s->pbo); glBufferData(GL_PIXEL_PACK_BUFFER, (GLsizeiptr)w * h * 4, NULL, GL_STREAM_READ); }
     else glBindBuffer(GL_PIXEL_PACK_BUFFER, s->pbo);
@@ -407,25 +526,41 @@ static void wb_issue(Surf *s) {
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     if (s->wb_fence) glDeleteSync(s->wb_fence);   /* an older read-back nobody needed: this one stands for it */
     s->wb_fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-    s->wb_pending = 1;
+    s->wb_pending = 1; s->sup = 0;
 }
+#ifdef __SWITCH__
+/* (EGL's own answer: the GX worker's context is made current without SDL, video_gl.c bind_surfaceless, and SDL said there
+   was none: no read-back ever landed on that thread, and a picture the game draws from another came from older bytes.
+   Federation Force's glow was its depth buffer, a cyan screen; 2026-12-20) */
+static int gl_current(void) { return eglGetCurrentContext() != EGL_NO_CONTEXT; }
+#else
 static int gl_current(void) { return SDL_GL_GetCurrentContext() != NULL; }
+#endif
 static void wb_drop(Surf *s) {   /* its read-back is not wanted any more (the guest's bytes are newer) */
     if (s->wb_fence && gl_current()) { glDeleteSync(s->wb_fence); s->wb_fence = NULL; }
-    s->wb_pending = 0;
+    if (s->wb_fence && s->by_vblank) s->unread++;
+    s->wb_pending = 0; s->owed = 0; s->by_vblank = 0;
 }
 /* a read-back -> guest memory, waiting for it if it has not finished: on the GX worker, or the main thread (the
    presenter's context) with the worker idle */
 static void wb_complete(Surf *s) {
     if (!s->wb_pending || !gl_current()) return;
-    s->wb_pending = 0;
+    if (s->owed) { if (!gl_owner()) return; wb_issue(s); }   /* (read out now) */
+    s->wb_pending = 0; s->unread = 0; s->by_vblank = 0;
     if (s->wb_fence) { glClientWaitSync(s->wb_fence, GL_SYNC_FLUSH_COMMANDS_BIT, 5000000000ull); glDeleteSync(s->wb_fence); s->wb_fence = NULL; }
+    if (s->by_cs) {   /* already in the guest's order: copied, but for the tiles written over since (sup) */
+        const uint32_t size = surf_size(s), from = s->sup < size ? s->sup : size;
+        memcpy(g_mem + s->addr + from, s->ssbo_map + from, size - from);
+        s->hash = hash_mem(s->addr, size); s->synced = s->sup == 0; s->sup = 0;
+        return;
+    }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, s->pbo);
     const uint8_t *src = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)s->w * s->h * 4, GL_MAP_READ_BIT);
     if (src) detile_color(s, src, g_mem + s->addr);
     glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-    if (src) { s->hash = hash_mem(s->addr, surf_size(s)); s->synced = 1; }
+    if (src) { s->hash = hash_mem(s->addr, surf_size(s)); s->synced = s->sup == 0; }   /* (else its picture is not all that is there) */
+    s->sup = 0;
 }
 static int aliases_touch(uint32_t start, uint32_t end);
 static void aliases_writeback(uint32_t start, uint32_t end);
@@ -440,7 +575,8 @@ static void wb_complete_range(uint32_t start, uint32_t end, const Surf *except) 
 /* gsp.c: a GX command (or the CPU, at the VBlank tick: the main thread) reads or writes these guest bytes */
 void pica_gl_sync_range(uint32_t start, uint32_t end) { if (state == 1 && !reset_pending) PROF(1, wb_complete_range(start, end, NULL)); }
 void pica_gl_sync_all(void) { pica_gl_sync_range(0, 0xFFFFFFFFu); }
-/* the VBlank tick (main thread, the GX worker idle): the read-backs that have finished land; nothing waits */
+/* the VBlank tick (main thread, the GX worker idle): the read-backs that have finished land; nothing waits; those put off
+   are asked for (wb_lazy) */
 void pica_gl_sync_ready(void) {
     if (state != 1 || reset_pending || !gl_current()) return;
     for (int i = 0; i < nsurf; i++) {
@@ -451,12 +587,31 @@ void pica_gl_sync_ready(void) {
     }
 }
 void pica_gl_alias_discard(uint32_t start, uint32_t end);
+static void aliases_stale(uint32_t start, uint32_t end);
+/* The glow's chain kept on the GPU as pica_vk.c does (2026-12-20): the scene's copy halved there and laid under the
+   targets drawn over it, a small target's tiles copied into the larger one at the same place. Each of these had waited
+   for the GPU to finish and for its bytes: eight times a frame in Federation Force's menus. PWR_GL_NO_CHAIN=1: as before */
+static int chain_on(void) { static int on = -1; if (on < 0) on = getenv("PWR_GL_NO_CHAIN") == NULL; return on; }
 /* a MemoryFill over these bytes: read-backs wholly under it are not needed; the ones partly under it land first */
 void pica_gl_discard_range(uint32_t start, uint32_t end) {
     if (state != 1) return;
     pica_gl_alias_discard(start, end);
-    for (int i = 0; i < nsurf; i++) { Surf *s = &surfs[i]; if (s->wb_pending && s->addr >= start && s->addr + surf_size(s) <= end) wb_drop(s); }
-    pica_gl_sync_range(start, end);
+    if (aliases_touch(start, end)) aliases_writeback(start, end);   /* (only partly under it) */
+    aliases_stale(start, end);
+    for (int i = 0; i < nsurf; i++) {
+        Surf *s = &surfs[i]; const uint32_t size = surf_size(s);
+        if (start >= s->addr + size || s->addr >= end) continue;
+        const int whole = s->addr >= start && s->addr + size <= end;
+        if (s->wb_pending) {
+            if (whole) { wb_drop(s); s->sup = 0; }
+            else if (chain_on() && !s->depth && s->addr >= start && !((end - s->addr) % (64 * surf_bpp(s))) && !(s->w & 7) && !(s->h & 7)) {
+                /* its first tiles: the rest lands when something wants it, no wait now (Federation Force clears its depth
+                   buffer, 240x400, over the glow's last picture, 256x416, right after it was drawn) */
+                if (end - s->addr > s->sup) s->sup = end - s->addr;
+            } else PROF(1, wb_complete(s));
+        }
+        if (chain_on() && !s->depth && !whole) s->synced = 0;   /* (the fill's bytes may be what was there before its draws) */
+    }
 }
 
 /* the target's texture -> guest bytes, waiting for the GPU: filtered to 1x first (nearest), read, tiled as the guest
@@ -511,6 +666,7 @@ void pica_gl_gx_reads(uint32_t start, uint32_t end) {
 }
 
 /* guest bytes -> texture when they changed since this target was last seen, or a MemoryFill's clear */
+static int alias_under(Surf *t), surf_absorb(Surf *t);
 static void surf_sync(Surf *t) {
     if (t->checked_list == list_no) return;
     t->checked_list = list_no;
@@ -523,10 +679,12 @@ static void surf_sync(Surf *t) {
         }
         t->ggen = g;
     }
-    wb_complete_range(t->addr, t->addr + surf_size(t), t);   /* another target's (the same bytes, another size) on its way */
-    if (!t->synced || hash_mem(t->addr, surf_size(t)) != t->hash) { wb_drop(t); PROF(0, surf_upload(t)); t->pending_clear = 0; }
+    if (alias_under(t)) return;
+    if (chain_on() && !t->depth && aliases_touch(t->addr, t->addr + surf_size(t))) aliases_writeback(t->addr, t->addr + surf_size(t));   /* (a copy that cannot be laid under it) */
+    if (!surf_absorb(t)) wb_complete_range(t->addr, t->addr + surf_size(t), t);   /* another target's (the same bytes, another size) on its way */
+    if (!t->synced || hash_mem(t->addr, surf_size(t)) != t->hash) { if (t->sup) wb_complete(t); wb_drop(t); PROF(0, surf_upload(t)); t->pending_clear = 0; }
     if (t->pending_clear) {
-        t->pending_clear = 0;
+        t->pending_clear = 0; t->draw_seq = ++surf_seq;
         if (t->depth) {
             float z; memcpy(&z, t->clear_px, 4);
             clear_state(); attach_depth(GL_DRAW_FRAMEBUFFER, fbo_b, t->tex);
@@ -577,11 +735,11 @@ static Surf *depth_window(uint32_t daddr, uint32_t w, uint32_t h, int dfmt) {
 }
 
 static void aliases_drop(void);
-static void scans_drop(void);
+static void scans_drop(void), rtv_drop(void);
 static void rescale(void) {   /* the internal resolution changed (between command lists): every target's bytes into guest memory first */
     for (int i = 0; i < nsurf; i++) { wb_complete(&surfs[i]); surf_free(&surfs[i]); }
     nsurf = 0; cur_c = cur_d = NULL;
-    aliases_drop(); scans_drop();
+    aliases_drop(); scans_drop(); rtv_drop();
     cur_scale = q_res;
     fprintf(stderr, "pica_gl: 3D resolution %dx\n", cur_scale);
 }
@@ -591,7 +749,7 @@ static void do_reset(void) {   /* a save state was loaded: every target made aga
     gpu_time_drop();
     for (int i = 0; i < nsurf; i++) surf_free(&surfs[i]);
     nsurf = 0; cur_c = cur_d = NULL; batch_open = 0;
-    aliases_drop(); scans_drop();
+    aliases_drop(); scans_drop(); rtv_drop();
     for (int i = 0; i < ntex; i++) texs[i].checked_list = 0;
     prog_version = UINT32_MAX;
     list_no++;
@@ -632,6 +790,8 @@ static void gpu_time_end(void) {
 static void gpu_time_drop(void) { if (q_open) { glEndQuery(GL_TIME_ELAPSED); q_open = 0; } }
 
 /* (color, depth) from the framebuffer registers: the draw's targets, in sync with guest memory; 0 on success */
+/* PWR_VK_DEPTH_EAGER=1 (a test): every pass's depth target synced at its start, as before */
+static int depth_eager(void) { static int on = -1; if (on < 0) on = getenv("PWR_VK_DEPTH_EAGER") != NULL; return on; }
 static int ensure_pass(void) {
     const uint32_t w = R(0x11E) & 0x7ff, h = ((R(0x11E) >> 12) & 0x3ff) + 1;
     const uint32_t caddr = pa_to_va((R(0x11D) & 0x0fffffff) << 3), daddr = pa_to_va((R(0x11C) & 0x0fffffff) << 3);
@@ -652,7 +812,9 @@ static int ensure_pass(void) {
     cur_c->last_batch = batch_no; cur_c->use_seq = ++use_seq;
     if (cur_d) { cur_d->last_batch = batch_no; cur_d->use_seq = ++use_seq; }
     surf_sync(cur_c);
-    if (cur_d) surf_sync(cur_d);
+    /* (the depth target at the pass's first draw that tests or writes depth or stencil, pica_gl_draw_, as pica_vk.c: the
+       glow's passes leave the depth register on the scene's buffer, where the glow's own picture also lies) */
+    if (cur_d && depth_eager()) surf_sync(cur_d);
     g_vk_passes++;
     return 0;
 }
@@ -707,6 +869,33 @@ static void tex_replace(Tex *t) {
     g_vk_tex_uploads++;
 }
 
+/* A target sampled as a taller texture at the same place (Federation Force's glow: targets of 32x56 up to 256x416, the
+   textures 32x64 up to 256x512): a copy of its picture on the GPU, made again when the target changed (pica_vk.c rt_view),
+   in place of its bytes read back, waited for, decoded and uploaded: eight times a frame there. Its rows are the
+   texture's lowest in memory; the rest is black. PWR_VK_NO_RT_VIEW=1: the bytes, as before */
+#define MAX_RTV 16
+static struct { uint32_t addr, w, h; GLuint tex; const Surf *src; uint32_t src_seq, use; } rtv[MAX_RTV]; static uint32_t rtv_use;
+static void rtv_drop(void) { for (int i = 0; i < MAX_RTV; i++) { tex_delete(&rtv[i].tex); memset(&rtv[i], 0, sizeof rtv[i]); } }
+static GLuint rt_view(const Surf *s, uint32_t addr, uint32_t w, uint32_t h) {   /* (addr: whole tile rows into s, as wide) */
+    static int off = -1; if (off < 0) off = getenv("PWR_VK_NO_RT_VIEW") != NULL;
+    if (off || addr < s->addr || (addr - s->addr) % (w * 32) || (addr - s->addr) / (w * 4) >= s->h) return 0;
+    const uint32_t S = (uint32_t)cur_scale, o = (addr - s->addr) / (w * 4), rows = s->h - o < h ? s->h - o : h;
+    int k = -1, fresh = 0;
+    for (int i = 0; i < MAX_RTV && k < 0; i++) if (rtv[i].tex && rtv[i].addr == addr && rtv[i].w == w && rtv[i].h == h) k = i;
+    if (k < 0) {
+        for (int i = 0; i < MAX_RTV && k < 0; i++) if (!rtv[i].tex) k = i;
+        if (k < 0) { k = 0; for (int i = 1; i < MAX_RTV; i++) if (rtv[i].use < rtv[k].use) k = i; tex_delete(&rtv[k].tex); }
+        rtv[k].tex = tex_new(w * S, h * S, 0, 1); rtv[k].addr = addr; rtv[k].w = w; rtv[k].h = h; fresh = 1;
+    }
+    rtv[k].use = ++rtv_use;
+    if (!fresh && rtv[k].src == s && rtv[k].src_seq == s->draw_seq) return rtv[k].tex;
+    if (fresh || rtv[k].src != s) { const GLfloat zero[4] = { 0, 0, 0, 0 }; clear_color(rtv[k].tex, zero); }
+    /* its memory rows o..o+rows-1: the target's picture rows h-o-rows.., the view's h-rows.. */
+    blit_color(s->tex, 0, (GLint)((s->h - o - rows) * S), (GLint)(w * S), (GLint)((s->h - o) * S), rtv[k].tex, 0, (GLint)((h - rows) * S), (GLint)(w * S), (GLint)(h * S), GL_NEAREST);
+    rtv[k].src = s; rtv[k].src_seq = s->draw_seq;
+    return rtv[k].tex;
+}
+
 static GLuint alias_tex(uint32_t addr, uint32_t w, uint32_t h, int fmt, int levels);
 /* the texture for a unit's registers; 0 with *flush set when a target drawn in this command list overlaps it without being
    it (its pixels must reach guest memory first: the caller reads back and tries again) */
@@ -724,6 +913,17 @@ static GLuint tex_get(int unit, int *flush) {
         if (s->depth || s->dirty_batch != batch_no || !batch_open || addr >= s->addr + surf_size(s) || s->addr >= addr + size) continue;
         if (s->addr == addr && s->w == w && s->h == h && s->fmt == fmt && s != cur_c) return s->tex;   /* the whole target: its texture */
         *flush = 1; return 0;
+    }
+    if (fmt == 0 && levels == 1) for (int i = 0; i < nsurf; i++) {   /* drawn in an earlier list, its bytes still on their way (nothing wrote there since: those land first) */
+        const Surf *s = &surfs[i];
+        static int same_only = -1; if (same_only < 0) same_only = getenv("PWR_GL_NO_VIEW_INSIDE") != NULL;
+        if (s->depth || !s->wb_pending || s->w != w || s->fmt != 0 || s == cur_c || addr < s->addr || addr >= s->addr + surf_size(s) ||
+            (same_only && s->addr != addr) || (s->sup && addr < s->addr + s->sup)) continue;
+        int other = 0;   /* (another target's bytes on their way there too: the order decides, in guest memory) */
+        for (int j = 0; j < nsurf && !other; j++) other = &surfs[j] != s && surfs[j].wb_pending && surfs[j].addr < addr + size && addr < surfs[j].addr + surf_size(&surfs[j]) &&
+                                                          (!chain_on() || (int32_t)(surfs[j].use_seq - s->use_seq) > 0);
+        if (other) continue;
+        const GLuint v = rt_view(s, addr, w, h); if (v) return v;
     }
     { GLuint a = alias_tex(addr, w, h, fmt, levels); if (a) return a; }   /* a target copied here, at the internal resolution */
     wb_complete_range(addr, addr + size, NULL);   /* a target drawn in an earlier list, or a copy, whose bytes are the texture's */
@@ -1315,7 +1515,8 @@ static void pica_gl_flush_(void) {
     for (int i = 0; i < nsurf; i++) {
         Surf *s = &surfs[i];
         if (s->dirty_batch != batch_no) continue;
-        if (!s->depth) { wb_issue(s); issued = 1; }
+        if (!s->depth && wb_lazy()) { if (s->wb_fence) { glDeleteSync(s->wb_fence); s->wb_fence = NULL; } s->wb_pending = 1; s->owed = 1; s->sup = 0; }
+        else if (!s->depth) { wb_issue(s); issued = 1; }
         else if (s->read_back && !s->sub) surf_writeback(s);
     }
     gpu_time_end();
@@ -1330,16 +1531,41 @@ static void pica_gl_flush_(void) {
    between textures at the internal resolution (rows as pica_vk.c lays them out), and tex_get gives such a texture in
    place of the copied bytes while guest memory there is unchanged. gsp.c skips its CPU copy (1); the copy's bytes are
    read back at 1x without waiting and land when something reads them (alias_writeback: the part the copy wrote). */
-typedef struct { uint32_t addr, w, h, fmt, span, checked_list, cw, ch; uint64_t hash; int valid, deferred; GLuint tex, down, pbo; GLsync fence; } Alias;
+typedef struct { uint32_t addr, w, h, fmt, span, checked_list, cw, ch, vw; uint64_t hash; uint32_t seq; int valid, deferred, owed; GLuint tex, down, pbo, ssbo; uint8_t *ssbo_map; uint32_t ssbo_have; int by_cs; GLsync fence; } Alias;   /* seq: when it was made (surf_seq); vw: the columns its picture holds (cw, and the strip a fill added) */
 /* deferred: its guest bytes not written (only the texture has the copy); cw x ch: the part written */
 #define MAX_ALIAS 8
 static Alias aliases[MAX_ALIAS]; static unsigned alias_seq;
 static int gpucopy_off(void) { static int off = -1; if (off < 0) off = getenv("PWR_VK_NO_GPUCOPY") != NULL; return off; }
 static void alias_free(Alias *a) {
+    cs_free(&a->ssbo, &a->ssbo_map, &a->ssbo_have);
     tex_delete(&a->tex); tex_delete(&a->down);
     if (a->pbo) glDeleteBuffers(1, &a->pbo);
     if (a->fence) glDeleteSync(a->fence);
     memset(a, 0, sizeof *a);
+}
+static void alias_read(Alias *a);
+static Alias *alias_owing(void) { for (int i = 0; i < MAX_ALIAS; i++) if (aliases[i].deferred && aliases[i].owed) return &aliases[i]; return NULL; }
+/* any read-back put off (a save state waits for the worker to read them out: pica_gl_issue_owed) */
+int pica_gl_owed(void) {
+    if (state != 1) return 0;
+    for (int i = 0; i < nsurf; i++) if (surfs[i].owed) return 1;
+    return alias_owing() != NULL;   /* (all of them, for a save state: pica_gl_issue_owed) */
+}
+static int owed_all;   /* (a save state: every one) */
+void pica_gl_ask_owed(void) { owed_all = 1; atomic_store(&owed_ask, 1); }
+int pica_gl_owed_asked(void) { return state == 1 && atomic_load(&owed_ask); }
+void pica_gl_ask_vblank(void) { if (state == 1) atomic_store(&owed_ask, 1); }
+/* the GX worker, about to wait for work: when asked, every read-back put off read out (they land at the next VBlank) */
+void pica_gl_issue_owed(void) {
+    if (!atomic_load(&owed_ask) || !gl_owner() || reset_pending || batch_open) return;
+    atomic_store(&owed_ask, 0);
+    int n = 0;
+    /* (not a target whose last two such read-outs nobody wanted: the top screen, read out for its scan-out copy, the
+       glow's: its bytes come when something wants them; Federation Force had read out four every VBlank for nothing) */
+    const int all = owed_all; owed_all = 0;
+    for (int i = 0; i < nsurf; i++) if (surfs[i].owed && (all || surfs[i].unread < 2)) { wb_issue(&surfs[i]); surfs[i].by_vblank = 1; n++; }
+    for (Alias *a; all && (a = alias_owing()); n++) alias_read(a);   /* (the copies: when wanted, or for a save state) */
+    if (n) glFlush();
 }
 static void aliases_drop(void) { for (int i = 0; i < MAX_ALIAS; i++) alias_free(&aliases[i]); }
 static void aliases_forget(void) { for (int i = 0; i < MAX_ALIAS; i++) aliases[i].deferred = 0; }
@@ -1348,7 +1574,13 @@ static int alias_current(Alias *a) {   /* its guest bytes are unchanged (checked
     return 1;
 }
 /* the copy just made into a: its read-back at 1x, a fence after it (the caller flushes) */
+static void alias_read(Alias *a);
 static void alias_issue(Alias *a) {
+    if (wb_lazy()) { if (a->fence) { glDeleteSync(a->fence); a->fence = NULL; } a->deferred = 1; a->owed = 1; return; }   /* (wb_lazy) */
+    alias_read(a);
+}
+static void alias_read(Alias *a) {
+    a->owed = 0;
     const uint32_t S = (uint32_t)cur_scale;
     GLuint from = a->tex;
     if (S > 1) {
@@ -1356,6 +1588,8 @@ static void alias_issue(Alias *a) {
         blit_color(a->tex, 0, 0, (GLint)(a->w * S), (GLint)(a->h * S), a->down, 0, 0, (GLint)a->w, (GLint)a->h, GL_LINEAR);
         from = a->down;
     }
+    if (a->fmt == 0 && !(a->cw & 7) && !(a->ch & 7) && !cs_read(from, a->w, a->h, &a->ssbo, &a->ssbo_map, &a->ssbo_have, &a->fence)) { a->by_cs = 1; a->deferred = 1; return; }
+    a->by_cs = 0;
     read_from(from);
     if (!a->pbo) glGenBuffers(1, &a->pbo);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, a->pbo);
@@ -1370,8 +1604,15 @@ static void alias_issue(Alias *a) {
    alias_writeback: on the GX worker, or the main thread with the worker idle */
 static void alias_writeback(Alias *a) {
     if (!a->deferred || !gl_current()) return;
+    if (a->owed) { if (!gl_owner()) return; alias_read(a); }
     a->deferred = 0;
     if (a->fence) { glClientWaitSync(a->fence, GL_SYNC_FLUSH_COMMANDS_BIT, 5000000000ull); glDeleteSync(a->fence); a->fence = NULL; }
+    if (a->by_cs) {   /* the tiles the copy wrote: its first ch rows, cw columns (whole tiles) */
+        const uint32_t row = a->w * 32, run = (a->cw / 8) * 256;
+        for (uint32_t r = 0; r < a->ch / 8; r++) memcpy(g_mem + a->addr + r * row, a->ssbo_map + r * row, run);
+        a->hash = hash_mem(a->addr, a->span); a->checked_list = list_no;
+        return;
+    }
     glBindBuffer(GL_PIXEL_PACK_BUFFER, a->pbo);
     const uint8_t *src = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, (GLsizeiptr)a->w * a->h * 4, GL_MAP_READ_BIT);
     if (src) {   /* texture row j = memory row H - 1 - j; the copy wrote memory rows 0..ch-1, columns 0..cw-1 */
@@ -1397,10 +1638,13 @@ static int aliases_touch(uint32_t start, uint32_t end) {
 static void aliases_writeback(uint32_t start, uint32_t end) {
     for (int i = 0; i < MAX_ALIAS; i++) { Alias *a = &aliases[i]; if (a->deferred && start < a->addr + a->span && a->addr < end) alias_writeback(a); }
 }
+/* the bytes of its range the copy wrote: all of it, or its first rows (a halving into a buffer rounded up to 16 rows; the
+   game makes these twice a frame, an eye each, and the second replaces the first) */
+static uint32_t alias_written(const Alias *a) { return chain_on() && a->cw == a->w && !(a->ch & 7) ? a->w * a->ch * 4 : a->span; }
 /* gsp.c: a GX operation overwrites these bytes: copies wholly inside need never land */
 void pica_gl_alias_discard(uint32_t start, uint32_t end) {
     if (state != 1) return;
-    for (int i = 0; i < MAX_ALIAS; i++) { Alias *a = &aliases[i]; if (a->deferred && a->addr >= start && a->addr + a->span <= end) a->deferred = 0; }
+    for (int i = 0; i < MAX_ALIAS; i++) { Alias *a = &aliases[i]; if (a->deferred && a->addr >= start && a->addr + alias_written(a) <= end) a->deferred = 0; }
 }
 static Alias *alias_for(uint32_t out, const Alias *keep) {   /* the alias to make at out: its own, a free one, the oldest */
     Alias *a = NULL;
@@ -1429,6 +1673,23 @@ int pica_gl_texture_copy(uint32_t in, uint32_t out, uint32_t size, uint32_t in_l
     aliases_overwritten(out, out + size, NULL);
     Surf *s = NULL;
     for (int i = 0; i < nsurf; i++) if (!surfs[i].depth && !surfs[i].sub && surfs[i].addr == in && surfs[i].synced && surf_size(&surfs[i]) == size) { s = &surfs[i]; break; }
+    static int no_cc = -1; if (no_cc < 0) no_cc = getenv("PWR_GL_NO_COPY_COPY") != NULL;
+    if (!s && chain_on() && !no_cc && in_line == out_line) {   /* a whole copy copied (Federation Force keeps its glow's last step for the next frame) */
+        Alias *c = NULL;
+        for (int i = 0; i < MAX_ALIAS && !c; i++) if (aliases[i].valid && aliases[i].addr == in && aliases[i].span == size && aliases[i].tex) c = &aliases[i];
+        if (!c || !alias_current(c) || (out < in + size && in < out + size)) return 0;
+        for (int i = 0; i < nsurf; i++) if (surfs[i].wb_pending && surfs[i].addr < out + size && out < surfs[i].addr + surf_size(&surfs[i])) return 0;   /* (bytes on their way there: the CPU's way) */
+        if (batch_open) pica_gl_flush();
+        Alias *a = alias_for(out, c);
+        if (!a) return 0;
+        const uint32_t S = (uint32_t)cur_scale;
+        if (!a->tex || a->w != c->w || a->h != c->h) { tex_delete(&a->tex); tex_delete(&a->down); a->tex = tex_new(c->w * S, c->h * S, 0, 1); }
+        blit_color(c->tex, 0, 0, (GLint)(c->w * S), (GLint)(c->h * S), a->tex, 0, 0, (GLint)(c->w * S), (GLint)(c->h * S), GL_NEAREST);
+        a->addr = out; a->w = c->w; a->h = c->h; a->fmt = c->fmt; a->span = c->span; a->valid = 1; a->cw = c->cw; a->ch = c->ch; a->vw = c->vw; a->seq = ++surf_seq;
+        alias_issue(a);
+        a->hash = hash_mem(out, a->span); a->checked_list = list_no;
+        return 1;
+    }
     if (!s) return 0;
     const uint32_t bpp = surf_bpp(s), iw = (in_line & 0xffff) * 16, ig = (in_line >> 16) * 16, ow = (out_line & 0xffff) * 16, og = (out_line >> 16) * 16;
     if (iw != s->w * 8 * bpp || ig || ow != iw || (iw + og) % (8 * bpp)) return 0;
@@ -1443,7 +1704,7 @@ int pica_gl_texture_copy(uint32_t in, uint32_t out, uint32_t size, uint32_t in_l
     }
     const GLint y = (GLint)((H - s->h) * S);
     blit_color(s->tex, 0, 0, (GLint)(s->w * S), (GLint)(s->h * S), a->tex, 0, y, (GLint)(s->w * S), y + (GLint)(s->h * S), GL_NEAREST);
-    a->addr = out; a->w = W; a->h = H; a->fmt = (uint32_t)s->fmt; a->span = span; a->valid = 1; a->cw = s->w; a->ch = s->h;
+    a->addr = out; a->w = W; a->h = H; a->fmt = (uint32_t)s->fmt; a->span = span; a->valid = 1; a->cw = a->vw = s->w; a->ch = s->h; a->seq = ++surf_seq;
     alias_issue(a);
     glFlush();
     a->hash = hash_mem(out, span); a->checked_list = list_no;   /* the bytes there now, which the copy's stand for */
@@ -1461,25 +1722,149 @@ static void bloom_out_note(uint32_t out, uint32_t flags) {
 }
 
 /* gsp.c's DisplayTransfer halving such a copy, tiled RGBA8 to tiled RGBA8 (pica_vk_transfer_gpu's conditions): a linear
-   blit between the aliases; 1 when done here */
+   blit between the aliases; 1 when done here. The source as wide, at least as tall (Federation Force reads 256x400 of the
+   scene's 256x512 copy, then 128x208 and 64x112: its buffers' heights rounded up to 16); what is made as tall as the
+   game's buffer there, the rows past the halving's clear */
 int pica_gl_transfer_gpu(uint32_t in, uint32_t out, uint32_t in_dim, uint32_t out_dim, uint32_t flags) {
     if (!gl_here() || gpucopy_off()) return 0;
     const uint32_t iw = in_dim & 0xffff, ih = in_dim >> 16, ow = (out_dim & 0xffff) / 2, oh = (out_dim >> 16) / 2;
     if (((flags >> 24) & 3) != 2 || !((flags >> 5) & 1) || ((flags >> 1) & 1) || (flags & 1) || ((flags >> 8) & 7) || ((flags >> 12) & 7) || ow * 2 != iw || oh * 2 != ih) return 0;
     Alias *src = NULL;
-    for (int i = 0; i < MAX_ALIAS; i++) if (aliases[i].valid && aliases[i].addr == in && aliases[i].w == iw && aliases[i].h == ih && aliases[i].fmt == 0) src = &aliases[i];
+    for (int i = 0; i < MAX_ALIAS; i++) {
+        Alias *c = &aliases[i];
+        if (c->valid && c->addr == in && c->w == iw && (c->h == ih || (chain_on() && c->h >= ih)) && c->fmt == 0 && (!src || c->h == ih)) src = c;
+    }
     if (!src || !alias_current(src)) return 0;
-    aliases_overwritten(out, out + ow * oh * 4, src);
+    if (batch_open) pica_gl_flush();
+    const uint32_t OH = chain_on() ? (oh + 15u) & ~15u : oh, span = ow * OH * 4;
+    if (src->addr < out + span && out < src->addr + src->span) return 0;   /* (over its own source: the CPU's way) */
+    if (chain_on()) pica_gl_discard_range(out, out + ow * oh * 4);   /* what was on its way there */
+    aliases_overwritten(out, out + span, src);
     Alias *a = alias_for(out, src);
     if (!a) return 0;
     const uint32_t S = (uint32_t)cur_scale;
-    if (!a->tex || a->w != ow || a->h != oh) { tex_delete(&a->tex); tex_delete(&a->down); a->tex = tex_new(ow * S, oh * S, 0, 1); }
-    blit_color(src->tex, 0, 0, (GLint)(iw * S), (GLint)(ih * S), a->tex, 0, 0, (GLint)(ow * S), (GLint)(oh * S), GL_LINEAR);
-    a->addr = out; a->w = ow; a->h = oh; a->fmt = 0; a->span = ow * oh * 4; a->valid = 1; a->cw = ow; a->ch = oh;
+    if (!a->tex || a->w != ow || a->h != OH) { tex_delete(&a->tex); tex_delete(&a->down); a->tex = tex_new(ow * S, OH * S, 0, 1); }
+    if (OH != oh) { const GLfloat zero[4] = { 0, 0, 0, 0 }; clear_color(a->tex, zero); }
+    /* memory rows 0..ih-1 of the source: its picture's last ih; into memory rows 0..oh-1: the last oh of this one */
+    blit_color(src->tex, 0, (GLint)((src->h - ih) * S), (GLint)(iw * S), (GLint)(src->h * S), a->tex, 0, (GLint)((OH - oh) * S), (GLint)(ow * S), (GLint)(OH * S), GL_LINEAR);
+    a->addr = out; a->w = ow; a->h = OH; a->fmt = 0; a->span = span; a->valid = 1; a->cw = a->vw = ow; a->ch = oh; a->seq = ++surf_seq;
     alias_issue(a);
     glFlush();
     a->hash = hash_mem(out, a->span); a->checked_list = list_no;
     bloom_out_note(out, flags);
+    return 1;
+}
+
+/* a fill or a copy wrote there: the copies lying there are no longer what those bytes are, even if the bytes look the same
+   (a copy not landed left the last fill's there) */
+static void aliases_stale(uint32_t start, uint32_t end) { if (chain_on()) aliases_overwritten(start, end, NULL); }
+
+/* gsp.c's TextureCopy of one word into a strip of such a copy (Federation Force: the 16 columns beside the scene's 240 in
+   its 256-wide texture), pica_vk.c texcopy_fill_alias: the strip cleared in the copy's picture, its bytes written */
+int pica_gl_texture_copy_fill(uint32_t in, uint32_t out, uint32_t size, uint32_t in_line, uint32_t out_line) {
+    if (!chain_on() || !gl_here() || gpucopy_off()) return 0;
+    if (batch_open) pica_gl_flush();
+    const uint32_t ow = (out_line & 0xffff) * 16, og = (out_line >> 16) * 16, iw = (in_line & 0xffff) * 16, ig = (in_line >> 16) * 16;
+    if (!ow || !size || size % ow || (size & 3)) return 0;
+    const uint32_t chunks = size / ow, last = out + (chunks - 1) * (ow + og) + ow;
+    Alias *a = NULL;
+    for (int i = 0; i < MAX_ALIAS && !a; i++) { Alias *c = &aliases[i]; if (c->valid && c->fmt == 0 && c->tex && out >= c->addr && last <= c->addr + c->span) a = c; }
+    if (!a) return 0;
+    const uint32_t row = a->w * 32, off = out - a->addr;   /* row: one tile row (8 pixel rows) of RGBA8 */
+    if (ow + og != row || off % 256 || ow % 256 || (off % row) + ow > row) return 0;
+    const uint32_t x0 = (off % row) / 256 * 8, wpx = ow / 256 * 8, r0 = off / row * 8, rows = chunks * 8;
+    if (r0 + rows > a->h) return 0;
+    /* the source's bytes must be what is there: no copy over them, every target there cleared by a fill since its draws */
+    const uint32_t ispan = iw ? size + (size / iw) * ig : size;
+    for (int i = 0; i < MAX_ALIAS; i++) if (aliases[i].valid && in < aliases[i].addr + aliases[i].span && aliases[i].addr < in + ispan) return 0;
+    for (int i = 0; i < nsurf; i++) {
+        const Surf *t = &surfs[i]; const uint32_t te = t->addr + surf_size(t);
+        if (in < te && t->addr < in + ispan && (!t->pending_clear || t->wb_pending)) return 0;
+        if (t->wb_pending && out < te && t->addr < last) return 0;   /* (a target's bytes on their way to the strip) */
+    }
+    for (int i = 0; i < MAX_ALIAS; i++) if (&aliases[i] != a && aliases[i].deferred && aliases[i].addr < last && out < aliases[i].addr + aliases[i].span) return 0;
+    uint32_t v; memcpy(&v, g_mem + in, 4);   /* one word throughout (the source's gaps skipped) */
+    for (uint32_t done = 0, p = in; done < size;) {
+        const uint32_t run = iw && iw < size - done ? iw : size - done;
+        for (uint32_t i = 0; i < run; i += 4) { uint32_t x; memcpy(&x, g_mem + p + i, 4); if (x != v) return 0; }
+        done += run; p += run + (iw ? ig : 0);
+    }
+    if (!alias_current(a)) return 0;
+    for (uint32_t k = 0; k < chunks; k++) { uint8_t *d = g_mem + out + k * (ow + og); for (uint32_t i = 0; i < ow; i += 4) memcpy(d + i, &v, 4); }
+    const uint8_t *b = (const uint8_t *)&v;   /* RGBA8 in memory: A, B, G, R */
+    const GLfloat c[4] = { b[3] / 255.f, b[2] / 255.f, b[1] / 255.f, b[0] / 255.f };
+    const GLint S = cur_scale;
+    copy_state();
+    const GLuint f = fbo_for(a->tex, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, f); bound_fbo = (GLuint)-1;
+    glEnable(GL_SCISSOR_TEST);   /* memory rows r0..r0+rows-1: the picture's h-r0-rows..h-r0-1 */
+    glScissor((GLint)x0 * S, (GLint)(a->h - r0 - rows) * S, (GLint)wpx * S, (GLint)rows * S);
+    glClearBufferfv(GL_COLOR, 0, c);
+    glDisable(GL_SCISSOR_TEST); st_valid = 0;
+    if (x0 == a->vw && r0 == 0 && rows >= a->ch) a->vw = x0 + wpx;
+    a->hash = hash_mem(a->addr, a->span); a->checked_list = list_no;
+    return 1;
+}
+
+/* A target about to be drawn over such a copy of the same width at its place (the glow adds each step to the halved
+   picture there): the copy's picture laid under it at the internal resolution, only the rows past it from memory
+   (pica_vk.c alias_overlay). The target's own bytes then stand for the copy's, which need never land. 1 when done */
+static int alias_under(Surf *t) {
+    if (!chain_on() || t->depth || t->sub || t->fmt != 0 || (t->w & 7) || (t->h & 7)) return 0;
+    const uint32_t end = t->addr + surf_size(t);
+    Alias *a = NULL;
+    for (int i = 0; i < MAX_ALIAS && !a; i++) { Alias *c = &aliases[i]; if (c->valid && c->deferred && c->addr == t->addr && c->w == t->w && c->fmt == 0) a = c; }
+    if (!a || a->vw != a->w || (a->ch & 7) || a->addr + a->span > end || !alias_current(a)) return 0;
+    if ((int32_t)(t->draw_seq - a->seq) > 0) return 0;   /* (drawn since) */
+    for (int i = 0; i < MAX_ALIAS; i++) if (&aliases[i] != a && aliases[i].deferred && aliases[i].addr < end && t->addr < aliases[i].addr + aliases[i].span) return 0;
+    for (int i = 0; i < nsurf; i++) { const Surf *s = &surfs[i]; if (s != t && s->wb_pending && s->addr < end && t->addr < s->addr + surf_size(s) && (int32_t)(s->draw_seq - a->seq) > 0) return 0; }
+    const uint32_t S = (uint32_t)cur_scale, rows = a->ch < t->h ? a->ch : t->h;
+    wb_complete_range(t->addr, end, t);        /* other targets' bytes there, older than the copy, */
+    static int tail_lands = -1; if (tail_lands < 0) tail_lands = getenv("PWR_GL_TAIL_LANDS") != NULL;
+    /* its own rows past the copy: its picture holds them when its bytes are on their way (but for the first ones a fill
+       or the halving wrote, which the copy covers), or when memory is unchanged since it was drawn */
+    const int own = !tail_lands && ((t->wb_pending && t->sup <= a->w * a->ch * 4) || (!t->wb_pending && t->synced && hash_mem(t->addr, end - t->addr) == t->hash));
+    if (t->wb_pending) { if (t->sup && !own) wb_complete(t); else wb_drop(t); }
+    if (rows < t->h && !own) surf_upload_from(t, rows);
+    blit_color(a->tex, 0, (GLint)((a->h - rows) * S), (GLint)(t->w * S), (GLint)(a->h * S), t->tex, 0, (GLint)((t->h - rows) * S), (GLint)(t->w * S), (GLint)(t->h * S), GL_NEAREST);
+    a->deferred = 0; a->valid = 0;
+    t->hash = hash_mem(t->addr, surf_size(t)); t->synced = 1; t->pending_clear = 0; t->draw_seq = ++surf_seq;
+    t->dirty_batch = batch_no;   /* (its bytes must land: the copy's have not) */
+    return 1;
+}
+
+/* Targets drawn at this one's place since, smaller ones wholly inside it, their bytes still on their way: their tiles
+   copied into its picture as they lie in memory (pica_vk.c surf_absorb), nothing landed. 1 when done */
+static int surf_absorb(Surf *t) {
+    if (!chain_on() || t->depth || t->sub || t->fmt != 0 || (t->w & 7) || (t->h & 7) || !t->synced || t->wb_pending) return 0;
+    const uint32_t ta = t->addr, te = ta + surf_size(t), ttw = t->w / 8, S = (uint32_t)cur_scale;
+    if (aliases_touch(ta, te)) return 0;
+    Surf *o[8]; int n = 0;
+    for (int i = 0; i < nsurf; i++) {
+        Surf *s = &surfs[i];
+        if (s == t || !s->wb_pending || s->addr >= te || ta >= s->addr + surf_size(s)) continue;
+        if (s->depth || s->sub || s->fmt != 0 || s->sup || (s->w & 7) || (s->h & 7) || s->addr < ta || s->addr + surf_size(s) > te || (s->addr - ta) % 256 ||
+            (!t->pending_clear && (int32_t)(s->draw_seq - t->draw_seq) <= 0) || n == 8) return 0;
+        o[n++] = s;
+    }
+    if (!n || hash_mem(ta, te - ta) != t->hash) return 0;
+    for (int i = 1; i < n; i++) for (int j = i; j > 0 && (int32_t)(o[j]->draw_seq - o[j - 1]->draw_seq) < 0; j--) { Surf *x = o[j]; o[j] = o[j - 1]; o[j - 1] = x; }
+    if (t->pending_clear) {   /* its fill first */
+        const GLfloat c[4] = { t->clear_px[0] / 255.f, t->clear_px[1] / 255.f, t->clear_px[2] / 255.f, t->clear_px[3] / 255.f };
+        clear_color(t->tex, c); t->pending_clear = 0;
+    }
+    for (int k = 0; k < n; k++) {   /* each tile row of o[k], split where it wraps in t */
+        Surf *s = o[k]; const uint32_t otw = s->w / 8, t0 = (s->addr - ta) / 256;
+        for (uint32_t r = 0; r < s->h / 8; r++) for (uint32_t j = 0; j < otw;) {
+            const uint32_t T = t0 + r * otw + j, col = T % ttw, row = T / ttw, run = otw - j < ttw - col ? otw - j : ttw - col;
+            const GLint sx = (GLint)(j * 8 * S), sy = (GLint)((s->h - 8 * (r + 1)) * S), dx = (GLint)(col * 8 * S), dy = (GLint)((t->h - 8 * (row + 1)) * S);
+            blit_color(s->tex, sx, sy, sx + (GLint)(run * 8 * S), sy + (GLint)(8 * S), t->tex, dx, dy, dx + (GLint)(run * 8 * S), dy + (GLint)(8 * S), GL_NEAREST);
+            j += run;
+        }
+        wb_drop(s);
+        s->synced = 0;   /* (its own bytes are not in memory) */
+    }
+    t->dirty_batch = batch_no; t->draw_seq = ++surf_seq;
     return 1;
 }
 
@@ -1586,12 +1971,17 @@ int pica_gl_display_transfer(uint32_t in, uint32_t out, uint32_t in_dim, uint32_
         scans[k].tex = tex_new(W, H, 0, 1);
         scans[k].addr = out; scans[k].w = ow; scans[k].h = oh; scans[k].tw = W; scans[k].th = H; scans[k].end = out + ow * oh * obpp[ofmt];
     }
+    scans[k].end = out + ow * oh * obpp[ofmt];   /* (the same place may come in another format) */
     if (scan_shown) { glWaitSync(scan_shown, 0, GL_TIMEOUT_IGNORED); glDeleteSync(scan_shown); scan_shown = NULL; }   /* after the presenter's reads */
     const GLint y0 = (GLint)((src->h - oh) * S);   /* memory line y is texture row h - 1 - y: the lines are the last oh rows */
     blit_color(src->tex, 0, y0, (GLint)W, y0 + (GLint)H, scans[k].tex, 0, 0, (GLint)W, (GLint)H, GL_NEAREST);
     if (scans[k].done) glDeleteSync(scans[k].done);
     scans[k].done = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
-    if (oh < ih && ow == 240 && oh == 320) {   /* the bottom screen: also filtered to 1x and read back (pica_gl_bottom_pixels) */
+    /* the bottom screen: also filtered to 1x and read back (pica_gl_bottom_pixels: video.c's bottom pixels, which
+       albw_compose classifies). Samus Returns' is the first 320 lines of a 400-line target, others' may be a target of their
+       own (2026-12-20, Federation Force's: that one had not been read back, and its pixels in guest memory, which the GPU's
+       copy stands in for, were the last the CPU had made) */
+    if (ow == 240 && oh == 320) {
         const int j = rb_next; rb_next = (rb_next + 1) % NRB;
         rb_harvest(j, 1);   /* (its last use: frames ago) */
         if (!rb_tex) rb_tex = tex_new(240, 320, 0, 1);
@@ -1963,6 +2353,7 @@ static void pica_gl_draw_(const Vtx *vcache, const uint32_t *vlist_index, const 
         d.sop[0] = stencil_op[so & 7]; d.sop[1] = stencil_op[so >> 4 & 7]; d.sop[2] = stencil_op[so >> 8 & 7];
         const int cm = (int)(R(0x040) & 3);   /* pica_sw.c's cull modes, Vulkan's sense (glFrontFace at the start) */
         d.cull = (uint8_t)(cm == 1 ? 1 : cm == 2 ? 2 : 0);
+        if (cur_d && (d.dt || d.dw || d.ste)) surf_sync(cur_d);
         PROF(4, apply(&d);
              for (int u = 0; u < 3; u++) {
                  if (unit_tex[u] != tex[u]) { activate(u); glBindTexture(GL_TEXTURE_2D, tex[u]); unit_tex[u] = tex[u]; }
@@ -1971,6 +2362,7 @@ static void pica_gl_draw_(const Vtx *vcache, const uint32_t *vlist_index, const 
              }
              if (gpu) { bind_vao(vao_gpu); glDrawElements(GL_TRIANGLES, (GLsizei)nidx, GL_UNSIGNED_INT, (const void *)off_idx); }
              else { bind_vao(vao); glDrawElementsBaseVertex(GL_TRIANGLES, (GLsizei)nidx, GL_UNSIGNED_INT, (const void *)off_idx, (GLint)(off_vtx / (GLintptr)sizeof(Vtx))); });
+        cur_c->draw_seq = ++surf_seq;
         cur_c->dirty_batch = batch_no;   /* (depth targets are not marked, as in pica_vk.c: their write-back stays unused) */
         g_vk_draws++; g_vk_verts += nvlist; g_vk_idx += nidx;
         return;

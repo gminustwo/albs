@@ -498,11 +498,31 @@ static uint8_t *up_alloc(VkDeviceSize n, VkBuffer *buf, VkDeviceSize *off) {
 
 /* guest bytes -> image, through the upload ring (recorded in cb_up, which runs before cb_draw) */
 static int surf_upload_(Surf *s);
-static int surf_upload(Surf *s) { double t = now_ms(); int r = surf_upload_(s); bs.surf_ms += now_ms() - t; bs.surfs++; return r; }
+/* PWR_VK_UPLOAD_SLOW_MS=<ms> (a test): each target upload takes that much longer, as on the PCs of #30 (about 27 ms each at
+   9x with the processor's enlarging, a Ryzen 5 5600X and a Ryzen 7 7800X3D) */
+static int surf_upload(Surf *s) {
+    static double slow = -1; if (slow < 0) { const char *e = getenv("PWR_VK_UPLOAD_SLOW_MS"); slow = e ? atof(e) : 0; }
+    double t = now_ms(); int r = surf_upload_(s);
+    if (slow > 0) { const struct timespec ts = { (time_t)(slow / 1e3), (long)((slow - (double)(time_t)(slow / 1e3) * 1e3) * 1e6) }; nanosleep(&ts, NULL); }
+    bs.surf_ms += now_ms() - t; bs.surfs++; return r;
+}
 static int surf_upload_(Surf *s) {
     uint32_t w = s->w, h = s->h, bpp = surf_bpp(s);
     if (vtrace) fprintf(stderr, "vk: upload %s %08x %ux%u fmt%d size %x (synced %d)\n", s->depth ? "depth" : "color", s->addr, w, h, s->fmt, surf_size(s), s->synced);
-    uint32_t S = (uint32_t)cur_scale, W = w * S;   /* higher internal resolution: each guest pixel fills S x S image pixels */
+    /* Higher internal resolution: each guest pixel fills S x S image pixels. They are uploaded at the guest's size into the
+       target's 1x image and the GPU stretches them (a nearest blit: the same pixels), as in Recomp Force. Copying each one
+       S x S times on the processor (as before, and still where the GPU can't blit the depth format) took 55 ms for two
+       targets at 9x on a Ryzen 5 5600X: the Tower of Hera's floor changes had reloaded the top screen's target every frame,
+       at 2-3 FPS (#30; pica_vk_dma). PWR_VK_CPU_UPSCALE=1: as before. */
+    const uint32_t FS = (uint32_t)cur_scale;
+    int gpu_scale = FS > 1 && (s->depth ? depth_blit : s->down.img != VK_NULL_HANDLE);
+    if (gpu_scale && s->depth && !s->down.img) {
+        if (!img_create(&s->down, w, h, depth_format, VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, ds_aspect)) to_general(cb_up, s->down.img, ds_aspect);
+        else { memset(&s->down, 0, sizeof s->down); gpu_scale = 0; }
+    }
+    { static int off_ = -1; if (off_ < 0) off_ = getenv("PWR_VK_CPU_UPSCALE") != NULL; if (off_) gpu_scale = 0; }   /* A/B */
+    VkImage to = gpu_scale ? s->down.img : s->im.img;
+    uint32_t S = gpu_scale ? 1 : FS, W = w * S;
     VkBuffer ub; VkDeviceSize off;
     uint8_t *d = up_alloc((VkDeviceSize)w * h * 4 * S * S, &ub, &off);
     if (!d) return -1;
@@ -515,7 +535,9 @@ static int surf_upload_(Surf *s) {
         for (uint32_t j = 0; j < S; j++) for (uint32_t i = 0; i < S; i++) memcpy(d + ((size_t)(y * S + j) * W + x * S + i) * 4, px, 4);
     }
     VkBufferImageCopy cp = { .bufferOffset = off, .imageSubresource = { s->depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .imageExtent = { W, h * S, 1 } };
-    vkCmdCopyBufferToImage(cb_up, ub, s->im.img, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
+    if (gpu_scale) barrier_all(cb_up, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);   /* (its 1x image's last use done) */
+    vkCmdCopyBufferToImage(cb_up, ub, to, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
     if (s->depth && has_stencil) {   /* stencil aspect: the top byte of D24S8 pixels, 0 for the other depth formats */
         VkBuffer sb; VkDeviceSize so;
         uint8_t *sd = up_alloc((VkDeviceSize)w * h * S * S, &sb, &so);
@@ -525,7 +547,14 @@ static int surf_upload_(Surf *s) {
             for (uint32_t j = 0; j < S; j++) memset(sd + (size_t)(y * S + j) * W + x * S, v, S);
         }
         VkBufferImageCopy sc = { .bufferOffset = so, .imageSubresource = { VK_IMAGE_ASPECT_STENCIL_BIT, 0, 0, 1 }, .imageExtent = { W, h * S, 1 } };
-        vkCmdCopyBufferToImage(cb_up, sb, s->im.img, VK_IMAGE_LAYOUT_GENERAL, 1, &sc);
+        vkCmdCopyBufferToImage(cb_up, sb, to, VK_IMAGE_LAYOUT_GENERAL, 1, &sc);
+    }
+    if (gpu_scale) {   /* the 1x image stretched into the target */
+        const VkImageAspectFlags asp = s->depth ? ds_aspect : VK_IMAGE_ASPECT_COLOR_BIT;
+        barrier_all(cb_up, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+        VkImageBlit b = { .srcSubresource = { asp, 0, 0, 1 }, .srcOffsets = { { 0, 0, 0 }, { (int32_t)w, (int32_t)h, 1 } },
+                          .dstSubresource = { asp, 0, 0, 1 }, .dstOffsets = { { 0, 0, 0 }, { (int32_t)(w * FS), (int32_t)(h * FS), 1 } } };
+        vkCmdBlitImage(cb_up, s->down.img, VK_IMAGE_LAYOUT_GENERAL, s->im.img, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_NEAREST);
     }
     s->hash = hash_note(s->addr, surf_size(s), &s->hgen); s->fill_lazy = 0; s->synced = 1; g_vk_uploads++;
     return 0;
@@ -667,7 +696,8 @@ int pica_vk_owed(void) { GL_FWD(pica_gl_owed()); return 0; }
 void pica_vk_ask_owed(void) { GL_FWD_VOID(pica_gl_ask_owed()); }
 int pica_vk_owed_asked(void) { GL_FWD(pica_gl_owed_asked()); return 0; }
 void pica_vk_ask_vblank(void) { GL_FWD_VOID(pica_gl_ask_vblank()); }
-/* the VBlank tick: the downloads whose batches have finished land; nothing waits for the GPU */
+static void aliases_land(void);
+/* the VBlank tick: the downloads whose batches have finished land; nothing waits for the GPU (but aliases_land) */
 void pica_vk_sync_ready(void) {
     GL_FWD_VOID(pica_gl_sync_ready());
     if (state != 1) return;
@@ -675,6 +705,7 @@ void pica_vk_sync_ready(void) {
         Surf *s = &surfs[i];
         if (s->wb_pending && (!sets[s->wb_set].in_flight || gx_fence_done(sets[s->wb_set].fence))) wb_complete(s);
     }
+    aliases_land();
 }
 void pica_vk_alias_discard(uint32_t start, uint32_t end);
 void pica_vk_discard_range(uint32_t start, uint32_t end) {   /* a fill over the whole target: its download is not needed */
@@ -783,9 +814,9 @@ static int tex_upload_(Tex *t) {
    the copied memory rows end up at the top of the texture's image rows), recorded after the draws so far. tex_get uses
    it while the texture's guest bytes still hold what that copy wrote. */
 static void seal(void);
-typedef struct { uint32_t addr, w, h, fmt, span, checked_list, hgen; uint64_t hash; int valid, deferred, opaque; uint32_t cw, ch, batch; Img im; } CopyAlias;
+typedef struct { uint32_t addr, w, h, fmt, span, checked_list, hgen; uint64_t hash; int valid, deferred, opaque; uint32_t cw, ch, batch; int set; Img im; } CopyAlias;
 /* deferred: its guest bytes are not written (only the image has the copy); cw x ch: the part written (a TextureCopy of a
-   target: its width, the first ch memory rows), batch: the batch holding the GPU work */
+   target: its width, the first ch memory rows), batch: the batch holding the GPU work, set: its batch set */
 #define MAX_ALIAS 8
 static CopyAlias aliases[MAX_ALIAS];
 static unsigned alias_seq;
@@ -800,6 +831,7 @@ static int aliases_touch(uint32_t start, uint32_t end) {
    size on the GPU, then tiled here. Waits for the GPU (rare: nothing reads these bytes in the usual frame). */
 static void alias_writeback(CopyAlias *a, int can_flush) {
     if (!a->deferred) return;
+    if (vtrace) fprintf(stderr, "vk: alias write-back %08x span %x (%ux%u)\n", a->addr, a->span, a->w, a->h);
     if (recording && a->batch == batch_no) {   /* its copy is in the batch being recorded */
         if (!can_flush) return;   /* inside a draw: left for later */
         pica_vk_flush();
@@ -853,6 +885,20 @@ static void alias_writeback(CopyAlias *a, int can_flush) {
 }
 static void aliases_writeback(uint32_t start, uint32_t end, int can_flush) {
     for (int i = 0; i < MAX_ALIAS; i++) { CopyAlias *a = &aliases[i]; if (a->valid && a->deferred && start < a->addr + a->span && a->addr < end) alias_writeback(a, can_flush); }
+}
+/* pica_vk_sync_ready (the VBlank tick, the GX worker idle): the aliases whose copies the GPU has finished get their guest
+   bytes, as a 3DS writes them at once. Left until something touched them, they could land long after the game had freed
+   and reused that memory: A Link Between Worlds' menus copy the view into two 256x512 textures (#9), and in the Tower of
+   Hera the next floor change put its pictures of the floors there; their DMA then wrote the stale menu pictures, 200 KB
+   each, over the game's objects: a TextureCopy of 0x91e291e2 bytes, a call through a zeroed table to address 0, frozen
+   (#30, from the menu and the trampoline here). Two copies a menu: the wait for the GPU (alias_writeback) is rare. */
+static void aliases_land(void) {
+    for (int i = 0; i < MAX_ALIAS; i++) {
+        CopyAlias *a = &aliases[i];
+        if (!a->valid || !a->deferred || (recording && a->batch == batch_no)) continue;
+        if (sets[a->set].in_flight && !gx_fence_done(sets[a->set].fence)) continue;   /* its copy not finished yet */
+        alias_writeback(a, 0);
+    }
 }
 /* gsp.c: a GX operation overwrites these bytes: the GPU-only textures wholly inside need never get their bytes */
 void pica_vk_alias_discard(uint32_t start, uint32_t end) {
@@ -916,10 +962,57 @@ int pica_vk_texture_copy(uint32_t in, uint32_t out, uint32_t size, uint32_t in_l
     barrier_all(cb_draw, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT);
     const int again = a->hgen && a->addr == out && a->span == span;   /* the same copy as last frame: its bytes' hash still holds */
     a->addr = out; a->w = W; a->h = H; a->fmt = (uint32_t)s->fmt; a->span = span; a->valid = 1;
-    a->deferred = 1; a->cw = s->w; a->ch = s->h; a->batch = batch_no;   /* guest bytes made from the image when needed */
+    a->deferred = 1; a->cw = s->w; a->ch = s->h; a->batch = batch_no; a->set = cur_set;   /* guest bytes made from the image soon after (aliases_land) */
+    if (vtrace) fprintf(stderr, "vk: alias %08x span %x from target %08x\n", out, span, in);
     if (again) bytes_changed(out, span, &a->hash, &a->hgen, "copy"); else a->hash = hash_note(out, span, &a->hgen);
     a->checked_list = list_no;
     return 1;
+}
+
+/* GX RequestDma of one color target's bytes onto another's of the same size and format: A Link Between Worlds' floor
+   changes in the Tower of Hera copy the picture of the floor left behind (a 240x400 RGB565 target in FCRAM, drawn once)
+   into the top screen's target in VRAM every frame and draw over it. Copied only by the processor, the picture was the
+   1x bytes (blocky, or black where they had not landed yet), and the top screen's target was made again from them every
+   frame: at 9x, 2-3 FPS on a Ryzen 5 5600X (#30). The images are copied here at the internal resolution; gsp.c
+   still copies the bytes, then pica_vk_dma_done notes them as the target's. The destination's download is dropped (its
+   bytes are overwritten). 1 when done here. PWR_VK_NO_GPUCOPY=1: the processor alone, as before. */
+static void surf_sync(Surf *t);
+static Surf *dma_dst;
+int pica_vk_dma(uint32_t in, uint32_t out, uint32_t size) {
+    static int off = -1; if (off < 0) off = getenv("PWR_VK_NO_GPUCOPY") != NULL;
+    dma_dst = NULL;
+    GL_FWD(0);
+    if (state != 1 || off || !size || (in < out + size && out < in + size)) return 0;
+    Surf *s = NULL, *d = NULL;
+    for (int i = 0; i < nsurf && !s; i++) if (!surfs[i].depth && !surfs[i].sub && surfs[i].addr == in && surf_size(&surfs[i]) == size) s = &surfs[i];
+    if (!s) return 0;
+    for (int i = 0; i < nsurf && !d; i++) if (!surfs[i].depth && !surfs[i].sub && surfs[i].addr == out && surfs[i].w == s->w && surfs[i].h == s->h && surfs[i].fmt == s->fmt) d = &surfs[i];
+    if (!d) return 0;
+    begin_batch();
+    surf_sync(s);   /* its own pending clear or guest upload goes first (cb_up) */
+    pica_vk_discard_range(out, out + size);
+    d->pending_clear = 0; d->fill_lazy = 0;   /* (overwritten as a whole) */
+    seal();   /* the draws recorded so far (both targets') reach cb_draw before the copy */
+    barrier_all(cb_draw, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+    const uint32_t S = (uint32_t)cur_scale;
+    VkImageCopy ic = { .srcSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .dstSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 }, .extent = { s->w * S, s->h * S, 1 } };
+    vkCmdCopyImage(cb_draw, s->im.img, VK_IMAGE_LAYOUT_GENERAL, d->im.img, VK_IMAGE_LAYOUT_GENERAL, 1, &ic);
+    barrier_all(cb_draw, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+    s->last_batch = d->last_batch = batch_no; d->shown = 0;
+    if (vtrace) fprintf(stderr, "vk: dma %08x -> %08x %ux%u fmt%d on the GPU\n", in, out, s->w, s->h, s->fmt);
+    { static int told; if (!told++) fprintf(stderr, "pica_vk: a target copied onto another by DMA (%08x -> %08x, %ux%u): its picture copied at the internal resolution\n", in, out, s->w, s->h); }
+    dma_dst = d;
+    return 1;
+}
+/* gsp.c, once the bytes are copied: they are the destination's own (no upload from them) */
+void pica_vk_dma_done(void) {
+    GL_FWD_VOID((void)0);
+    Surf *d = dma_dst; dma_dst = NULL;
+    if (state != 1 || !d) return;
+    d->hash = hash_note(d->addr, surf_size(d), &d->hgen); d->synced = 1;
 }
 
 /* The outputs of scaled (downscaling) DisplayTransfers: Samus Returns' bloom and light-shaft chains (bloom_scale). Both
@@ -973,7 +1066,7 @@ int pica_vk_transfer_gpu(uint32_t in, uint32_t out, uint32_t in_dim, uint32_t ou
     barrier_all(cb_draw, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT);
     const int again = a->hgen && a->addr == out && a->span == ow * oh * 4;   /* (as in pica_vk_texture_copy) */
     a->addr = out; a->w = ow; a->h = oh; a->fmt = 0; a->span = ow * oh * 4; a->valid = 1;
-    a->deferred = 1; a->cw = ow; a->ch = oh; a->batch = batch_no;
+    a->deferred = 1; a->cw = ow; a->ch = oh; a->batch = batch_no; a->set = cur_set;
     if (again) bytes_changed(out, a->span, &a->hash, &a->hgen, "copy"); else a->hash = hash_note(out, a->span, &a->hgen);
     a->checked_list = list_no;
     bloom_out_note(out, flags);

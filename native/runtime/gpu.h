@@ -38,6 +38,8 @@ int  pica_vk_display_transfer(uint32_t in, uint32_t out, uint32_t in_dim, uint32
                                                            internal-resolution image of a display target for video.c */
 int  pica_vk_texture_copy(uint32_t in, uint32_t out, uint32_t size, uint32_t in_line, uint32_t out_line);   /* 1: done on the GPU */
 int  pica_vk_transfer_gpu(uint32_t in, uint32_t out, uint32_t in_dim, uint32_t out_dim, uint32_t flags);     /* 1: done on the GPU */
+int  pica_vk_dma(uint32_t in, uint32_t out, uint32_t size);   /* gsp.c's RequestDma of a target onto another: 1 when its images are copied */
+void pica_vk_dma_done(void);                                  /* then, after the bytes are copied */
 void pica_vk_sync_ready(void);
 void pica_vk_issue_owed(void);   /* (OpenGL: read-backs put off, pica_gl.c) */
 int pica_vk_owed(void);

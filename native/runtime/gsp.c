@@ -719,7 +719,13 @@ static void gx_exec(const uint32_t *w_in, uint8_t *snap, int irqs[2]) {
     k_ev(0x10, w[0] & 0xff, w[2]);
     int irq = -1, irq2 = -1;
     switch (w[0] & 0xff) {
-    case 0x00: pica_vk_sync_range(w[1], w[1] + w[3]); pica_vk_sync_range(w[2], w[2] + w[3]); memcpy(g_mem + w[2], g_mem + w[1], w[3]); rt_mem_written(w[2], w[2] + w[3]); pica_vk_scanout_invalidate(w[2], w[2] + w[3]); irq = GSP_IRQ_DMA; break;   /* RequestDma */
+    case 0x00: {   /* RequestDma: a render target's bytes onto another's are copied by the GPU too (pica_vk_dma, #30) */
+        const int gpu = pica_vk_dma(w[1], w[2], w[3]);
+        pica_vk_sync_range(w[1], w[1] + w[3]); pica_vk_sync_range(w[2], w[2] + w[3]);
+        memcpy(g_mem + w[2], g_mem + w[1], w[3]); rt_mem_written(w[2], w[2] + w[3]);
+        if (gpu) pica_vk_dma_done();
+        pica_vk_scanout_invalidate(w[2], w[2] + w[3]); irq = GSP_IRQ_DMA; break;
+    }
     case 0x01: {                                                                                  /* ProcessCommandList */
         static int ll = -1; if (ll < 0) ll = getenv("PWR_PICA_LISTLOG") != NULL;
         uint64_t h0 = 0, h1 = 0;   /* PWR_PICA_LISTLOG: did the game write into the list while it ran? */

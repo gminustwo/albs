@@ -1778,6 +1778,7 @@ static int combo_event(const SDL_Event *e) {   /* 1: a combo went off, the event
    sleft sright sup sdown the left stick pushed all the way): the pad's own events and state, for testing without one
    (the combos, 2026-11-14; the stick, 2026-11-17) */
 static double now_s(void);
+static void pad_open(int idx);
 static void test_pad_frame(void) {
 #if SDL_VERSION_ATLEAST(2, 24, 0)
     static int state = -1; static SDL_Joystick *joy_t; static const char *script; static double t0; static unsigned held;
@@ -1795,6 +1796,7 @@ static void test_pad_frame(void) {
         t0 = now_s(); state = 1;
     }
     if (state != 1) return;
+    if (!gc) for (int i = 0; i < SDL_NumJoysticks(); i++) pad_open(i);   /* (its event's index can be another's by now, where real devices come and go) */
     static const char *const names[] = { "a", "b", "x", "y", "back", "guide", "start", "l3", "r3", "lb", "rb", "up", "down", "left", "right" };
     static const char *const sticks[] = { "sright", "sleft", "sup", "sdown" };   /* (bits 26-29) */
     static const char *const rsticks[] = { "rright", "rleft", "rup", "rdown" };  /* the right stick (bits 16-19) */

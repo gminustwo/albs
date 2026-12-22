@@ -232,7 +232,7 @@ void pica_neighbour_depth(float range[2]) {
         const uint32_t a = pa_to_va(((b200 & 0x1fffffffu) << 3) + off);
         if (a && albw_neighbour_draw(a)) va = a;
     }
-    const int trees = va && albw_neighbour_draw(va) == 2;   /* (a tree by the border leans over it) */
+    const int kind = va ? albw_neighbour_draw(va) : 0, trees = kind == 2;   /* (a tree by the border leans over it) */
     static const uint16_t treg[3] = { 0x085, 0x095, 0x09D };
     for (int u = 0; u < 3 && !va; u++) if (regs[0x080] >> u & 1) { const uint32_t a = pa_to_va(regs[treg[u]] << 3); if (a && albw_neighbour_draw(a)) va = a; }
     {   /* PWR_ALBW_NEIGHBOUR_DRAWLOG=1: each second, the draws from the block by their depth test (a test) */
@@ -247,7 +247,9 @@ void pica_neighbour_depth(float range[2]) {
     }
     if (!va || !(regs[0x107] & 1)) return;
     static float push = -1.f; if (push < 0.f) { const char *e = getenv("PWR_ALBW_NEIGHBOUR_PUSH"); push = e ? (float)atof(e) : .25f; }
-    const float by = trees ? .004f : push;   /* trees: where they stand, but for a hair (the game's own tree may stand at the very same place: the two showed in stripes) */
+    static float far_push = -1.f; if (far_push < 0.f) { const char *e = getenv("PWR_ALBW_NEIGHBOUR_FAR"); far_push = e ? (float)atof(e) : .8f; }
+    const int deep = kind == 3 || albw_neighbour_draw(va) == 3;   /* (behind Death Mountain's canyon, still before the sky) */
+    const float by = deep ? far_push : trees ? .004f : push;   /* trees: where they stand, but for a hair (the game's own tree may stand at the very same place: the two showed in stripes) */
     const uint32_t fn = regs[0x107] >> 4 & 7;
     if (fn == 6 || fn == 7) range[1] = 1.f - by;   /* greater: the far end is 0 */
     else if (fn == 4 || fn == 5) range[0] = by;    /* less: the far end is 1 */

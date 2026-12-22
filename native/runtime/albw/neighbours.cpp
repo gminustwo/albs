@@ -54,6 +54,7 @@ uint32_t k_region_state(uint32_t addr);
 void k_add_region(uint32_t base, uint32_t size, uint32_t perm, uint32_t state);
 int k_region_list(uint32_t* base, uint32_t* size, uint32_t* state, int max);
 unsigned albw_state_loads(void);   // state.c
+void k_frame_thread_note(void);    // kernel.c
 void albw_coop_frame(CPU* c);   // coop.cpp
 float pica_fade(void);             // pica.c: how far the game has faded the top screen to black
 unsigned albw_world_camera(float out[6]);   // screen.cpp: the world camera's place and the way back from what it looks at
@@ -925,6 +926,7 @@ std::atomic<bool> deep{false};
 
 void FrameHook(CPU* c) {
     frame_no++;
+    k_frame_thread_note();   // (kernel.c: the log's late frames)
     albw_coop_frame(c);   // (coop.cpp: the other players' swords and shields go before their area does)
     static const bool off = [] { const char* e = std::getenv("PWR_ALBW_NEIGHBOURS"); return e && *e == '0'; }();
     if (dbg < 0) dbg = std::getenv("PWR_ALBW_NEIGHBOUR_LOG") != nullptr;

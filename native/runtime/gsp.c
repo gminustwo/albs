@@ -1120,8 +1120,18 @@ void gsp_handle(KThread *t, uint32_t *cmd, KObject *s) {
                    PWR_GX_WAIT_HOLDS=1: the token kept, as before. */
                 static int holds = -1; if (holds < 0) holds = getenv("PWR_GX_WAIT_HOLDS") != NULL;
                 irq_hold++;
-                if (here) gx_inline();
                 int outside = 0;
+                if (here) {
+                    /* Run here, the commands kept the run token too: A Link Between Worlds' GSP interrupt thread drew the
+                       frame's small lists and copies with it, and the game's own thread stood still ~1.5 ms a frame on a
+                       PC. gx_busy keeps every other GX command behind these, as in the wait below. */
+                    if (!holds && k_current_index() >= 0) {
+                        outside = 1;
+                        gx_busy = 1;   /* (before G is let go: another trigger must not run commands too) */
+                        pthread_mutex_unlock(&G); k_wait_outside_begin("running small GX commands itself"); g_lock();
+                    }
+                    gx_inline();
+                }
                 const uint64_t own0 = !here && frame_thread_here() ? gxs_now() : 0;
                 const int was_at = own0 ? k_frame_at_set(K_AT_GX) : 0;
                 for (int tries = 0; !here && tries < 400; tries++) {   /* at most ~2 s */

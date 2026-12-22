@@ -131,6 +131,16 @@ int GlyphIndex(const Font& f, uint32_t code) {
     return -1;
 }
 
+// a character's glyph in `font` (lock), looked up once: each look walks the font's tables, asking the system at every step
+// whether the memory is there, and each frame looks up the same few characters (more than half of the main thread's time
+// on Windows, 2026-12-22). Scan empties it when it finds another font, the frame function when the font is gone.
+std::map<uint32_t, int> glyph_of;   // (lock)
+int GlyphOfFont(uint32_t code) {
+    const auto it = glyph_of.find(code);
+    if (it != glyph_of.end()) return it->second;
+    return glyph_of[code] = GlyphIndex(font, code);
+}
+
 // a glyph's cell (geometry only); not ok outside the font's first sheet (the one drawn into)
 Rect CellOf(const Font& f, int glyph) {
     Rect r;
@@ -185,8 +195,13 @@ bool ReadFont(uint32_t a, Font& out) {
 }
 
 void Scan() {
-    Font f{};
+    Font f{}, had{};
     bool any = false;
+    {   // the font it has, still there: no need to look through the whole heap
+        std::lock_guard<std::mutex> g(lock);
+        if (have_font) { had = font; any = true; }
+    }
+    if (any) any = ReadFont(had.a, f);
     for (uint32_t chunk = 0x14000000u; chunk < 0x1C000000u && !any; chunk += 0x10000u) {   // (the 128 MB linear heap)
         if (!Used(chunk)) continue;
         const uint32_t end = chunk + 0x10000u - 4;
@@ -197,6 +212,7 @@ void Scan() {
         }
     }
     std::lock_guard<std::mutex> g(lock);
+    if (!any || !have_font || f.a != font.a || f.cmap != font.cmap || f.sheets != font.sheets) glyph_of.clear();
     have_font = any;
     if (any) font = f;
 }
@@ -601,11 +617,11 @@ extern "C" void albw_font_glyphs_frame(void) {
     const int* keys = input_key_binds();
     std::lock_guard<std::mutex> g(lock);
     Plan p;
-    if (have_font && std::memcmp(g_mem + font.a, "CFN", 3) && std::memcmp(g_mem + font.a, "FFNT", 4)) have_font = false;   // (gone)
+    if (have_font && std::memcmp(g_mem + font.a, "CFN", 3) && std::memcmp(g_mem + font.a, "FFNT", 4)) { have_font = false; glyph_of.clear(); }   // (gone)
     if (have_font) {
         p.ok = true;
         p.sw = font.sw; p.sh = font.sh;
-        for (int i = 0; i < 4; i++) p.cell[i] = CellOf(font, GlyphIndex(font, 0xE000u + static_cast<uint32_t>(i)));
+        for (int i = 0; i < 4; i++) p.cell[i] = CellOf(font, GlyphOfFont(0xE000u + static_cast<uint32_t>(i)));
         for (int i = 0; i < 4; i++) {
             p.ok &= p.cell[i].ok;
             int kind = 0;
@@ -620,14 +636,14 @@ extern "C" void albw_font_glyphs_frame(void) {
                 const char c = key == ' ' ? ' ' : key >= '0' && key <= '9' ? static_cast<char>(key) : key >= 'a' && key <= 'z' ? static_cast<char>(key - 'a' + 'A') : 0;
                 if (c == ' ') kind = 0x100 + ' ';
                 else if (c) {
-                    p.key[i][0] = CellOf(font, GlyphIndex(font, static_cast<uint32_t>(c)));
+                    p.key[i][0] = CellOf(font, GlyphOfFont(static_cast<uint32_t>(c)));
                     if (p.key[i][0].ok) kind = 0x100 + c;
                 }
             }
             p.kind[i] = kind;
         }
         for (int i = 4; i < kCells; i++) {   // L and R: the name of the button each is bound to, or its symbol
-            p.cell[i] = CellOf(font, GlyphIndex(font, 0xE000u + static_cast<uint32_t>(i)));
+            p.cell[i] = CellOf(font, GlyphOfFont(0xE000u + static_cast<uint32_t>(i)));
             char text[3] = {};
             unsigned symbol = 0;
             int kind = 0;
@@ -637,7 +653,7 @@ extern "C" void albw_font_glyphs_frame(void) {
                     const int n = static_cast<int>(std::strlen(text));
                     bool all = n > 0 && n <= 2;
                     for (int c = 0; c < n && all; c++) {
-                        p.key[i][c] = CellOf(font, GlyphIndex(font, static_cast<uint32_t>(static_cast<unsigned char>(text[c]))));
+                        p.key[i][c] = CellOf(font, GlyphOfFont(static_cast<uint32_t>(static_cast<unsigned char>(text[c]))));
                         all = p.key[i][c].ok;
                     }
                     if (all) kind = 0x300 + n;

@@ -96,10 +96,16 @@ inline std::atomic<bool> show_hud{true};
 inline std::atomic<float> hearts_size{.7f};
 /// The HUD's pieces in play and where each goes (the HUD tab's grid; albw/screen.cpp, pica_sw.c): HudPiece order, a
 /// HudPlace each.
-enum HudPiece : int { HudHearts, HudRupees, HudItems, HudCounters, HudPieces };
+enum HudPiece : int { HudHearts, HudRupees, HudItems, HudCounters, HudMap, HudPieces };
 enum HudPlace : int { HudHidden = -1, HudTopLeft, HudTopMiddle, HudTopRight, HudBottomLeft, HudBottomMiddle,
                       HudBottomRight /* the action prompt's alone */ };
-inline std::atomic<int> hud_place[HudPieces] = {HudTopLeft, HudBottomLeft, HudTopRight, HudTopMiddle};
+inline std::atomic<int> hud_place[HudPieces] = {HudTopLeft, HudBottomLeft, HudTopRight, HudTopMiddle, HudTopRight};
+/// The minimap in play (#35): the touch screen's map, small, in its place (HudMap); its size (of the touch screen's) and
+/// how solid its ground is.
+inline std::atomic<bool> corner_map{false};
+inline std::atomic<float> corner_map_size{.4f}, corner_map_opacity{.7f};
+/// The game stopped while the map is pulled up over the view, as it is while Items or Gear is open (#36).
+inline std::atomic<bool> map_pauses{true};
 
 /// Link's tunics' and their caps' colors (the green, the blue, the red one): 0 the game's own, else 0x1RRGGBB (albw/tunic_colors.h;
 /// native/runtime/albw/tunic_colors.cpp colors the cloth).

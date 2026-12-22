@@ -581,7 +581,7 @@ static void hud_depth_reset(void) {
 static int overlay_card_drawing;   /* the cards are the port's own, never left out */
 /* The course's HUD from the touch screen on the top screen (hud_replay): its draws looked at first (hud_classify: each
    one's box, nothing drawn), then drawn by group, each group placed on its own. */
-enum { HUD_NONE = -1, HUD_RING, HUD_NAME, HUD_MEDALS, HUD_LIVES, HUD_GROUPS };
+enum { HUD_NONE = -1, HUD_RING, HUD_NAME, HUD_MEDALS, HUD_LIVES, HUD_MAP, HUD_GROUPS };   /* (here: the rupees, the X and Y slots, -, the minimap) */
 #define HUD_MAX_DRAWS 256
 static int hud_classify, hud_placing, hud_draw;   /* the passes; the draw being replayed (its index) */
 /* pica_sw.c: the placing pass's draws (each in a group, every vertex in front: hud_classify's boxes) need no shading on
@@ -591,6 +591,8 @@ static float hud_box[HUD_MAX_DRAWS][4]; static signed char hud_group[HUD_MAX_DRA
 static uint32_t hud_key[HUD_MAX_DRAWS];   /* each draw's texture key (tex_key: screen.cpp's groups go by it) */
 static uint32_t hud_tex[HUD_MAX_DRAWS], hud_cb[HUD_MAX_DRAWS], hud_dim[HUD_MAX_DRAWS], hud_fmt[HUD_MAX_DRAWS];   /* (PWR_ALBW_HUDLOG=2: each draw's texture, 0x085, and color buffer as
                                                                     its lists set it, 0x11D) */
+static uint32_t hud_scis[HUD_MAX_DRAWS][3], hud_blend[HUD_MAX_DRAWS];   /* each draw's scissor as its lists set it (0x065 to 0x067), its blending (0x101) */
+static signed char hud_ground[HUD_MAX_DRAWS]; static float hud_window[4];   /* the minimap's ground (screen.cpp albw_hud_map), drawn see-through and cut to its window (clip units) */
 static float hud_place[HUD_GROUPS][4];   /* each group's scale (across, along) and offset (x0, y0), as ov_sx, ov_sy, ov_x0, ov_y0 */
 static int hud_shown;   /* the game's last frame had it (frame interpolation's pictures do as it did: pica_overlay_hud_shown) */
 int pica_overlay_hud_shown(void) { return hud_shown; }
@@ -985,7 +987,8 @@ static void hud_run(int classify) {
         if (id == 0x067) { L067 = (L067 & ~M) | (w->value & M); continue; }
         if (id == 0x22E || id == 0x22F) {
             hud_draw++;
-            if (classify && hud_draw < HUD_MAX_DRAWS) { hud_tex[hud_draw] = regs[0x085]; hud_cb[hud_draw] = L11D; hud_dim[hud_draw] = regs[0x082]; hud_fmt[hud_draw] = regs[0x08E] & 15; hud_key[hud_draw] = tex_key(); }
+            if (classify && hud_draw < HUD_MAX_DRAWS) { hud_tex[hud_draw] = regs[0x085]; hud_cb[hud_draw] = L11D; hud_dim[hud_draw] = regs[0x082]; hud_fmt[hud_draw] = regs[0x08E] & 15; hud_key[hud_draw] = tex_key();
+                hud_scis[hud_draw][0] = L065; hud_scis[hud_draw][1] = L066; hud_scis[hud_draw][2] = L067; hud_blend[hud_draw] = regs[0x101]; }
             /* (a draw in no group is not started: nothing of it shaded) */
             if (!classify && (hud_draw >= HUD_MAX_DRAWS || hud_group[hud_draw] == HUD_NONE)) continue;
             if (!classify) {   /* its group's place */
@@ -1001,6 +1004,20 @@ static void hud_run(int classify) {
             /* (its depth test and writes as its lists set them, against a depth buffer cleared first: hud_depth_reset) */
             static int no_depth = -1; if (no_depth < 0) no_depth = getenv("PWR_ALBW_HUD_NO_DEPTH") != NULL;   /* (=1: off, the old way; a test) */
             if (!classify && no_depth) write_reg(0x107, regs[0x107] & ~0x1001u, 0xf);
+            if (!classify && hud_ground[hud_draw]) {   /* the minimap's ground: by the blend constant's alpha, in its window */
+                extern float albw_hud_map_opacity(void);
+                const uint32_t bl = regs[0x101], kc = regs[0x103];
+                const int wx0 = (int)lroundf((hud_window[0] + 1.f) * 120.f), wx1 = (int)lroundf((hud_window[1] + 1.f) * 120.f) - 1;
+                const int wy0 = (int)lroundf((hud_window[2] + 1.f) * 160.f), wy1 = (int)lroundf((hud_window[3] + 1.f) * 160.f) - 1;
+                write_reg(0x065, 3, 0xf);
+                write_reg(0x066, overlay_reg(0x066, (uint32_t)wy0 << 16 | (uint32_t)wx0), 0xf);
+                write_reg(0x067, overlay_reg(0x067, (uint32_t)wy1 << 16 | (uint32_t)wx1), 0xf);
+                write_reg(0x101, 0x76DC0000u, 0xf);
+                write_reg(0x103, (uint32_t)lroundf(albw_hud_map_opacity() * 255.f) << 24, 0xf);
+                write_reg(id, w->value, m);
+                write_reg(0x101, bl, 0xf); write_reg(0x103, kc, 0xf);
+                continue;
+            }
         }
         write_reg(id, w->value, m);
     }
@@ -1037,11 +1054,15 @@ static int hud_replay(void) {
         if (hud_boxed[i]) {   /* (the game's groups: screen.cpp) */
             extern int albw_hud_group(uint32_t key, const float box[4]);
             const int whole = b[0] <= -.97f && b[1] >= .97f && b[2] <= -.97f && b[3] >= .97f;
-            g = whole ? HUD_NONE : albw_hud_group(hud_key[i], b);
+            extern int albw_hud_map(int draw, uint32_t key, const float box[4], const uint32_t scissor[3], float window[4]);
+            const int map = albw_hud_map(i, hud_key[i], b, hud_scis[i], hud_window);
+            hud_ground[i] = map == 1;
+            g = map ? HUD_MAP : whole ? HUD_NONE : albw_hud_group(hud_key[i], b);
             if (g < 0 || g >= HUD_GROUPS) g = HUD_NONE;
         }
         hud_group[i] = (signed char)g;
-        if (g != HUD_NONE) {
+        if (g == HUD_MAP) memcpy(gb[g], hud_window, sizeof hud_window);   /* (its window, whatever its draws reach) */
+        else if (g != HUD_NONE) {
             if (b[0] < gb[g][0]) gb[g][0] = b[0]; if (b[1] > gb[g][1]) gb[g][1] = b[1];
             if (b[2] < gb[g][2]) gb[g][2] = b[2]; if (b[3] > gb[g][3]) gb[g][3] = b[3];
         }
@@ -1067,7 +1088,7 @@ static int hud_replay(void) {
                 for (int i = 0; i < n; i++) {
                     const float *b = hud_box[i];
                     if (!hud_boxed[i]) { fprintf(stderr, "  draw %d: no box (a vertex at w <= 0, or none), tex %08x cb %08x\n", i, hud_tex[i] << 3, hud_cb[i] << 3); continue; }
-                    fprintf(stderr, "  draw %d: x %.3f..%.3f y %.3f..%.3f tex %08x cb %08x -> %s\n", i, b[0], b[1], b[2], b[3], hud_tex[i] << 3, hud_cb[i] << 3, hud_group[i] == HUD_RING ? "ring" : hud_group[i] == HUD_NONE ? "none" : "other");
+                    fprintf(stderr, "  draw %d: x %.3f..%.3f y %.3f..%.3f key %08x scissor %u %08x %08x blend %08x tex %08x cb %08x -> %s\n", i, b[0], b[1], b[2], b[3], hud_key[i], hud_scis[i][0], hud_scis[i][1], hud_scis[i][2], hud_blend[i], hud_tex[i] << 3, hud_cb[i] << 3, hud_group[i] == HUD_RING ? "ring" : hud_group[i] == HUD_NONE ? "none" : "other");
                 }
                 strcpy(last, cur);
             }
@@ -1097,7 +1118,7 @@ static int hud_replay(void) {
         if (told < 8 || (every && look)) {
             told++;
             fprintf(stderr, "hud: timer x %.3f..%.3f y %.3f..%.3f; %d draws;", tb[0], tb[1], tb[2], tb[3], n);
-            static const char *const name[HUD_GROUPS] = { "ring", "name", "medals", "lives" };
+            static const char *const name[HUD_GROUPS] = { "ring", "name", "medals", "lives", "map" };
             for (int g = 0; g < HUD_GROUPS; g++) fprintf(stderr, " %s x %.2f..%.2f y %.2f..%.2f scale %.3f %.3f at %.1f %.1f;", name[g], gb[g][0], gb[g][1], gb[g][2], gb[g][3],
                                                        hud_place[g][0], hud_place[g][1], hud_place[g][2], hud_place[g][3]);
             fputc('\n', stderr);

@@ -160,6 +160,7 @@ it plays by **LAN or address** only.
 | The touch screen over the view (the map, its pins): show, put away | Back (View, Share, -); Back or B | M; M or Space |
 | Its pointer; touch | Right stick (with the map up, either stick); L3 (with the map up, A) | the mouse |
 | With the touch screen up: Gear, Items | LB, RB | Q, E |
+| Minimap on / off | (yours to set) | H |
 | Settings | Back + Start | F1 |
 | Save state / load state | Back + RB / Back + LB | F5 / F8 |
 | Fast-forward (held, up to 3x) | Right stick click | G |
@@ -203,7 +204,9 @@ The settings menu (F1, Back + Start) has these tabs:
   hearts and the energy gauge, the rupees, the equipped items (the touch screen's X and Y slots,
   with their buttons' symbols) and the game's counters, each at a corner, the middle of the top or
   bottom edge, or hidden (pieces in one place stack from the edge; the lower right stays the
-  action prompt's); the hearts' size; the HUD within the middle 16:9 on ultrawide screens; the
+  action prompt's); a see-through **minimap** (off by default: the touch screen's map, small, under
+  the equipped items or wherever you put it; its size and opacity); whether the game **pauses while
+  the map is up** (on by default, not in online co-op); the hearts' size; the HUD within the middle 16:9 on ultrawide screens; the
   size of the touch-screen menus drawn over the game, how much the picture behind the file
   select's menus is darkened and how dark the card under the title's "Press A" is (menus in play
   leave the game as it is).

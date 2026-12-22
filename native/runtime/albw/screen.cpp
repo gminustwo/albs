@@ -21,8 +21,10 @@
 #include "albw/presentation.h"
 #include "albw/cheats.h"
 #include "cpu.h"
+#include "coop_net.h"
 
 extern "C" int albw_overlay_visible(void);   // overlay_host.cpp
+extern "C" void albw_minimap_switch(void);   // overlay_host.cpp: the minimap on or off, the setting saved
 extern "C" void input_sticks(int* lx, int* ly, int* rx, int* ry);   // input.c: the pad's sticks (-32768..32767, up +)
 extern "C" unsigned albw_state_loads(void);   // state.c: the save states loaded so far
 extern "C" uint32_t k_region_state(uint32_t addr);   // kernel.c: 0 outside the game's memory
@@ -1144,6 +1146,47 @@ constexpr Slot kSlots[3] = {{289.f, 72.f, 36.f}, {289.f, 137.f, 36.f}, {299.f, 1
 constexpr float kSlotScale = .6f;   // a slot's size on the top screen: 60% of the touch screen's (the X ring ~30 pixels)
 constexpr float kBadgeOver = 8.f;   // how far a slot's button badge stands above its ring (touch-screen pixels, its shadow too)
 }
+// The minimap (#35): of the touch screen's draws, the map's own. 1: its ground (drawn see-through and cut to the map's
+// window), 2: what lies on it, 0: neither. The overworld's map is the draw under a scissor (the map's window) that covers
+// it, then the frame's edges under the same scissor; the marks on it (Link, the cross, pins, weathervanes) come after it
+// uncut, each within the window. A dungeon's: the paper, its rooms, then the marks, none of them cut; its window is the
+// rooms' own square. Not Irene's weathervane map. The window in clip units (x up, y from the right).
+extern "C" int albw_hud_map(int draw, uint32_t key, const float b[4], const uint32_t scissor[3], float window[4]) {
+    static bool on, ground;
+    static int last = 1 << 30;
+    static bool dungeon;
+    if (draw <= last) {   // (a frame's first)
+        on = P::corner_map.load(std::memory_order_relaxed) && PieceAt(P::HudMap) >= 0 && FrameKind() == FramePlay && !WarpMap();
+        ground = false;
+        std::lock_guard<std::mutex> g(keys_lock);
+        dungeon = HasKey(kDungeonMap);
+        if (HasKey(kItemPlate) || HasKey(kXYFrame) || HasKey(kGearWood)) on = false;   // (Items or Gear coming in)
+    }
+    last = draw;
+    if (!on) return 0;
+    if (dungeon) {
+        if (key == kDungeonMap) {
+            window[0] = -.658f; window[1] = .842f; window[2] = -.563f; window[3] = .563f;
+            ground = true;
+            return 1;
+        }
+    } else if ((scissor[0] & 3) == 3) {
+        const int x0 = scissor[1] & 0x3ff, y0 = scissor[1] >> 16 & 0x3ff, x1 = scissor[2] & 0x3ff, y1 = scissor[2] >> 16 & 0x3ff;
+        if (x1 - x0 < 228 && y1 - y0 < 304) {
+            const float w[4] = {x0 / 120.f - 1.f, (x1 + 1) / 120.f - 1.f, y0 / 160.f - 1.f, (y1 + 1) / 160.f - 1.f};
+            if (!ground && b[0] <= w[0] && b[1] >= w[1] && b[2] <= w[2] && b[3] >= w[3]) {
+                std::memcpy(window, w, sizeof w);
+                ground = true;
+                return 1;
+            }
+            return ground && std::find(std::begin(kPlayKeys), std::end(kPlayKeys), key) != std::end(kPlayKeys) ? 2 : 0;
+        }
+    }
+    constexpr float past = 8.f / 120.f;   // (a mark at the map's edge: half of it)
+    if (!ground || IsFont(key) || std::find(std::begin(kPlayKeys), std::end(kPlayKeys), key) != std::end(kPlayKeys)) return 0;
+    return b[0] >= window[0] - past && b[1] <= window[1] + past && b[2] >= window[2] - past && b[3] <= window[3] + past ? 2 : 0;
+}
+extern "C" float albw_hud_map_opacity(void) { return std::clamp(P::corner_map_opacity.load(std::memory_order_relaxed), .2f, 1.f); }
 extern "C" int albw_hud_group(uint32_t key, const float b[4]) {
     if ((key == kRupeeIcon || IsFont(key)) && b[0] > .7f && b[3] < -.55f) return PieceAt(P::HudRupees) < 0 ? -1 : 0;
     if (PieceAt(P::HudItems) < 0) return -1;
@@ -1162,6 +1205,7 @@ extern "C" int albw_hud_group(uint32_t key, const float b[4]) {
 }
 // ...its scale of its own (0: the reference's height, the rupees')
 extern "C" float albw_hud_group_scale(int group) {
+    if (group == 4) return std::clamp(P::corner_map_size.load(std::memory_order_relaxed), .25f, .8f);   // (the minimap)
     return group >= 1 && group <= 2 ? kSlotScale : 0.f;
 }
 // ...and where it goes: its bottom edge (clip x) and right edge (clip y, from the right) in the top screen, at its
@@ -1202,6 +1246,11 @@ extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy
         albw_hud_note(P::HudItems, row);
         return;
     }
+    if (group == 4) {   // the minimap: by default under the equipped items
+        PlaceBox(P::HudMap, wy, h, dx0, dy0);
+        albw_hud_note(P::HudMap, h);
+        return;
+    }
     PlaceBox(P::HudRupees, wy, h, dx0, dy0);
     albw_hud_note(P::HudRupees, h);
 }
@@ -1217,7 +1266,7 @@ extern "C" void albw_hud_anchor(int group, const float ref[4], float h, float wy
 //   moves the pointer and ZR touches.
 // The mouse touches either directly (video.c, albw_panel_touch).
 namespace {
-constexpr uint32_t kA = 1u << 0, kB = 1u << 1, kSelect = 1u << 2, kStart = 1u << 3, kZL = 1u << 14, kZR = 1u << 15, kGear = 1u << 13;   // (Gear: input.c's B_GEAR)
+constexpr uint32_t kA = 1u << 0, kB = 1u << 1, kSelect = 1u << 2, kStart = 1u << 3, kZL = 1u << 14, kZR = 1u << 15, kGear = 1u << 13, kMinimap = 1u << 12;   // (input.c's B_GEAR, B_MINIMAP)
 constexpr uint32_t kChord = 0xF0Fu;   // A, B, Select, Start, R, L, X, Y: a button pressed with ZL (Back) makes it a chord
 constexpr uint32_t kDpad = 0xF0u, kCircle = 0xF0000000u;
 // video.c: one of the port's gamepad combos went off (Back + RB, Back + LB, Back + Start). Its last button never reaches
@@ -1235,9 +1284,15 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
     last = now;
     const uint32_t b = *buttons;
     const bool zl = (b & kZL) != 0, back = (b & kB) != 0, gear = (b & kGear) != 0;
-    *buttons &= ~(kZL | kZR | kGear);   // (the game, made for the 3DS of 2011, has no ZL or ZR; Gear is the port's)
+    *buttons &= ~(kZL | kZR | kGear | kMinimap);   // (the game, made for the 3DS of 2011, has no ZL or ZR; Gear and the minimap are the port's)
     const Frame kind = FrameKind();
     const bool original = P::original.load(std::memory_order_relaxed), settings = albw_overlay_visible() != 0;
+    static bool minimap_was = true;
+    const bool minimap = (b & kMinimap) != 0;
+    if (minimap && !minimap_was && kind == FramePlay && !original && !settings) {
+        albw_minimap_switch();
+    }
+    minimap_was = minimap;
     // ZL (the pad's Back) acts as it is let go, unless another button came with it: Back + RB and Back + LB save and load
     // states, Back + Start opens the settings, and none of them pulls the map up
     if (zl && !zl_was) zl_chord = false;
@@ -1362,6 +1417,54 @@ extern "C" int albw_injected_touch(uint32_t* buttons, int* x, int* y) {
         return 1;
     }
     return 0;
+}
+
+// ---- the map up: the game stopped, as while Items or Gear is open (#36) ----
+// The game stops play with its world's node in the task tree: of the node's word at +0x44, bit 0 leaves its own update out
+// and bit 1 its children's (Items and the pause set both and clear them as they close; the map lives elsewhere, and goes on). The
+// same two bits are set here as the tree's walk comes to that node, with a bit of the port's beside them (the walk looks at
+// those two alone), so a stop of ours is known for one after a save state too, whatever was up as it was made. Not in an online
+// room (the others play on). A touch on the touch screen's row of buttons or its slots (Gear, Items, the bell: each the
+// game's own, some answered by the world) lets it go first.
+namespace {
+const GameAddr kWalk{0x00490BD8u}, kWorldUpdate{0x001E30D0u};
+constexpr uint32_t kStopped = 3u, kOurs = 1u << 30;
+uint32_t world_node;                        // (the game's thread: the hooks')
+std::atomic<double> stop_not_until{0.0};    // (a touch lets it go for so long)
+bool StopWanted() {
+    if (!P::map_pauses.load(std::memory_order_relaxed) || !MapPanelShown() || P::original.load(std::memory_order_relaxed)) return false;
+    if (Seconds() < stop_not_until.load(std::memory_order_relaxed) || WarpMap() || Dimmed()) return false;
+    return !CoopNet::Active() || CoopNet::GetStatus().phase != CoopNet::InRoom;
+}
+void WorldUpdateHook(CPU* c) { world_node = c->r[5]; }   // (called from the walk: r5 the node)
+void WalkHook(CPU* c) {
+    const uint32_t node = c->r[0], flags = rd32(node + 0x44);
+    if (node != world_node && !(flags & kOurs)) return;
+    if (StopWanted()) {
+        if (flags & kStopped) return;   // (stopped: ours already, or the game's own)
+        wr32(node + 0x44, flags | kStopped | kOurs);
+        std::fprintf(stderr, "[state] the game stopped: the map is up\n");
+    } else if (flags & kOurs) {
+        const bool menu = FrameKind() == FrameMenu;   // (Items or Gear open: the stop is the game's by now)
+        wr32(node + 0x44, flags & ~(kOurs | (menu ? 0u : kStopped)));
+        std::fprintf(stderr, "[state] the game goes on%s\n", menu ? " to its menu" : "");
+    }
+}
+void InstallMapStop() {
+    // (the walk's first instructions as this game has them: push {r4-r6, lr}; mov r5, r0; ldr r0, [r0, #0x44])
+    if (!kWalk || !kWorldUpdate || rd32(kWalk) != 0xE92D4070u || rd32(kWalk + 4) != 0xE1A05000u || rd32(kWalk + 8) != 0xE5900044u) {
+        std::fprintf(stderr, "albw: the game's tasks are not walked where this game walks them: it goes on while the map is up\n");
+        return;
+    }
+    rt_add_call_hook(kWalk, WalkHook);
+    rt_add_call_hook(kWorldUpdate, WorldUpdateHook);
+}
+}  // namespace
+// input.c: a touch the game gets, the pointer's, a button's or the mouse's
+extern "C" void albw_touch_note(int x, int y) {
+    bool own = y >= kRowTop;
+    for (const Slot& s : kSlots) own |= std::hypot(static_cast<float>(x) - s.x, static_cast<float>(y) - s.y) < s.r;
+    if (own) stop_not_until.store(Seconds() + .6, std::memory_order_relaxed);
 }
 
 // input.c: the right stick is the pointer's (1: over a menu), the sticks both are (2: the touch screen pulled up), or
@@ -1614,6 +1717,7 @@ extern "C" void albw_sm3dl_fixes_install(void) {
     { extern void albw_neighbours_install(void); albw_neighbours_install(); }   // (neighbours.cpp: the terrain past the area)
     { extern void albw_coop_install(void); albw_coop_install(); }   // (coop.cpp: the other players' Links)
     { extern void albw_messages_install(void); albw_messages_install(); }   // (font_glyphs.cpp: the delete prompt's buttons)
+    InstallMapStop();
     // (the function's first instructions as this game has them: push {r4-r7, lr}; mov r4, r0)
     const char* cull = std::getenv("PWR_ALBW_WIDE_CULLING");
     if (cull && *cull == '0') std::fprintf(stderr, "albw: the game culls for the 3DS's view (PWR_ALBW_WIDE_CULLING=0)\n");

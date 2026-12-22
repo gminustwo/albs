@@ -1158,6 +1158,19 @@ void k_sleep_ns(int64_t ns) {
 #endif
 }
 
+/* A Link Between Worlds has a thread that sleeps 1 ms at a time, all the time: under k_sleep_ns's last-millisecond loop
+   that was a whole processor core spinning (Windows; elsewhere nanosleep never did). */
+void k_sleep_loose_ns(int64_t ns) {
+#ifdef _WIN32
+    static __thread HANDLE timer; static __thread int tried;
+    if (ns <= 0) return;
+    if (!tried) { tried = 1; timer = CreateWaitableTimerExW(NULL, NULL, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS); }
+    LARGE_INTEGER due; due.QuadPart = -((ns + 99) / 100);
+    if (timer && SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE)) { WaitForSingleObject(timer, INFINITE); return; }
+#endif
+    k_sleep_ns(ns);
+}
+
 int k_cpu_threads(void) {
 #ifdef _WIN32
     DWORD n = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
@@ -1347,11 +1360,12 @@ static void svc_body(CPU *c, uint32_t num, uint32_t pc) {
         if (limiter) { g_k_frame_thread = t->index; frame_tid_note(); }   /* the load line's frame thread */
         const int frame = t && t->index == g_k_frame_thread;
         if (frame) g_k_frame_cpu_ns = thread_cpu_ns();
+        static int precise = -1; if (precise < 0) precise = getenv("PWR_SLEEP_PRECISE") != NULL;   /* (a test: every sleep to the microsecond, as before) */
         const uint64_t s0 = now_ns();
         k_lock(); give_token(t); pthread_mutex_unlock(&K);   /* sleep(0) = yield; sched_point re-takes it */
         const int was = frame ? k_frame_at_set(limiter ? K_AT_LIMITER : K_AT_WAIT) : 0;
         if (ns <= 0) sched_yield();
-        while (ns > 0 && !(t && t->abandon)) { int64_t piece = ns > 20000000 ? 20000000 : ns; k_sleep_ns(piece); ns -= piece; }   /* a load ends it */
+        while (ns > 0 && !(t && t->abandon)) { int64_t piece = ns > 20000000 ? 20000000 : ns; if (limiter || frame || precise) k_sleep_ns(piece); else k_sleep_loose_ns(piece); ns -= piece; }   /* a load ends it */
         if (frame) { g_k_frame_idle_ns += now_ns() - s0; g_k_frame_at = was; }
         return;
     }

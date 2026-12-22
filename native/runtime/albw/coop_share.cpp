@@ -39,7 +39,7 @@
 extern "C" {
 uint32_t k_region_state(uint32_t addr);
 unsigned albw_state_loads(void);   // state.c
-double albw_test_clock(int);       // (main.c: the test switches' clock)
+double albw_test_clock(double);    // (input.c: the test switches' clock)
 }
 
 namespace Share {

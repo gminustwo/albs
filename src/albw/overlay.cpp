@@ -343,8 +343,9 @@ void Note(const char* text) {
 /// button each, and a Hidden tray under it. A piece is picked up (its button), then put down where it goes (any place
 /// but the lower right, the action prompt's; the tray leaves it out); pieces in one place stack from its edge in
 /// HudPiece order. With a pad: the D-pad moves between them, A picks up and puts down. Returns whether a place changed.
-bool HudGrid(std::array<int, 4>& place) {
-    static constexpr std::array<const char*, 4> names{"Hearts and energy", "Rupees", "Equipped items", "Counters"};
+bool HudGrid(std::array<int, 5>& place) {
+    static constexpr std::array<const char*, 5> names{"Hearts and energy", "Rupees", "Equipped items", "Counters", "Minimap"};
+    constexpr int count = static_cast<int>(names.size());
     static int moving = -1;      // the piece picked up (-1: none)
     static int focus_next = -9;  // the button to focus as the grid next draws: a place (0-4), the tray (-1), a piece (10 + i)
     static int drawn = -1;       // the frame it last drew: a piece still picked up as the tab was left is put back
@@ -368,7 +369,7 @@ bool HudGrid(std::array<int, 4>& place) {
                       ImGui::GetColorU32(ImVec4{1.f, .97f, .9f, moving >= 0 ? .85f : .3f}), text);
     }
     const float pad = std::round(font * .45f), cw = (w - pad * 4.f) / 3.f, ch = std::round(h * .38f);
-    const float gap = std::round(font * .25f), chip_h = std::min(ImGui::GetFrameHeight(), (ch - pad - 3.f * gap) / 4.f);
+    const float gap = std::round(font * .25f), chip_h = std::min(ImGui::GetFrameHeight(), (ch - 6.f * gap) / 5.f);
     const auto cell = [&](int c) {
         const ImVec2 a{at.x + pad + static_cast<float>(c % 3) * (cw + pad), c < 3 ? at.y + pad : at.y + h - pad - ch};
         return ImRect(a, {a.x + cw, a.y + ch});
@@ -426,7 +427,7 @@ bool HudGrid(std::array<int, 4>& place) {
         // its pieces, stacked from the view's edge (the top's down, the bottom's up)
         std::vector<int> here;
         if (c == 5) here.push_back(-1);
-        for (int i = 0; i < 4; i++) if (place[static_cast<std::size_t>(i)] == c) here.push_back(i);
+        for (int i = 0; i < count; i++) if (place[static_cast<std::size_t>(i)] == c) here.push_back(i);
         for (std::size_t k = 0; k < here.size(); k++) {
             const float y = c < 3 ? r.Min.y + gap + static_cast<float>(k) * (chip_h + gap)
                                   : r.Max.y - gap - chip_h - static_cast<float>(k) * (chip_h + gap);
@@ -441,7 +442,7 @@ bool HudGrid(std::array<int, 4>& place) {
         const ImVec2 ls = ImGui::CalcTextSize(label);
         draw->AddText({tray.Min.x + pad, tray.Min.y + (tray_h - ls.y) * .5f}, ImGui::GetColorU32(ImGuiCol_TextDisabled), label);
         float x = tray.Min.x + pad * 2.f + ls.x;
-        const float tw = (w - (x - tray.Min.x) - pad - 3.f * gap) / 4.f;
+        const float tw = (w - (x - tray.Min.x) - pad - 4.f * gap) / 5.f;
         if (moving >= 0) {
             ImGui::SetCursorScreenPos({x, tray.Min.y});
             ImGui::PushID(299);
@@ -461,7 +462,7 @@ bool HudGrid(std::array<int, 4>& place) {
             draw->AddRect({x, tray.Min.y}, tray.Max, faint, 4.f, 0, 1.f);
         }
         bool any = false;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < count; i++) {
             if (place[static_cast<std::size_t>(i)] != -1) continue;
             chip(i, {x + gap, tray.Min.y + gap}, tw, moving < 0);
             x += tw + gap;
@@ -697,6 +698,10 @@ void PlayerSettings::Publish() const {
     P::hud_within_16_9 = s.hud_within_16_9;
     P::show_hud = s.show_hud;
     P::hearts_size = s.hearts_size;
+    P::corner_map = s.corner_map;
+    P::corner_map_size = s.corner_map_size;
+    P::corner_map_opacity = s.corner_map_opacity;
+    P::map_pauses = s.map_pauses;
     for (std::size_t i = 0; i < s.hud_place.size(); i++) P::hud_place[i] = s.hud_place[i];
     for (std::size_t i = 0; i < s.tunics.size(); i++) {
         P::tunic_color[i] = Tunic::Target(s.tunics[i], static_cast<int>(i));
@@ -2954,6 +2959,21 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                      "the HUD keep to the corners of its middle 16:9 instead of the window's. Off by default: they "
                      "spread out to the window's corners.");
             }
+            Section("THE MAP");
+            row("Minimap");
+            player_changed |= OnOff("##cornermap", &p.corner_map);
+            Note("The touch screen's map, small and see-through, in play: Hyrule's, Lorule's or the dungeon's, with Link on "
+                 "it. It goes where the grid above has it. The control \"Minimap on / off\" (the H key; the CONTROLS tab "
+                 "sets a controller's button) switches it as you play.");
+            ImGui::BeginDisabled(!p.corner_map);
+            row("Minimap size");
+            player_changed |= ImGui::SliderFloat("##cornermapsize", &p.corner_map_size, .25f, .8f, "%.2f");
+            row("Minimap opacity");
+            player_changed |= ImGui::SliderFloat("##cornermapopacity", &p.corner_map_opacity, .2f, 1.f, "%.2f");
+            ImGui::EndDisabled();
+            row("Pause while the map is up");
+            player_changed |= OnOff("##mappauses", &p.map_pauses);
+            Note("The game stops while the map is over the view, as it does for Items and Gear. Online co-op goes on.");
             row("Touch-screen menus' size");
             player_changed |= ImGui::SliderFloat("##panel", &p.panel_scale, .5f, 1.f, "%.2f");
             Note("The file select, the pause menu and the game's other menus and notices, which the 3DS shows on its "

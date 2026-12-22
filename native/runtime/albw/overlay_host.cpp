@@ -81,7 +81,7 @@ extern unsigned g_gsp_top_swaps, g_gsp_top_frames;
 extern "C" void apt_swkbd_finish(const char* utf8, int ok);   // services.c: the software keyboard's answer
 namespace {
 
-constexpr int Controls = 19;   // input.c's C_COUNT: A ... D-pad right, Circle Pad up ... right, Gear
+constexpr int Controls = C_COUNT;   // (input.h: A ... D-pad right, Circle Pad up ... right, Gear, the minimap's switch)
 constexpr int Home = 99, CirclePad = 100, CStick = 101;
 
 ALBW::Overlay& O() {
@@ -103,6 +103,7 @@ double capture_until = 0;
 // Quick save's or Quick load's gamepad combo (input.c input_combo) waiting for its count to end: whatever is held
 // then is the combo (nothing held: it stays as it was). 2026-11-14, the user: "use a 5 second countdown timer and
 // whatever combo is pressed when the time is up becomes the command for that".
+std::atomic<bool> minimap_switch{false};   // (albw_minimap_switch: taken with the overlay's actions, on the main thread)
 constexpr int ComboRow = ALBW::ControlsSnapshot::ComboRow;
 constexpr double ComboCount = 5.0;
 int combo_capturing = -1;
@@ -684,6 +685,7 @@ extern "C" void albw_overlay_hdr(int option, float peak, float paper) {
     O().SetEmulatorSettings(emulator);
 }
 
+extern "C" void albw_minimap_switch(void) { minimap_switch = true; }   // screen.cpp: the minimap's control pressed in play
 extern "C" void albw_overlay_fullscreen(int on) {   // F11 or Alt+Enter
     emulator.fullscreen = on != 0;
     O().SetEmulatorSettings(emulator);
@@ -887,6 +889,14 @@ extern "C" void albw_overlay_frame(void) {
             looked = Now();
             if (RefreshDisplays(emulator)) O().SetEmulatorSettings(emulator);
         }
+    }
+    if (minimap_switch.exchange(false)) {   // (the minimap's control in play: the HUD tab's setting, saved)
+        auto p = O().GetPlayerSettings();
+        p.corner_map = !p.corner_map;
+        if (p.corner_map && p.hud_place[ALBW::Presentation::HudMap] < 0) p.hud_place[ALBW::Presentation::HudMap] = ALBW::Presentation::HudTopRight;
+        O().SetPlayerSettings(p);
+        albw_settings_save();
+        std::fprintf(stderr, "[settings] the minimap %s (its control)\n", p.corner_map ? "on" : "off");
     }
     for (const auto& action : O().TakeActions()) {
         switch (action.kind) {

@@ -44,6 +44,12 @@ void PlayerSettings::Load(const std::string& path) {
     flag("show_abilities", show_abilities);
     flag("hud_within_16_9", hud_within_16_9);
     flag("show_hud", show_hud);
+    flag("corner_map", corner_map);
+    number("corner_map_size", corner_map_size);
+    corner_map_size = std::clamp(corner_map_size, .25f, .8f);
+    number("corner_map_opacity", corner_map_opacity);
+    corner_map_opacity = std::clamp(corner_map_opacity, .2f, 1.f);
+    flag("map_pauses", map_pauses);
     number("hearts_size", hearts_size);
     hearts_size = std::clamp(hearts_size, .5f, 1.f);
     {   // the HUD's places (the HUD tab's grid). Until the playtest build 0.1.0z the hearts went to the upper or lower left (hearts_top),
@@ -52,11 +58,11 @@ void PlayerSettings::Load(const std::string& path) {
         using namespace Presentation;   // (HudTopLeft...)
         const bool top = file.Bool("General", "hearts_top", true), items = file.Bool("General", "show_items", true);
         const int counters = std::clamp(static_cast<int>(file.Number("General", "counters_place", 0)), 0, 2);
-        const std::array<int, 4> before{top ? HudTopLeft : HudBottomLeft, top ? HudBottomLeft : HudTopLeft,
+        const std::array<int, 5> before{top ? HudTopLeft : HudBottomLeft, top ? HudBottomLeft : HudTopLeft,
                                         items ? HudTopRight : HudHidden,
-                                        counters == 1 ? HudTopLeft : counters == 2 ? HudTopRight : HudTopMiddle};
-        static const char* const keys[4] = {"hud_hearts", "hud_rupees", "hud_items", "hud_counters"};
-        for (int i = 0; i < 4; i++) {
+                                        counters == 1 ? HudTopLeft : counters == 2 ? HudTopRight : HudTopMiddle, HudTopRight};
+        static const char* const keys[5] = {"hud_hearts", "hud_rupees", "hud_items", "hud_counters", "hud_minimap"};
+        for (int i = 0; i < 5; i++) {
             const int v = static_cast<int>(file.Number("General", keys[i], before[static_cast<std::size_t>(i)]));
             hud_place[static_cast<std::size_t>(i)] = v >= HudHidden && v < HudBottomRight ? v : before[static_cast<std::size_t>(i)];
         }
@@ -156,10 +162,14 @@ void PlayerSettings::Save(const std::string& path) const {
     flag("show_abilities", show_abilities);
     flag("hud_within_16_9", hud_within_16_9);
     flag("show_hud", show_hud);
+    flag("corner_map", corner_map);
+    number("corner_map_size", corner_map_size);
+    number("corner_map_opacity", corner_map_opacity);
+    flag("map_pauses", map_pauses);
     number("hearts_size", hearts_size);
     {
-        static const char* const keys[4] = {"hud_hearts", "hud_rupees", "hud_items", "hud_counters"};
-        for (int i = 0; i < 4; i++) file.SetNumber("General", keys[i], hud_place[static_cast<std::size_t>(i)]);
+        static const char* const keys[5] = {"hud_hearts", "hud_rupees", "hud_items", "hud_counters", "hud_minimap"};
+        for (int i = 0; i < 5; i++) file.SetNumber("General", keys[i], hud_place[static_cast<std::size_t>(i)]);
     }
     number("panel_scale", panel_scale);
     flag("fit_pause", fit_pause);

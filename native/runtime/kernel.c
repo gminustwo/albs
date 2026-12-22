@@ -133,7 +133,7 @@ static __thread int k_host_id = K_HOST_OTHER;
 void k_name_host_thread(int id) { k_host_id = id; }
 int k_who(void) { return cur ? cur->index : -1 - k_host_id; }
 static volatile int k_holder = -1 - K_HOST_OTHER;
-static uint64_t lock_wait_by[2][MAX_THREADS + K_HOSTS];   /* [the kernel's, the GSP's][holder]: only the frame thread adds */
+static uint64_t lock_wait_by[3][MAX_THREADS + K_HOSTS];   /* [the kernel's, the GSP's, the run token (its turn)][holder]: only the frame thread adds */
 volatile uint64_t g_k_frame_klock_ns;
 void k_lock_note(int lock, int holder, uint64_t ns) {
     const int i = holder >= 0 ? holder : MAX_THREADS + (-1 - holder);
@@ -691,10 +691,10 @@ static void holders(char *out, size_t n, int lock, const uint64_t *was, double f
 /* main.c, after its missed-VBlank lines, since the last call: the sampler's tallies (print: a block with a missed frame)
    and who held the locks the frame thread waited for (any block with frames, the others' waits being the comparison) */
 void k_late_line(int print, unsigned frames, const char *more) {
-    static uint64_t was[2][MAX_THREADS + K_HOSTS];
-    char locks[2][200] = { "", "" };
+    static uint64_t was[3][MAX_THREADS + K_HOSTS];
+    char locks[3][200] = { "", "", "" };
     double any = 0;
-    for (int l = 0; l < 2; l++) {
+    for (int l = 0; l < 3; l++) {
         for (int i = 0; i < MAX_THREADS + K_HOSTS; i++) any += (double)(lock_wait_by[l][i] - was[l][i]);
         holders(locks[l], sizeof locks[l], l, was[l], frames ? frames : 1);
     }
@@ -724,7 +724,7 @@ void k_late_line(int print, unsigned frames, const char *more) {
     if (print && s[0])
         fprintf(stderr, "native: the game's thread at its own work, sampled every 4 ms, %s\n", s);
     if (frames && any > 0)
-        fprintf(stderr, "native: the game's thread's waits for the kernel's lock: %s; for the GSP's lock: %s%s\n", locks[0], locks[1], more ? more : "");
+        fprintf(stderr, "native: the game's thread's waits for its turn: %s; for the kernel's lock: %s; for the GSP's lock: %s%s\n", locks[2], locks[0], locks[1], more ? more : "");
     memcpy(was, lock_wait_by, sizeof was);
 }
 
@@ -866,8 +866,10 @@ static void take_token(KThread *self) {
     if (w0) k_ev(4, running ? (uint32_t)running->index : 0xff, 0);
     const int frame = w0 && self->index == g_k_frame_thread, was = frame ? k_frame_at_set(K_AT_TOKEN) : 0;
     while (!self->abandon && !(running == NULL && best_ready(self) && (!freeze_req || self->nest > 1))) {
+        const int holder = running ? running->index : -1; const uint64_t h0 = frame ? now_ns() : 0;
         t_blocked[self->index] = 1; pthread_cond_wait(&tcv[self->index], &K); t_blocked[self->index] = 0;
         k_held();
+        if (frame && holder >= 0) lock_wait_by[2][holder] += now_ns() - h0;   /* (#43: which thread its turn waited behind) */
     }
     if (frame) g_k_frame_at = was;
     if (w0) k_ev(5, 0, 0);
@@ -1119,6 +1121,9 @@ KFrameSvc g_k_frame_svc_max[2];
 /* (#37) the ARM11 cycles the frame thread's game code ran (dispatch.cpp, each slice and before each svc): a slow frame
    with as many as the others ran as much of the game's code, on a slower or busier processor */
 volatile uint64_t g_k_frame_ticks;
+/* albw/neighbours.cpp, from the game's frame function: this thread is the frame thread (A Link Between Worlds has no frame
+   limiter's sleep to know it by, so the log could not say why a frame came late: #43) */
+void k_frame_thread_note(void) { if (cur) { g_k_frame_thread = cur->index; frame_tid_note(); } }
 void k_ticks_note(uint64_t ticks) { if (ticks && cur && cur->index == g_k_frame_thread) g_k_frame_ticks += ticks; }
 static void frame_svc_note(const KThread *t, uint32_t num, uint64_t span, uint64_t i0, uint64_t k0, uint64_t x0) {
     extern volatile uint64_t g_gsp_frame_gx_ns; extern unsigned g_gsp_top_swaps;

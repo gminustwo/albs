@@ -54,6 +54,7 @@ uint32_t k_region_state(uint32_t addr);
 void k_add_region(uint32_t base, uint32_t size, uint32_t perm, uint32_t state);
 int k_region_list(uint32_t* base, uint32_t* size, uint32_t* state, int max);
 unsigned albw_state_loads(void);   // state.c
+void k_frame_thread_note(void);    // kernel.c
 void albw_coop_frame(CPU* c);   // coop.cpp
 float pica_fade(void);             // pica.c: how far the game has faded the top screen to black
 unsigned albw_world_camera(float out[6]);   // screen.cpp: the world camera's place and the way back from what it looks at
@@ -223,6 +224,8 @@ std::vector<uint8_t> RomFile(const std::string& path) {
 void ReadAreas() {
     std::vector<Area> got;
     std::set<std::pair<int, int>> layout;
+    struct Spot { int course, scene; float x, z; };
+    std::vector<Spot> spots;
     static const struct { const char* course; int number; char letter; } kCourses[] = {{"FieldLight", 0, 'o'}, {"FieldDark", 1, 'u'}};
     for (const auto& c : kCourses) {
         const std::vector<uint8_t> cb = RomFile(std::string("World/Byaml/") + c.course + "_course.byaml");
@@ -239,6 +242,8 @@ void ReadAreas() {
             const int number = std::atoi(name.c_str() + std::strlen(c.course));
             if (number >= 1) layout.insert({c.number, number - 1});
             const auto pos = course.Items(pv);
+            if (number >= 1 && pos.size() >= 3)
+                spots.push_back({c.number, number - 1, Byaml::Num(pos[0].first, pos[0].second), Byaml::Num(pos[2].first, pos[2].second)});
             if (number < 1 || pos.size() < 3) continue;
             // the area's own terrain model: a fld_<letter>_XX named in its archive, stored as World/MapActor/<name>.bch
             const std::vector<uint8_t> szs = RomFile("Archive/" + name + ".szs");
@@ -290,6 +295,15 @@ void ReadAreas() {
             got.push_back(a);
         }
     }
+    // A small area laid inside a large one's square is a field of its own (the Lost Woods' mazes, FieldLight38, inside
+    // FieldLight33): the land there is the large one's, and its cliff stood in the middle of the maze (2026-12-22, #40)
+    for (const Spot& p : spots) {
+        if (std::lround(p.x) % 32 == 0 || std::lround(p.z) % 32 == 0) continue;   // (a large one)
+        for (const Area& b : got)
+            if (b.course == p.course && b.scene != p.scene && b.hx > 16.f && b.hz > 16.f && std::fabs(p.x - b.x) < b.hx && std::fabs(p.z - b.z) < b.hz)
+                layout.erase({p.course, p.scene});
+    }
+    got.erase(std::remove_if(got.begin(), got.end(), [&](const Area& a) { return !layout.count({a.course, a.scene}); }), got.end());
     // a model two areas of a course name (an alternate version of an area) is left out
     std::vector<Area> keep;
     for (const auto& a : got) {
@@ -905,12 +919,19 @@ void TrimPrepared(const std::vector<std::pair<float, int>>& wanted) {
     }
 }
 
+// Link is on Death Mountain (areas 3 and 4 of either world): its canyon, some 40 units down, goes on 17 units past the area's
+// edge, and the land beside it, at Link's height, is nearer the camera: a flat piece of it lay over the canyon and the
+// pipes across it (2026-12-22, #40). All of that land, its trees too, goes behind the canyon there (pica.c)
+std::atomic<bool> deep{false};
+
 void FrameHook(CPU* c) {
     frame_no++;
+    k_frame_thread_note();   // (kernel.c: the log's late frames)
     albw_coop_frame(c);   // (coop.cpp: the other players' swords and shields go before their area does)
     static const bool off = [] { const char* e = std::getenv("PWR_ALBW_NEIGHBOURS"); return e && *e == '0'; }();
     if (dbg < 0) dbg = std::getenv("PWR_ALBW_NEIGHBOUR_LOG") != nullptr;
-    if (off || !Ready()) return;
+    if (!Ready()) return;
+    if (off) { FreeAll(*c, "off"); return; }   // (what a state still holds goes too)
     {   static unsigned loads = albw_state_loads();
         if (loads != albw_state_loads()) { loads = albw_state_loads(); CheckAfterLoad(); } }
     const CPU at = *c;
@@ -953,6 +974,7 @@ void FrameHook(CPU* c) {
     std::memcpy(&ly, g_mem + ppos + 4, 4);
     std::memcpy(&lz, g_mem + ppos + 8, 4);
     const int scene = static_cast<int32_t>(rd32(sm + SmScene));
+    deep.store(scene == 2 || scene == 3, std::memory_order_relaxed);
     std::lock_guard<std::mutex> g(areas_lock);
     // A field of its own, not in its course's layout (FieldLight41-45, FieldDark38 Octoball Derby's batting, FieldDark41-43):
     // Link's place there is no place on the world map, and the land drawn round it was another part of the world's. In
@@ -983,6 +1005,12 @@ void FrameHook(CPU* c) {
             half_z = d * .17633f * out * tall;             // (tan 10 degrees)
             half_x = half_z * (400.f / 240.f) * wide;
         }
+    }
+    if (dbg > 0 && frame_no % 60 == 1) {
+        std::fprintf(stderr, "albw: neighbours: Link %.1f %.1f %.1f, the view's middle %.1f %.1f, half %.1f x %.1f, scene %d; held:", lx, ly, lz, vx, vz, half_x, half_z, scene);
+        for (int i = 0; i < kSlots; i++) if (const SlotRec s = ReadSlot(i); s.area >= 0 && s.area < static_cast<int>(areas.size()))
+            std::fprintf(stderr, " %s%s(%.0f %.0f, %.0fx%.0f)", areas[s.area].archive.c_str(), areas[s.area].wood >= 0 ? " wood" : "", areas[s.area].x, areas[s.area].z, 2 * areas[s.area].hx, 2 * areas[s.area].hz);
+        std::fputc('\n', stderr);
     }
     // wanted: this course's other areas whose square reaches into that view or about Link, with the land a little further
     // on (it is there before it shows), those nearest the view's middle first, at most kSlots
@@ -1048,9 +1076,10 @@ void MainLoopHook(CPU* c) {
 }  // namespace
 
 // pica.c: a draw whose vertices are in the block (a neighbour's terrain): drawn behind the game's own. 2: its trees, drawn
-// where they stand: one by the border leans over it, and behind the game's ground it was cut off there (#33)
+// where they stand: one by the border leans over it, and behind the game's ground it was cut off there (#33). 3: Link on Death Mountain, far behind (deep)
 extern "C" int albw_neighbour_draw(uint32_t va) {
     if (va < kHeaps || va >= kBlock + kBlockSize) return 0;
+    if (deep.load(std::memory_order_relaxed)) return 3;
     const uint32_t i = (va - kHeaps) / kSlotSize;
     return i < static_cast<uint32_t>(kSlots) && va >= rd32(TreesAddr(static_cast<int>(i))) && va < rd32(TreesAddr(static_cast<int>(i)) + 4) ? 2 : 1;
 }

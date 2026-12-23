@@ -68,6 +68,8 @@ ultrawide, at up to 144 FPS and 4K, with HDR, texture packs and save states.
   controller rebinding, save states (Back + RB to save, Back + LB to load), fast-forward (held),
   cheats (invincible, infinite energy, max rupees), a log of every play session, in-game updates,
   save sync with your own save server.
+- **Hint ghosts always have a hint for you**: they ask for Play Coins, which a 3DS earns as you walk around
+  with it; here they are filled back up to 300 (wear the Hint Glasses to see the ghosts).
 - **Link's tunics and caps in any color**, changed as you play (the MODS tab).
 - **A randomizer**: every item somewhere else, with 30 options for what gets shuffled (the launcher's
   MODS tab). It is rickfay's [A Link Between Worlds

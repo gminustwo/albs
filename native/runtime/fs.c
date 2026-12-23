@@ -113,6 +113,23 @@ static void dir_handle(KThread *t, uint32_t *cmd, KObject *s);
 static const Service file_service = { "fs:file", file_handle };
 static const Service dir_service = { "fs:dir", dir_handle };
 
+/* The 3DS's Play Coins (gamecoin.dat in the shared ExtSaveData): the console gives one for every 100 steps walked with it,
+   which nothing here can, and the hint ghosts the Hint Glasses show take one for each hint: with none, no hint could be had
+   (2026-12-23). Each time the game opens the file it holds the most there can be. The file: +0 0x4F00, +4 the coins (16
+   bits); one that is not there yet is left to the game, which makes it. */
+#define PLAY_COINS 300
+static void play_coins(const char *path) {
+    uint8_t h[6]; FILE *f = fopen(path, "r+b");
+    if (!f) return;
+    if (fread(h, 1, sizeof h, f) == sizeof h && h[0] == 0 && h[1] == 0x4F && h[2] == 0 && h[3] == 0) {
+        const unsigned had = h[4] | (unsigned)h[5] << 8;
+        const uint8_t full[2] = { PLAY_COINS & 0xFF, PLAY_COINS >> 8 };
+        if (had < PLAY_COINS && !fseek(f, 4, SEEK_SET) && fwrite(full, 1, 2, f) == 2)
+            fprintf(stderr, "native: Play Coins (for the hint ghosts): %u, now %d\n", had, PLAY_COINS);
+    }
+    fclose(f);
+}
+
 /* open a file in an archive; returns result and a session handle */
 static uint32_t open_file(Archive *a, uint32_t ptype, uint32_t psize, uint32_t pptr, uint32_t flags, uint32_t *out) {
     FsFile *ff = calloc(1, sizeof *ff);
@@ -130,6 +147,7 @@ static uint32_t open_file(Archive *a, uint32_t ptype, uint32_t psize, uint32_t p
         int create = flags & 4, write = flags & 2;
         size_t pl = strlen(p);
         ff->save = a->id == 4;
+        if (a->id == 7 && !strcmp(rel, "/gamecoin.dat")) play_coins(p);
         ff->f = fopen(p, write ? "r+b" : "rb");
         if (!ff->f && create) {   /* (a save file made: marked for save sync, as each change below) */
             if (ff->save) recomp_saves_write_begin();

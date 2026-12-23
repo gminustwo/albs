@@ -23,6 +23,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include "common/common_types.h"
 
@@ -97,7 +98,7 @@ using Icons = std::array<std::vector<u8>, FaceCount>;
 
 /// The player's input device, by the one used last. The emulator-based build leaves it Unknown
 /// (and sets `shown` itself); the native runtime sets all of these.
-enum Device : u32 { Unknown, Keyboard, Xbox, PlayStation, Nintendo };
+enum Device : u32 { Unknown, Keyboard, Xbox, PlayStation, Nintendo, TouchScreen };
 inline std::atomic<u32> device{Unknown};
 
 /// A PlayStation symbol drawn in a face's cell instead of an icon: 3 bits per face, 0 = none.
@@ -453,6 +454,16 @@ inline std::string Keys(std::string_view text) {
     const NameFn keys = key_name.load(std::memory_order_relaxed);
     const NameFn pad = pad_name.load(std::memory_order_relaxed);
     const NameFn role = role_name.load(std::memory_order_relaxed);
+    if (dev == TouchScreen) {   // the touch controls (native/runtime/albw/touch_controls.cpp): their buttons' own names
+        static constexpr std::pair<std::string_view, std::string_view> own[] = {
+            {"{Select}", "Items"}, {"{ZL}", "Map"}, {"{ZR}", "a tap"}, {"{Stick}", "the stick"}, {"{Choose}", "A"}, {"{Back}", "B"},
+            {"{MenuChoose}", "Tap"}, {"{MenuBack}", "Back"}, {"{Close}", "Menu"}};
+        std::string out(text);
+        for (const auto& [name, says] : own)
+            for (std::size_t at; (at = out.find(name)) != std::string::npos;) out.replace(at, name.size(), says);
+        std::erase_if(out, [](char c) { return c == '{' || c == '}'; });   // (A, B, X, Y, L, R, Start, Gear: as they are)
+        return out;
+    }
     const bool board = dev == Keyboard, unknown = dev == Unknown || (board ? !keys : (!pad || !role));
     const auto token = [&](std::string_view t) -> std::string {
         static constexpr std::array<std::string_view, 10> controls{"A", "B", "X", "Y", "L", "R", "ZL", "ZR", "Start", "Select"};

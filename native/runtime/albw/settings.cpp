@@ -50,6 +50,11 @@ void PlayerSettings::Load(const std::string& path) {
     number("corner_map_opacity", corner_map_opacity);
     corner_map_opacity = std::clamp(corner_map_opacity, .2f, 1.f);
     flag("map_pauses", map_pauses);
+    flag("touch_controls", touch_controls);
+    number("touch_size", touch_size);
+    touch_size = std::clamp(touch_size, .7f, 1.3f);
+    number("touch_opacity", touch_opacity);
+    touch_opacity = std::clamp(touch_opacity, .15f, 1.f);
     number("hearts_size", hearts_size);
     hearts_size = std::clamp(hearts_size, .5f, 1.f);
     {   // the HUD's places (the HUD tab's grid). Until the playtest build 0.1.0z the hearts went to the upper or lower left (hearts_top),
@@ -166,6 +171,9 @@ void PlayerSettings::Save(const std::string& path) const {
     number("corner_map_size", corner_map_size);
     number("corner_map_opacity", corner_map_opacity);
     flag("map_pauses", map_pauses);
+    flag("touch_controls", touch_controls);
+    number("touch_size", touch_size);
+    number("touch_opacity", touch_opacity);
     number("hearts_size", hearts_size);
     {
         static const char* const keys[5] = {"hud_hearts", "hud_rupees", "hud_items", "hud_counters", "hud_minimap"};

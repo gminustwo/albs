@@ -104,6 +104,9 @@ inline std::atomic<int> hud_place[HudPieces] = {HudTopLeft, HudBottomLeft, HudTo
 /// how solid its ground is.
 inline std::atomic<bool> corner_map{false};
 inline std::atomic<float> corner_map_size{.4f}, corner_map_opacity{.7f};
+/// The touch controls on phones and tablets (#45, native/runtime/albw/touch_controls.cpp): shown, their size and opacity.
+inline std::atomic<bool> touch_controls{true};
+inline std::atomic<float> touch_size{1.f}, touch_opacity{.75f};
 /// The game stopped while the map is pulled up over the view, as it is while Items or Gear is open (#36).
 inline std::atomic<bool> map_pauses{true};
 

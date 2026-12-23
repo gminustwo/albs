@@ -54,6 +54,8 @@ struct PlayerSettings {
     std::array<int, 5> hud_place{0, 3, 2, 1, 2};
     bool corner_map = false;          ///< The minimap in play (Presentation::corner_map), its size and opacity
     float corner_map_size = .4f, corner_map_opacity = .7f;
+    bool touch_controls = true;       ///< Phones and tablets: the 3DS's buttons over the picture (#45), their size and opacity
+    float touch_size = 1.f, touch_opacity = .75f;
     bool map_pauses = true;           ///< The game stopped while the map is up (Presentation::map_pauses)
     float panel_scale = 1.f;
     bool fit_pause = true;  ///< The pause screen laid out over the whole window, its pieces keeping their shape

@@ -1467,6 +1467,23 @@ extern "C" void albw_touch_note(int x, int y) {
     if (own) stop_not_until.store(Seconds() + .6, std::memory_order_relaxed);
 }
 
+// touch_controls.cpp (#45): what the game shows, which says what the touch controls are (albw.h). Where nothing of the touch
+// screen's is up before a file is played (the title, the story in paintings, the opening) the game waits for A
+extern "C" int albw_touchpad_mode(void) {
+    if (P::original.load(std::memory_order_relaxed)) return ALBW_TOUCH_3DS;
+    switch (FrameKind()) {
+    case FrameTitle: case FrameStory: return ALBW_TOUCH_TAP;
+    case FrameNone: if (phase.load(std::memory_order_relaxed) != PhaseGame) return ALBW_TOUCH_TAP; break;
+    case FrameMenu:
+        if (ItemGoingIn()) return ALBW_TOUCH_TALK;
+        return EquipScreen() != Equip::None ? ALBW_TOUCH_EQUIP : ALBW_TOUCH_MENU;
+    case FramePlay: if (MapPanelShown()) return ALBW_TOUCH_MAP; break;
+    default: break;
+    }
+    float lo, hi;   // (a talk window; a shop's leaves the touch screen lit)
+    return Dimmed() || DialogNow(&lo, &hi) ? ALBW_TOUCH_TALK : ALBW_TOUCH_PLAY;
+}
+
 // input.c: the right stick is the pointer's (1: over a menu), the sticks both are (2: the touch screen pulled up), or
 // neither (0)
 extern "C" int albw_pointer_stick(void) {

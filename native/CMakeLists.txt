@@ -215,7 +215,7 @@ set(ALBW_NATIVE_SOURCES
   runtime/dsp.c runtime/pica_sw.c runtime/input.c runtime/pica_vk.c runtime/pica_vsgen.c runtime/runtime.c
   runtime/stubs.c runtime/interp.c runtime/interp_full.c runtime/dispatch.cpp runtime/state.c runtime/state_saves.cpp runtime/vk_push.c runtime/vk_rp.c runtime/vk_diag.c
   runtime/log.c runtime/release.c runtime/soc.c runtime/steam_pads.c runtime/steam_controller.c
-  runtime/albw/settings.cpp runtime/albw/patches.cpp runtime/albw/gx_trace.cpp runtime/albw/sound_fixes.cpp runtime/albw/screen.cpp runtime/albw/font_glyphs.cpp runtime/albw/cheats.cpp runtime/albw/camera_fov.cpp runtime/albw/draw_lists.cpp runtime/albw/glyphs.cpp runtime/albw/rumble_glue.cpp runtime/albw/neighbours.cpp runtime/albw/tunic_colors.cpp
+  runtime/albw/settings.cpp runtime/albw/patches.cpp runtime/albw/gx_trace.cpp runtime/albw/sound_fixes.cpp runtime/albw/screen.cpp runtime/albw/font_glyphs.cpp runtime/albw/cheats.cpp runtime/albw/camera_fov.cpp runtime/albw/draw_lists.cpp runtime/albw/glyphs.cpp runtime/albw/rumble_glue.cpp runtime/albw/touch_controls.cpp runtime/albw/neighbours.cpp runtime/albw/tunic_colors.cpp
   runtime/albw/coop.cpp runtime/albw/coop_share.cpp runtime/albw/coop_foes.cpp runtime/albw/coop_objects.cpp runtime/coop_net.cpp runtime/netrelay.cpp
   third_party/albw-native/rumble.c third_party/albw-native/rumble_hooks.c third_party/albw-native/bch.c third_party/albw-native/texture_size.c
   runtime/albw/textures.cpp ${CMAKE_CURRENT_SOURCE_DIR}/../src/common/cityhash.cpp

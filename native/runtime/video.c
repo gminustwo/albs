@@ -2522,6 +2522,10 @@ int video_frame(void) {
             e.key.keysym.scancode = launcher ? SDL_SCANCODE_ESCAPE : SDL_SCANCODE_F1;
         }
 #endif
+        {   /* the touch controls take the fingers on them and on the touch screen, and SDL's mouse made of such a finger (#45) */
+            extern int albw_touchpad_event(const SDL_Event *e, float msx, float msy);
+            if (albw_touchpad_event(&e, msx, msy)) continue;
+        }
         if (steam_controller_echo(&e, albw_overlay_typing())) continue;   /* Steam's copy, as a key or click, of what its controller did */
         if (combo_event(&e)) continue;   /* Quick save or Quick load on a gamepad combo: its last button goes no further */
         /* the settings overlay: F1 and Select (its binding) open and close it; while it shows, or waits for a key or button to
@@ -2656,7 +2660,7 @@ int video_frame(void) {
             if (e.key.keysym.sym == SDLK_g && input_key_control(SDLK_g) < 0) { ff_key = e.type == SDL_KEYDOWN; break; }   /* fast-forward */
             input_key(e.key.keysym.sym, e.type == SDL_KEYDOWN); break;
         case SDL_MOUSEBUTTONDOWN: case SDL_MOUSEBUTTONUP: case SDL_MOUSEMOTION: {
-            if (e.type == SDL_MOUSEBUTTONDOWN) albw_input_device(0, 0);
+            if (e.type == SDL_MOUSEBUTTONDOWN && e.button.which != SDL_TOUCH_MOUSEID) albw_input_device(0, 0);
             int down = e.type == SDL_MOUSEMOTION ? (e.motion.state & SDL_BUTTON_LMASK) != 0 : e.type == SDL_MOUSEBUTTONDOWN && e.button.button == SDL_BUTTON_LEFT;
             int mx = e.type == SDL_MOUSEMOTION ? e.motion.x : e.button.x, my = e.type == SDL_MOUSEMOTION ? e.motion.y : e.button.y;
             int inside = rb.on && rb.w >= 1 && rb.h >= 1 && mx >= rb.x && mx < rb.x + rb.w && my >= rb.y && my < rb.y + rb.h;
@@ -2668,11 +2672,17 @@ int video_frame(void) {
                 if (e.button.button == SDL_BUTTON_LEFT && (mouse.fire || (dn && play && !inside))) { mouse.fire = dn; break; }
             }
             if (e.type == SDL_MOUSEMOTION && (!down || mouse.fire)) break;
+            int fx, fy;
+            if (effective_layout() == L_SINGLE) {   /* the touch screen's menu or map over the view, where it is drawn (albw/screen.cpp).
+                                                       There is no panel of its own (rb): asked for one first, until 0.1.1
+                                                       the mouse and a phone's taps touched nothing */
+                if (albw_panel_touch((float)mx * msx, (float)my * msy, (float)dw0, (float)dh0, &fx, &fy)) input_touch(down, fx, fy);
+                else input_touch(0, -1, -1);
+                break;
+            }
             if (!rb.on || rb.w < 1 || rb.h < 1) { input_touch(0, -1, -1); break; }
             if (e.type == SDL_MOUSEBUTTONDOWN && inside) bottom_click = 1;
-            int fx, fy;   /* the pause screen fitted to the window: its pieces where they are drawn (albw/compositor.cpp) */
-            if (effective_layout() == L_SINGLE && albw_panel_touch((float)mx, (float)my, (float)eye_ww, (float)eye_wh, &fx, &fy)) input_touch(down, fx, fy);
-            else input_touch(down, (int)((mx - rb.x) * BOT_W / rb.w), (int)((my - rb.y) * SCR_H / rb.h));
+            input_touch(down, (int)((mx - rb.x) * BOT_W / rb.w), (int)((my - rb.y) * SCR_H / rb.h));
             break; }
         case SDL_MOUSEWHEEL: {   /* the wheel changes beams (down: the next, up: the one before), a notch at a time: each
                                     is a tap on the HUD's beam slots (albw_trigger), which needs ~200 ms to land */
@@ -2692,6 +2702,7 @@ int video_frame(void) {
     stage_set(STAGE_MAIN, "reading the screens (the bottom screen's read-back)");
     if (opt_layout == L_AUTO) auto_update(now_s(), bottom_click);
     mouse_frame(rt);
+    { extern void albw_touchpad_frame(float w, float h); albw_touchpad_frame((float)dw0, (float)dh0); }   /* the touch controls' fingers to input.c (#45) */
     {   /* touch navigation: the left stick steps or glides; the game's input comes back once nothing is held */
         float sx = 0, sy = 0;
         if (gc) { sx = pad_axis(gc, SDL_CONTROLLER_AXIS_LEFTX) / 32767.f; sy = -pad_axis(gc, SDL_CONTROLLER_AXIS_LEFTY) / 32767.f; }

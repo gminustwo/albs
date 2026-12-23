@@ -57,6 +57,7 @@ void input_set_right_stick_dpad(int on);        /* the Aeion abilities (D-pad) o
 int input_right_stick_dpad(void);
 void input_touch(int down, int x, int y);       /* bottom-screen pixel coordinates */
 void input_mouse(int fire, int aim, float x, float y);   /* the mouse in play: Shoot, and Free Aim toward (x, y) (unit, y up) */
+void input_touchpad(unsigned controls, int sx, int sy, int stick);   /* the touch controls (#45): C_* bits held, their stick (-32767..32767, y up) */
 void input_update(void);                        /* once per VBlank */
 void input_release_all(void);                 /* settings overlay opened: nothing stays held in the game */
 int input_stick_active(void);                   /* circle pad deflected (keys or gamepad): flying, for the auto screen layout */

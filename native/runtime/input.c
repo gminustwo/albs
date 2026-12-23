@@ -324,6 +324,15 @@ void input_pad_stick(int x, int y) { pthread_mutex_lock(&I); pad_x = x; pad_y = 
 /* the pad's sticks as they are (-32768..32767, up +): albw/screen.cpp's pointer */
 void input_sticks(int *lx, int *ly, int *rx, int *ry) { *lx = pad_x; *ly = pad_y; *rx = rs_x; *ry = rs_y; }
 
+/* The touch controls (albw/touch_controls.cpp, #45), every frame: the controls their fingers hold (a bit per C_*), the
+   circle pad their stick gives (-32767..32767, y up) while a finger holds it. The 3DS's own buttons: no bindings. */
+static uint32_t touch_keys; static int touch_sx, touch_sy, touch_stick;
+void input_touchpad(unsigned controls, int sx, int sy, int stick) {
+    uint32_t k = 0;
+    for (int c = 0; c < C_COUNT; c++) if (controls & (1u << c)) k |= ctrl_bit[c];
+    pthread_mutex_lock(&I); touch_keys = k; touch_sx = sx; touch_sy = sy; touch_stick = stick; pthread_mutex_unlock(&I);
+}
+
 /* the mouse in play (video.c): fire = the left button (3DS Y, Shoot); aim = the right one, Free Aim (L held) with the
    circle pad all the way toward (x, y), a unit vector, y up */
 void input_mouse(int fire, int aim, float x, float y) {
@@ -346,13 +355,13 @@ void input_release_all(void) {
 }
 int input_stick_active(void) {
     pthread_mutex_lock(&I); int a = stick_l || stick_r || stick_u || stick_d || pad_cl || pad_cr || pad_cu || pad_cd ||
-                                    abs(pad_x) > 6000 || abs(pad_y) > 6000; pthread_mutex_unlock(&I);
+                                    abs(pad_x) > 6000 || abs(pad_y) > 6000 || touch_stick; pthread_mutex_unlock(&I);
     return a;
 }
 /* the mouse's camera turn (video.c mouse_frame: the right button held, moved sideways, in a course): the D-pad's Left
    or Right, as the right stick gives them */
 static uint32_t mouse_buttons(void) { return mouse_aim > 0 ? B_RIGHT : mouse_aim < 0 ? B_LEFT : 0; }
-uint32_t input_buttons(void) { pthread_mutex_lock(&I); uint32_t b = keys | keys_second | pad_keys | rstick_bits | mouse_buttons(); pthread_mutex_unlock(&I); return b; }
+uint32_t input_buttons(void) { pthread_mutex_lock(&I); uint32_t b = keys | keys_second | pad_keys | rstick_bits | mouse_buttons() | touch_keys; pthread_mutex_unlock(&I); return b; }
 
 /* PWR_TEST_TOUCH=<s>:<x>:<y>,...: a test finger on the touch screen (its pixels) from that run time on, going in a
    straight line to the next point, and <s>:- lifting it, e.g. "22:75:228,22.5:140:120,22.8:-" (tests of the touch
@@ -412,10 +421,14 @@ void input_update(void) {
             ay = (int)lrint(pad_y * k * CIRCLE_MAX / 32768.0);
         }
     }
+    if (touch_stick && (touch_sx || touch_sy)) {   /* the touch controls' stick */
+        ax = (int)lrint((double)touch_sx * CIRCLE_MAX / 32767.0);
+        ay = (int)lrint((double)touch_sy * CIRCLE_MAX / 32767.0);
+    }
     int cx = dx * CIRCLE_MAX, cy = dy * CIRCLE_MAX;
     if (!cx && !cy) { cx = ax; cy = ay; }
     /* (the right stick is the pointer's while the touch screen shows over the view: albw/screen.cpp) */
-    uint32_t btn = keys | keys_second | pad_keys | (albw_pointer_stick() ? 0 : rstick_bits) | mouse_buttons();
+    uint32_t btn = keys | keys_second | pad_keys | (albw_pointer_stick() ? 0 : rstick_bits) | mouse_buttons() | touch_keys;
     /* A Teleport Station's area map (#69; 2026-11-22, the user: "the mouse does work but the wasd keys do not work on
        that"): the game chooses the station with the D-pad's Left and Right only, its circle pad moving the map, while
        the world map before it takes either. There the circle pad's digital Left and Right (WASD, the arrows, a pad's

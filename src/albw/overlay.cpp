@@ -28,6 +28,9 @@
 #include "albw/overlay.h"
 #include "coop_net.h"
 #include "../../native/runtime/albw/coop.h"
+
+extern "C" void albw_touchpad_draw(void* draw_list, void* font);   // the touch controls (native/runtime/albw/touch_controls.cpp, #45)
+extern "C" int albw_touchpad_here(void);                            // ...on a phone or a tablet
 #include "../../native/runtime/albw/coop_share.h"
 #include "albw/presentation.h"
 
@@ -702,6 +705,9 @@ void PlayerSettings::Publish() const {
     P::corner_map_size = s.corner_map_size;
     P::corner_map_opacity = s.corner_map_opacity;
     P::map_pauses = s.map_pauses;
+    P::touch_controls = s.touch_controls;
+    P::touch_size = s.touch_size;
+    P::touch_opacity = s.touch_opacity;
     for (std::size_t i = 0; i < s.hud_place.size(); i++) P::hud_place[i] = s.hud_place[i];
     for (std::size_t i = 0; i < s.tunics.size(); i++) {
         P::tunic_color[i] = Tunic::Target(s.tunics[i], static_cast<int>(i));
@@ -1223,6 +1229,9 @@ void Overlay::BuildFrame(std::uint32_t width, std::uint32_t height, void (*new_f
     if (!show && !building) {
         DrawControlHints(static_cast<float>(width), static_cast<float>(height));
     }
+    if (!show && !launching && !building) {   // phones and tablets: the touch controls
+        albw_touchpad_draw(ImGui::GetBackgroundDrawList(), Theme::title_font ? Theme::title_font : ImGui::GetFont());
+    }
     if (!launching) DrawCoop(scale, static_cast<float>(width), static_cast<float>(height));
     if (!launching) DrawShaderBuild(scale, static_cast<float>(width), static_cast<float>(height));
     if (GetPlayerSettings().show_fps && !launching) {
@@ -1257,7 +1266,8 @@ void Overlay::DrawHint(float scale, float width, float height) {
     }
     // aLinkBetweenScreens: the title's own "Press A to Start!" is on the touch screen, which is not shown: the hint says it, with
     // the button of the device in use (ButtonGlyphs::Keys: Enter on the keyboard)
-    const std::string hint = ButtonGlyphs::Keys("Press {Choose} to start        F1 or Back + Start: settings");
+    const std::string hint = ButtonGlyphs::device.load() == ButtonGlyphs::TouchScreen ? "Tap to start        Menu: settings"
+                             : ButtonGlyphs::Keys("Press {Choose} to start        F1 or Back + Start: settings");
     const char* label = hint.c_str();
     const float size = 22.f * scale;
     const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.f, label);
@@ -1795,6 +1805,14 @@ void Overlay::DrawControls(float scale, float label_width,
             }
         } else if (dev == ButtonGlyphs::Keyboard) {
             reference.push_back("The touch screen: click it with the mouse");
+        }
+        if (dev == ButtonGlyphs::TouchScreen) {   // (nothing to press a key with)
+            reference = {
+                "Move: the stick at the left, wherever your finger lands        Action, merge: A        Sword: B        Items: X Y",
+                "Items, Map, Gear: their buttons        Pause: Start        L, R: as the game uses them",
+                "The map, Items, Gear and the game's other menus: touch them",
+                "Settings: Menu, or Android's Back",
+            };
         }
     } else {
         reference = {
@@ -2986,6 +3004,20 @@ void Overlay::DrawMenu(float scale, bool appearing) {
             end_tab_item();
         }
         if (tab_item("Controls", 4)) {
+            if (albw_touchpad_here()) {   // phones and tablets (#45)
+                Section("TOUCH CONTROLS");
+                row("Touch controls");
+                player_changed |= OnOff("##touchcontrols", &p.touch_controls);
+                Note("The 3DS's buttons and circle pad drawn over the game, to play with your fingers. The stick is wherever "
+                     "your finger lands at the left. The map, Items, Gear and the game's other menus are touched directly. They "
+                     "go away while a controller is used and come back at a touch. On by default.");
+                ImGui::BeginDisabled(!p.touch_controls);
+                row("Their size");
+                player_changed |= ImGui::SliderFloat("##touchsize", &p.touch_size, .7f, 1.3f, "%.2f");
+                row("Their opacity");
+                player_changed |= ImGui::SliderFloat("##touchopacity", &p.touch_opacity, .15f, 1.f, "%.2f");
+                ImGui::EndDisabled();
+            }
             DrawControls(scale, label_width, default_focus);
             end_tab_item();
         }
@@ -3037,6 +3069,8 @@ void Overlay::DrawMenu(float scale, bool appearing) {
         const char* narrow = l.active ? "{MenuChoose} choose   {Tabs} tabs"
                                       : "{MenuChoose} choose   {MenuBack} back   {Tabs} tabs   {Close} close";
         const float room = ImGui::GetContentRegionAvail().x;
+        const bool touch = ButtonGlyphs::device.load() == ButtonGlyphs::TouchScreen;
+        if (touch) wide = narrow = l.active ? "Tap to choose" : "Tap to choose     Android's Back closes the menu";
         std::string help = ButtonGlyphs::Keys(wide);
         if (ImGui::CalcTextSize(help.c_str()).x > room) help = ButtonGlyphs::Keys(narrow);
         const float width = ImGui::CalcTextSize(help.c_str()).x;

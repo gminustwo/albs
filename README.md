@@ -68,6 +68,8 @@ ultrawide, at up to 144 FPS and 4K, with HDR, texture packs and save states.
   controller rebinding, save states (Back + RB to save, Back + LB to load), fast-forward (held),
   cheats (invincible, infinite energy, max rupees), a log of every play session, in-game updates,
   save sync with your own save server.
+- **Touch controls on Android**: the 3DS's buttons and circle pad drawn over the game, so a phone or tablet needs no
+  controller; the map, Items, Gear and the other menus are touched directly.
 - **Hint ghosts always have a hint for you**: they ask for Play Coins, which a 3DS earns as you walk around
   with it; here they are filled back up to 300 (wear the Hint Glasses to see the ghosts).
 - **Link's tunics and caps in any color**, changed as you play (the MODS tab).
@@ -168,6 +170,12 @@ it plays by **LAN or address** only.
 | Fast-forward (held, up to 3x) | Right stick click | G |
 | Fullscreen | | F11 |
 
+**On an Android phone or tablet** you can play without a controller. A, B, X, Y, L, R and Start are drawn over the game with
+buttons for Items, the map and Gear, and the stick is wherever your finger lands at the left. The map, Items, Gear, the file
+select and the game's other menus are touched directly, and a tap anywhere starts the game at the title. **Menu** (or Android's
+Back) opens the settings. The buttons go away while you use a controller and come back when you touch the screen; the CONTROLS
+tab turns them off and sets their size and opacity.
+
 The face buttons are yours to arrange on the CONTROLS tab: a diamond of the controller's four
 buttons (its own symbols or letters), each set to the game's A (action; choosing in menus), B
 (sword; going back), X or Y (items). The game's menus follow the same layout as play, so the
@@ -228,7 +236,7 @@ The settings menu (F1, Back + Start) has these tabs:
   (`user/albw/randomizer/saves/`), and the normal game's are never touched. `spoiler.json` in the
   seed's mod folder tells where everything is. With the European or Japanese game the randomizer is not
   offered, and seeds already made wait for the USA one. Then game mods (in `user/mods/game/`).
-- **CONTROLS** and **REPORT** (your session logs, and the bug report form).
+- **CONTROLS** (on Android, the touch controls too) and **REPORT** (your session logs, and the bug report form).
 
 ## Saves
 

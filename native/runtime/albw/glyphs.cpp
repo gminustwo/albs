@@ -67,7 +67,7 @@ u32 Forced() {
     if (forced < 0) {
         const char* e = std::getenv("ALBW_BUTTON_ICONS");
         forced = !e ? 0 : !std::strcmp(e, "xbox") ? G::Xbox : !std::strcmp(e, "playstation") || !std::strcmp(e, "ps") ? G::PlayStation
-                 : !std::strcmp(e, "nintendo") ? G::Nintendo : !std::strcmp(e, "keyboard") ? G::Keyboard : 0;
+                 : !std::strcmp(e, "nintendo") ? G::Nintendo : !std::strcmp(e, "keyboard") ? G::Keyboard : !std::strcmp(e, "touch") ? G::TouchScreen : 0;
     }
     return static_cast<u32>(forced);
 }
@@ -228,14 +228,15 @@ void Apply(u32 dev) {
                          play_shown.exchange(pshown) != pshown | play_symbols.exchange(psymbols) != psymbols;
     if (changed) version.fetch_add(1);
     if (device) {
-        static const char* const names[] = {"unknown", "keyboard", "Xbox", "PlayStation", "Nintendo"};
+        static const char* const names[] = {"unknown", "keyboard", "Xbox", "PlayStation", "Nintendo", "the touch controls (the game's own)"};
         std::fprintf(stderr, "albw: buttons: %s\n", names[dev]);
     }
 }
 
 } // namespace
 
-// video.c: the input just used. pad = 0: the keyboard or mouse, else a pad of SDL type sdl_type.
+// video.c: the input just used. pad = 0: the keyboard or mouse, 2: the touch controls (their buttons are the 3DS's: the
+// game's own icons, whatever the bindings), else a pad of SDL type sdl_type.
 extern "C" void albw_input_device(int pad, int sdl_type) {
     static bool named;
     if (!named) {
@@ -243,6 +244,7 @@ extern "C" void albw_input_device(int pad, int sdl_type) {
         G::key_name.store(KeyName); G::pad_name.store(PadName); G::role_name.store(RoleName);
     }
     if (const u32 f = Forced()) { Apply(f); return; }
+    if (pad == 2) { if (G::device.load(std::memory_order_relaxed) != G::TouchScreen) Apply(G::TouchScreen); return; }
     if (pad) device_type = static_cast<u32>(sdl_type);
     Apply(pad ? DeviceOf(sdl_type) : G::Keyboard);
 }

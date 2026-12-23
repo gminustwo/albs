@@ -154,7 +154,13 @@ int albw_samus_view(float *h, float *v);   /* Samus on the top screen in the gam
 int albw_map_marker(float *x, float *y);   /* minimap.cpp: her marker on the HUD's map as the game draws it (bottom screen pixels); 0 if none */
 int albw_map_focus(void);   /* minimap.cpp: the game's map shows a place of its own (1: the DNA scanner's way, 2: another); 0 if not */
 int albw_input_pad_active(void);   /* the last input came from a gamepad (glyphs.cpp) */
-void albw_input_device(int pad, int sdl_type);   /* video.c: the input just used (0 = keyboard/mouse), for the button names and icons (glyphs.cpp) */
+void albw_input_device(int pad, int sdl_type);   /* video.c: the input just used (0 = keyboard/mouse, 2 = the touch controls), for the button names and icons (glyphs.cpp) */
+/* The touch controls (touch_controls.cpp, #45): what the game shows, which says what they are (screen.cpp): play; someone
+   talking or a cutscene; the map pulled up; a menu of the touch screen; Items or Gear; the title and the story, where a touch is A;
+   3DS mode */
+enum { ALBW_TOUCH_PLAY, ALBW_TOUCH_TALK, ALBW_TOUCH_MAP, ALBW_TOUCH_MENU, ALBW_TOUCH_EQUIP, ALBW_TOUCH_TAP, ALBW_TOUCH_3DS };
+int albw_touchpad_mode(void);
+int albw_touchpad_here(void);   /* a phone or a tablet */
 void albw_input_bindings_changed(void);
 /* The game's menus take the bindings as play does (glyphs.cpp; until the playtest build 0.1.0z a pad's bottom face button chose and its
    right one went back in them, the menus' layout): albw_buttons_state (screen.cpp, each frame) says whether a menu

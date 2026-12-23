@@ -37,8 +37,8 @@ launcher makes alinkbetweenscreens-direct.sh beside the AppImage once the native
 Android
 -------
 The Android app (alinkbetweenscreens-<version>-android-arm64.apk: Android 10 or newer, a 64-bit
-phone or handheld with Vulkan 1.3, and a controller) cannot build the native code itself:
-the PC version builds it for the app.
+phone or handheld with Vulkan 1.3; a controller, or the touch controls drawn over the game,
+on by default) cannot build the native code itself: the PC version builds it for the app.
 1. On the PC, with your game file chosen: GAME tab, "Build for Android" (a few minutes).
 2. Install the APK and start it once, so it makes its folder.
 3. Connect the device to the PC over USB and open its storage. In

@@ -160,9 +160,10 @@ void Layout(float w, float h, int mode) {
         break;
     case ALBW_TOUCH_3DS:
         pad();
-        corner();
-        stick = true;
-        pill(Select, "Select", C_SELECT, w * .5f, 15.5f * u);
+        stick = true;   // (Start, Select and Menu beside the screens, not over the top one)
+        pill(Menu, "Menu", -1, 14.f * u, 7.f * u);
+        pill(Start, "Start", C_START, edge, 7.f * u);
+        pill(Select, "Select", C_SELECT, edge, 19.f * u);
         break;
     case ALBW_TOUCH_MAP:   // (L and R touch its Gear and Items buttons, B puts it away or is its Cancel: screen.cpp)
         pill(Items, "Items", C_R, edge, h - 58.f * u);
@@ -442,8 +443,9 @@ extern "C" void albw_touchpad_draw(void* draw_list, void* font_used) {
             draw->AddCircleFilled({k.x, k.y}, k.hw, lit ? fill_lit : fill, 48);
             draw->AddCircle({k.x, k.y}, k.hw, lit ? rim_lit : rim, 48, line);
         }
-        const float size = k.shape == Round ? k.hh * 1.25f : std::min(k.hh * 1.3f, 5.6f * u);
-        const ImVec2 t = font->CalcTextSizeA(size, FLT_MAX, 0.f, k.label);
+        float size = k.shape == Round ? k.hh * 1.25f : std::min(k.hh * 1.3f, 5.6f * u);
+        ImVec2 t = font->CalcTextSizeA(size, FLT_MAX, 0.f, k.label);
+        if (const float fit = k.hw * 1.6f / t.x; fit < 1.f) { size *= fit; t.x *= fit; t.y *= fit; }   // (a wider font)
         draw->AddText(font, size, {k.x - t.x * .5f, k.y - t.y * .5f}, lit ? ink_lit : ink, k.label);
     }
     if (HasStick() && (st.mode != ALBW_TOUCH_TALK || Held(Stick))) {   // its base where its finger landed (else at rest), the knob over it

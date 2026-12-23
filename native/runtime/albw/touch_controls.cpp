@@ -68,6 +68,7 @@ struct State {
     bool mouse_dropped = false;          // SDL's mouse made of a finger of ours: dropped until it lifts
     bool by_pad = false;                 // a controller or a key was used after the last touch
     unsigned down_ms[C_COUNT]{}, until_ms[C_COUNT]{};   // when each control was last pressed; let go early: held until then
+    unsigned stylus_ms = 0, stylus_until = 0;   // the same for a touch on the touch screen (stylus_until: 0 none let go early)
 } st;
 constexpr unsigned HoldMs = 60;
 
@@ -107,7 +108,11 @@ int ControlOf(int owner) {
 void Release(int i) {
     const int owner = st.fingers[static_cast<std::size_t>(i)].owner;
     if (owner == Stick) st.knob_x = st.knob_y = 0;
-    if (owner == Stylus) input_touch(0, -1, -1);
+    if (owner == Stylus) {   // (a quick tap is over before the game looks, once a frame)
+        st.stylus_until = st.stylus_ms + HoldMs;
+        if (static_cast<int>(st.stylus_until - SDL_GetTicks()) <= 0) { st.stylus_until = 0; input_touch(0, -1, -1); }
+        else if (!st.stylus_until) st.stylus_until = 1;
+    }
     LetGo(ControlOf(owner));
     st.fingers.erase(st.fingers.begin() + i);
 }
@@ -325,7 +330,7 @@ extern "C" int albw_touchpad_event(const SDL_Event* e, float msx, float msy) {
                 st.stick_y = std::clamp(y, rad, st.h - rad);
                 StickMove(x, y);
             }
-            if (owner == Stylus) input_touch(1, tx, ty);
+            if (owner == Stylus) { input_touch(1, tx, ty); st.stylus_ms = SDL_GetTicks(); st.stylus_until = 0; }
             st.fingers.push_back({e->tfinger.fingerId, owner});
             Press(ControlOf(owner));
             return 1;
@@ -391,6 +396,7 @@ extern "C" void albw_touchpad_frame(float w, float h) {
     started = true;
     std::scoped_lock g{st.lock};
     Layout(w, h, mode);
+    if (st.stylus_until && static_cast<int>(st.stylus_until - SDL_GetTicks()) <= 0) { st.stylus_until = 0; input_touch(0, -1, -1); }
     unsigned held = 0;
     int sx = 0, sy = 0;
     bool stick = false;

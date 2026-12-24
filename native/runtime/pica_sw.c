@@ -1559,11 +1559,22 @@ static int hud_nth_n[2]; static struct { uint32_t key; float y; int n; } hud_nth
    energy, and so their middles. Taken for a slide, that drew them off their place, the green below the frame, until the
    energy had stood still for 20 frames (2026-12-23, #47). Each picture's: whether its frame was drawn, and its slide. */
 #define HUD_GAUGE_FRAME .6f
-/* ...and the red glow that blinks round the gauge once it is empty (16 x 64 A4, 1.01 to 1.06 of the screen tall): it goes with
-   the gauge and places nothing. Too tall for the HUD's (not_hud), it was drawn alone at the 3DS's place, the lower left. */
+/* ...and the red glow that blinks round the gauge once it is empty (16 x 64 A4, 1.01 to 1.06 of the screen tall; the longer
+   gauge has one of its own): it goes with the gauge and places nothing. Too tall for the HUD's (not_hud), it was drawn alone
+   at the 3DS's place, the lower left. */
 #define HUD_GAUGE_GLOW 0x278ef957u
+#define HUD_GAUGE_GLOW_LONG 0x7147ee95u
 static struct { int drawn; float slide; } hud_gauge[2];
-void pica_top_dim_reset(int picture) { top_dim_seen[picture ? 1 : 0] = 0; hud_nth_n[picture ? 1 : 0] = 0; hud_gauge[picture ? 1 : 0].drawn = 0; }
+/* The sign with the floor's name as Link comes to another floor of a dungeon ("5F", 2.5 seconds, growing and shrinking about
+   its middle): its rim (64 x 32 A4), drawn first, in each picture; the rest of it is within the rim's box. Its plate's top
+   and left edge at its full size, the game's clip units. It is at the 3DS's upper left, where the game has nothing of its HUD:
+   still for 3 frames it was taken for the hearts, and they went down to the middle of the view, under it, until it was gone
+   (2026-12-23). */
+#define HUD_SIGN 0xb1eff8e6u
+#define HUD_SIGN_TOP .883f
+#define HUD_SIGN_LEFT .965f
+static struct { int drawn; float x0, x1, y0, y1; } hud_sign[2];
+void pica_top_dim_reset(int picture) { top_dim_seen[picture ? 1 : 0] = 0; hud_nth_n[picture ? 1 : 0] = 0; hud_gauge[picture ? 1 : 0].drawn = hud_sign[picture ? 1 : 0].drawn = 0; }
 /* the entry of the piece drawn now (its texture's key, its middle), -1 none; counts it in its picture: once a draw */
 static int hud_kept_nth;
 static int hud_kept_find(uint32_t key, float y, int picture) {
@@ -1618,6 +1629,9 @@ static float cn_t = -1e9f, cn_t_now = -1e9f, cn_b = 1e9f, cn_b_now = 1e9f, cn_l 
    hearts' place after a file was loaded, and the hearts sat in the middle of the view for seconds: 2026-12-10, the user's
    clip at 13 s.) */
 static float hh_top = -1e9f, hh_top_now = -1e9f;
+/* ...the hearts' height, and how far in from the edge the gauge reaches (0: no gauge), as last drawn: the floor's sign goes
+   below the hearts, beside the gauge */
+static float hh_bot_now = 1e9f, hh_high, ga_r_now = 1e9f, ga_in;
 static unsigned ll_frame = ~0u;
 /* ...the energy gauge drawn: a column at the left edge with a piece 0.45 of the screen tall or more (its frame), seen in
    the HUD's frames until 30 of them came without it. Before the player has the gauge the game puts the first hearts and
@@ -1681,6 +1695,8 @@ static void hud_layout_frame(float k) {   /* (k: the left side's size now, for i
     ll_top = ll_top_now; ll_top_now = -1e9f;
     ll_bot = ll_bot_now; ll_bot_now = 1e9f;
     hh_top = hh_top_now; hh_top_now = -1e9f;
+    if (hh_top > -1e8f && hh_bot_now < 1e8f) { hh_high = hh_top - hh_bot_now; ga_in = ga_r_now < 1e8f ? 1.f - ga_r_now : 0.f; }
+    hh_bot_now = ga_r_now = 1e9f;
     held_prev = held_now; held_now = 0;
     if (held_prev) { ll_top_held = ll_top; hh_top_held = hh_top; ll_bot_held = ll_bot; }
     hb_l = hb_l_now; hb_l_now = -1e9f; hb_r = hb_r_now; hb_r_now = 1e9f; hb_vb = hb_vb_now; hb_vb_now = 1e9f;
@@ -2119,16 +2135,23 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
        shimmer, sweeping over its window's curled ends in a quad 1.07 tall (e2c3977d, 128 x 64 A4), went to the hearts'
        place at the view's top, the left one, as the gauge: 2026-12-11, the user's state at the lamp's chest) */
     extern uint32_t pica_tex_key(void);
-    const int glow = pica_tex_key() == HUD_GAUGE_GLOW && (y0 + y1) * .5f >= .8f;
+    const int glow = (pica_tex_key() == HUD_GAUGE_GLOW || pica_tex_key() == HUD_GAUGE_GLOW_LONG) && (y0 + y1) * .5f >= .8f;
     const int not_hud = (x1 - x0 > .95f && !glow) || pica_tex_key() == 0xe2c3977du;
     /* a piece of the HUD remembered (above), whatever it touches now; also with nothing on the touch screen yet, as the game
        fades in (its first frames back from a minigame: the HUD at the 3DS's places for two) */
-    int kept = -1, kept_known = 0, dialogs = 0; float slide = 0.f;   /* (slide: how far the game has slid it down from its rest; up, less than 0) */
+    int kept = -1, kept_known = 0, dialogs = 0, sign = 0; float slide = 0.f;   /* (slide: how far the game has slid it down from its rest; up, less than 0) */
     extern int g_fi_replaying; extern int albw_hud_fading_in(void);
     if (!not_hud && layout != 2 && (y0 + y1) * .5f > 1.f / 3 && (layout || albw_hud_fading_in())) {
         static int off = -1; if (off < 0) off = getenv("PWR_ALBW_HUD_BY_GROUP") != NULL;   /* (=1: by its group alone, as before; a test) */
         const uint32_t k = pica_tex_key();
-        if ((k == 0x7a9729ccu || k == 0xda019ec5u || k == 0x95a18b9au) && !off) dialogs = !hud_kept_like(k, x0, x1, y0, y1);   /* (the game's font, the Japanese game's and its furigana: a dialog's speaker) */
+        if ((x0 + x1) * .5f > .25f && !off) {   /* (the upper left: none of the game's HUD) */
+            const int p = g_fi_replaying ? 1 : 0;
+            dialogs = 1;
+            if (k == HUD_SIGN) { hud_sign[p].drawn = 1; hud_sign[p].x0 = x0; hud_sign[p].x1 = x1; hud_sign[p].y0 = y0; hud_sign[p].y1 = y1; }
+            const float m = .01f;
+            sign = hud_sign[p].drawn && x0 >= hud_sign[p].x0 - m && x1 <= hud_sign[p].x1 + m && y0 >= hud_sign[p].y0 - m && y1 <= hud_sign[p].y1 + m;
+            if (sign && !layout) layout = 1;
+        } else if ((k == 0x7a9729ccu || k == 0xda019ec5u || k == 0x95a18b9au) && !off) dialogs = !hud_kept_like(k, x0, x1, y0, y1);   /* (the game's font, the Japanese game's and its furigana: a dialog's speaker) */
         else if (glow && !off) {   /* (drawn after the gauge's frame) */
             const int p = g_fi_replaying ? 1 : 0;
             if (hud_gauge[p].drawn) { kept_known = 1; slide = hud_gauge[p].slide; if (!layout) layout = 1; }
@@ -2201,6 +2224,8 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
                         const int beating = (R(0x08E) & 15) == 9 && R(0x082) == 0x00200010u;   /* (the beating heart's glow: 32 x 16, LA4) */
                         if (gauge) { if (top > ll_top_now) ll_top_now = top; }
                         else if (!beating && top > hh_top_now) hh_top_now = top;
+                        if (gauge) { if (right < ga_r_now) ga_r_now = right; }
+                        else if (!beating && bot < hh_bot_now) hh_bot_now = bot;
                         if (bot < ll_bot_now) ll_bot_now = bot;
                         if (left > hb_l_now) hb_l_now = left;
                         if (!beating && bot < hb_vb_now) hb_vb_now = bot;
@@ -2230,6 +2255,16 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
                 extern int albw_equip_panel(float *k, float *oy, float *ox);
                 float k = 1.f, oy = 0.f, ox = 0.f;
                 if (albw_equip_panel(&k, &oy, &ox)) { *msy = sy * k; *msx = sx * k; *moy = oy; *mox = ox; }
+            } else if (sign) {   /* the floor's sign: clear of what the player has at the upper left */
+                extern float albw_hud_size_now(void); extern float albw_hud_height(int place);
+                const float k = albw_hud_size_now();
+                if (albw_hud_place(0) == 0 && ga_in > 0.f) {   /* the hearts and the gauge: below the hearts, beside the gauge */
+                    *mox = ex - margin - hh_high * sx * k - margin - HUD_SIGN_TOP * sx;
+                    *moy = ey - ga_in * sy * k - margin * .6f - HUD_SIGN_LEFT * sy;
+                } else {   /* below it all */
+                    const float h = albw_hud_height(0);
+                    if (h > 0.f) *mox = ex - margin - h - margin - HUD_SIGN_TOP * sx;
+                }
             } else if (ux > 1.f / 3 && cy < -1.f / 3) {   /* the upper right: the game's counts */
                 const int place = albw_hud_place(3);
                 if (place < 0) return 3;

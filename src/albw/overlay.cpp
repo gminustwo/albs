@@ -2174,9 +2174,22 @@ void Overlay::DrawRandomizer(float label_width) {
         working();
     } else {
         ImGui::BeginDisabled(r.state == 1);
-        if (ImGui::Button("Add an Archipelago game...", {-FLT_MIN, 0.f})) Act(OverlayAction::Kind::ArchipelagoAdd);
+        // What came of it is below the button, often past the panel's end: the page moves up to show it
+        static bool pressed = false;
+        static std::string before;
+        if (ImGui::Button("Add an Archipelago game...", {-FLT_MIN, 0.f})) {
+            pressed = true;
+            before = r.added ? r.note : std::string{};
+            Act(OverlayAction::Kind::ArchipelagoAdd);
+        }
         ImGui::EndDisabled();
-        if (!r.note.empty() && r.added) Note(r.note.c_str());
+        if (!r.note.empty() && r.added) {
+            Note(r.note.c_str());
+            if (pressed && r.state != 1 && r.note != before) {
+                ImGui::SetScrollHereY(1.f);
+                pressed = false;
+            }
+        }
     }
     if (ImGui::Button("Its page: github.com/randomsalience/albw-archipelago", {-FLT_MIN, 0.f})) Act(OverlayAction::Kind::ArchipelagoPage);
 }

@@ -964,6 +964,7 @@ extern "C" void albw_overlay_frame(void) {
         case Kind::LauncherUpdate:
         case Kind::LauncherUpdatePage:
         case Kind::LauncherImportSaves:
+        case Kind::LauncherImportAlbwNative:
         case Kind::LauncherImportConfirm:
         case Kind::LauncherImportCancel:
         case Kind::LauncherSavesFolder:

@@ -76,6 +76,26 @@ static void fs_path(uint32_t type, uint32_t size, uint32_t ptr, char *out, size_
     }
 }
 
+/* Saves brought from a 3DS, an emulator or albw-native have no savedata/.format (a console and an emulator keep it outside
+   the save's files), and the game, told "not formatted", emptied them: until 0.1.2 every import was three new files at the
+   first start (found with #46). With the game's files there the save is formatted, as the game itself does it: 512 blocks,
+   1 folder, 4 files, duplicated, the same in all three releases. */
+static void save_format_kept(void) {
+    static const char *const names[] = { "SaveCommon.bin", "Save_0.bin", "Save_1.bin", "Save_2.bin" };
+    static const uint32_t info[4] = { 512 * 0x200u, 1, 4, 1 };
+    char p[1100]; FILE *f; int files = 0;
+    snprintf(p, sizeof p, "%s/savedata/.format", save_root());
+    if ((f = fopen(p, "rb"))) { fclose(f); return; }
+    for (int i = 0; i < 4; i++) {
+        char q[1100]; snprintf(q, sizeof q, "%s/savedata/%s", save_root(), names[i]);
+        if ((f = fopen(q, "rb"))) { if (fgetc(f) != EOF) files++; fclose(f); }
+    }
+    if (!files) return;   /* no save: the game formats it */
+    recomp_saves_write_begin();
+    if ((f = fopen(p, "wb"))) { fwrite(info, sizeof info, 1, f); fclose(f); }
+    recomp_saves_write_end();
+    fprintf(stderr, "svc: fs: a save without its format (%d of its 4 files, brought from elsewhere): kept as it is\n", files);
+}
 static uint32_t open_archive(uint32_t id, uint32_t ptype, uint32_t psize, uint32_t pptr, uint64_t *handle) {
     int slot = -1;
     for (int i = 1; i < MAX_ARCH; i++) if (!archives[i].id) { slot = i; break; }
@@ -238,6 +258,7 @@ void fs_user_handle(KThread *t, uint32_t *cmd, KObject *s) {
     case 0x845: {   /* GetFormatInfo(archive, path) -> total size, folders, files, duplicate data: the save data's, as its
                        FormatSaveData left them (savedata/.format), else "not formatted" and the game formats it */
         char p[1100]; uint32_t info[4] = {0}; FILE *f;
+        if (cmd[1] == 4) save_format_kept();
         snprintf(p, sizeof p, "%s/savedata/.format", save_root());
         if (cmd[1] != 4 || !(f = fopen(p, "rb"))) { cmd[0] = HDR(0x845, 1, 0); cmd[1] = RES_NOT_FORMATTED; return; }
         const size_t got = fread(info, sizeof info, 1, f); fclose(f);

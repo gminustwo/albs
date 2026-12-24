@@ -3,6 +3,7 @@
 #include "mods.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -298,6 +299,8 @@ std::vector<GameMod> GameMods() {
 
 std::string Describe(const GameMod& mod) {
     if (mod.path.empty()) return "no mod files found: a mod has romfs, exefs or a code patch";
+    if (const std::string seed = ReadText(P(mod.path) / SeedMarker); !JsonString(seed, "archipelago").empty())   // (launcher.cpp's TakeArchipelago)
+        return (g_release == ALBW_USA ? "an Archipelago game, with its own saves: " : "an Archipelago game, for the USA game only: not played with this one: ") + JsonString(seed, "hash");
     if (const std::string seed = ReadText(P(mod.path) / SeedMarker); !seed.empty())   // (made by the launcher's randomizer)
         return (g_release == ALBW_USA ? "a randomizer seed, with its own saves: " : "a randomizer seed, for the USA game only: not played with this one: ") + JsonString(seed, "hash");
     const fs::path folder = P(mod.path);
@@ -324,9 +327,38 @@ std::string Describe(const GameMod& mod) {
     return joined;
 }
 
+ArchipelagoGame ArchipelagoOf(const std::string& path) {
+    constexpr std::size_t At = 0x5FE5F8, Size = 0x50;   // "ARCH", version, seed, address, name[64], from the code's start
+    const std::string ips = ReadText(P(path) / "code.ips");
+    ArchipelagoGame game;
+    if (ips.compare(0, 5, "PATCH") != 0) return game;
+    std::array<unsigned char, Size> header{};
+    const auto byte = [&](std::size_t i) { return static_cast<std::size_t>(static_cast<unsigned char>(ips[i])); };
+    for (std::size_t p = 5; p + 5 <= ips.size() && ips.compare(p, 3, "EOF") != 0;) {
+        const std::size_t to = byte(p) << 16 | byte(p + 1) << 8 | byte(p + 2);
+        std::size_t size = byte(p + 3) << 8 | byte(p + 4);
+        p += 5;
+        const bool run = size == 0;   // one byte, repeated
+        if (run) {
+            if (p + 3 > ips.size()) return game;
+            size = byte(p) << 8 | byte(p + 1);
+            p += 2;
+        } else if (p + size > ips.size()) return game;
+        for (std::size_t i = std::max(to, At); i < std::min(to + size, At + Size); ++i)
+            header[i - At] = static_cast<unsigned char>(ips[run ? p : p + (i - to)]);
+        p += run ? 1 : size;
+    }
+    if (std::memcmp(header.data(), "ARCH", 4) != 0) return game;
+    game.found = true;
+    std::memcpy(&game.seed, header.data() + 8, 4);
+    for (std::size_t i = 0x10; i < Size && header[i]; ++i) game.player += static_cast<char>(header[i]);
+    return game;
+}
+
 std::string SeedTitle(const GameMod& mod) {
     if (mod.path.empty()) return {};
     const std::string seed = ReadText(P(mod.path) / SeedMarker);
+    if (!JsonString(seed, "archipelago").empty()) return "Archipelago: " + JsonString(seed, "hash") + " (" + JsonString(seed, "seed") + ")";
     return seed.empty() ? std::string() : JsonString(seed, "seed") + ": " + JsonString(seed, "hash");
 }
 

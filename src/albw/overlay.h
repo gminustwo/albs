@@ -483,6 +483,8 @@ struct OverlayAction {
         RandomizerCancel,         ///< alinkbetweenscreens: stop making it
         RandomizerUse,            ///< alinkbetweenscreens: play the seed in the folder `text` (empty: the normal game)
         RandomizerPage,           ///< alinkbetweenscreens: the randomizer's page
+        ArchipelagoAdd,           ///< alinkbetweenscreens: choose the zip of an Archipelago game
+        ArchipelagoPage,          ///< alinkbetweenscreens: its add-on's page
         LauncherSyncKeep,         ///< alinkbetweenscreens: save sync's conflict: this device's save goes to the server
         LauncherSyncUseServer,    ///< alinkbetweenscreens: save sync's conflict: the server's save in place of this device's
         LauncherSyncRetry,        ///< alinkbetweenscreens: save sync: ask the server again (it was away, or something failed)

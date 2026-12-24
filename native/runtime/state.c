@@ -230,6 +230,7 @@ void albw_state_quick_save(void) {
     else save_job(j);
 }
 
+extern void albw_archipelago_state(int begins);   /* albw/archipelago.cpp */
 /* the settings overlay's Quick load */
 void albw_state_quick_load(void) {
     save_wait();   /* a save still being written goes first */
@@ -265,6 +266,7 @@ void albw_state_quick_load(void) {
 
     if (k_freeze(1000)) { free(data); say("Not loaded: the game is busy, try again"); return; }
     /* the threads leave first (one waiting in the GX enqueue hook needs the worker to go on), then the worker finishes */
+    albw_archipelago_state(1);   /* (its client reads the memory: not while it changes) */
     if (k_abandon_all(3000)) fprintf(stderr, "state: not every thread stopped in time; loading anyway\n");
     if (gsp_quiesce(2000)) fprintf(stderr, "state: the GX worker did not finish in time; loading anyway\n");
     dsp_pause(1);
@@ -286,6 +288,7 @@ void albw_state_quick_load(void) {
     dsp_pause(0);
     gsp_release();
     k_state_resume();
+    albw_archipelago_state(0);
     free(data);
     say(bad ? "Loaded, but the quick save was damaged"
         : saves_put < 0 ? "Loaded, but the saves could not be put back (see the log)"

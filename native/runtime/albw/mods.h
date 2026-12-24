@@ -34,6 +34,13 @@ bool IsRandomizer(const GameMod& mod);
 /// or empty for any other mod
 inline constexpr const char* SeedMarker = "randomizer-seed.json";
 std::string SeedTitle(const GameMod& mod);
+/// The Archipelago game a mod's code patch holds (archipelago.cpp's header, read from its code.ips); not found: another mod
+struct ArchipelagoGame {
+    bool found = false;
+    unsigned seed = 0;
+    std::string player;
+};
+ArchipelagoGame ArchipelagoOf(const std::string& path);
 /// Whether the game chosen plays a mod: on, with files, and not a randomizer seed with another release than the USA one
 /// (its code patch is that game's). Such a seed keeps its place and its switch for when the USA game is back.
 bool Plays(const GameMod& mod);

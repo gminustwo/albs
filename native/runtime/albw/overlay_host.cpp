@@ -18,6 +18,7 @@
 #include "ini.h"
 #include "dump.h"   // (g_release)
 #include "mods.h"
+#include "archipelago.h"
 #include "randomizer_host.h"
 #include "albw.h"
 #include "albw/frame_rate.h"
@@ -244,8 +245,10 @@ void RefreshMods();
 void PollRandomizer() {
     static unsigned seen = 0;
     static int release = -1;   // (the game file's: another one chosen, the randomizer comes or goes)
+    static bool client = false;   // (Archipelago's)
     const unsigned now = albw_randomizer_changes();
-    if (now == seen && release == g_release) return;
+    if (now == seen && release == g_release && client == Archipelago::Connected()) return;
+    client = Archipelago::Connected();
     const bool list = seen != 0;
     if (release >= 0 && release != g_release) RefreshMods();   // (what the list says of the seeds)
     release = g_release;
@@ -1103,6 +1106,12 @@ extern "C" void albw_overlay_frame(void) {
             break;
         case Kind::RandomizerPage:
             albw_randomizer_page();
+            break;
+        case Kind::ArchipelagoAdd:
+            albw_archipelago_add();
+            break;
+        case Kind::ArchipelagoPage:
+            albw_archipelago_page();
             break;
         }
     }

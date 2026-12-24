@@ -1100,6 +1100,7 @@ int main(int argc, char **argv) {
 #ifdef __SWITCH__
     albw_nx_sample_me("main");
 #endif
+    { extern void albw_archipelago_start(void); albw_archipelago_start(); }   /* a multiworld's client may ask (albw/archipelago.cpp) */
     volatile int *done = k_start_main(0x100000);
     g_booted = 1;
 #ifdef __ANDROID__

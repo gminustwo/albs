@@ -77,6 +77,8 @@ ultrawide, at up to 144 FPS and 4K, with HDR, texture packs and save states.
   MODS tab). It is rickfay's [A Link Between Worlds
   Randomizer](https://github.com/rickfay/z17-randomizer), fetched and run for you; each seed has its
   own saves. For the USA game only, on Windows, Linux and Mac.
+- **Archipelago multiworlds** ([below](#archipelago-multiworlds)): your items in other players' games,
+  and theirs in yours, through Archipelago's own client.
 - **Discord Rich Presence**: your Discord profile shows that you're playing and where you are
   (Hyrule near Kakariko Village, a dungeon, the file select). On by default on PC and Mac, with the
   Discord app open on the same computer; a switch on the GAME tab turns it off.
@@ -148,6 +150,30 @@ In the game, open the menu (F1, or Back + Start) and the **CO-OP** tab:
 
 Everyone needs the same version. Frame rate, resolution and screen shape can differ. The Android app has no room codes yet:
 it plays by **LAN or address** only.
+
+## Archipelago multiworlds
+
+[Archipelago](https://archipelago.gg) shuffles the items of several games, each with its own player, into one
+another. A Link Between Worlds takes part through
+[randomsalience's add-on](https://github.com/randomsalience/albw-archipelago), a separate download that isn't on
+Archipelago's own list of games. On Windows, Linux, the Steam Deck or a Mac, with the USA game:
+
+1. Install [Archipelago](https://github.com/ArchipelagoMW/Archipelago/releases) and the add-on, as the add-on's
+   [setup guide](https://github.com/randomsalience/albw-archipelago/blob/main/docs/setup_en.md) says. Its steps for
+   Azahar aren't needed here.
+2. Open your `.apalbw` file with Archipelago and choose your game file when it asks. It makes a `.zip` beside it and
+   opens its client.
+3. In A Link Between Screens' launcher, on the **MODS** tab, press **Add an Archipelago game...** and choose that
+   `.zip`. It becomes the game to play, with its own saves; pick the normal game there to go back to it.
+4. Press **Play**, begin a new file, and connect to your multiworld in the client. The game says when the client is
+   connected, and so does its menu's MODS tab. What you find while it isn't is sent once it is.
+
+To skip step 3, set `mod_path` under `albw_settings` in Archipelago's `host.yaml` to the full path of your
+`user/mods/game` folder: the launcher then takes each new game from there by itself.
+
+The client has to run on the same computer, with no emulator open that uses the same port (45987, UDP). The game is
+in English in a multiworld, whatever the language setting. Loading a save state makes the client reconnect, which
+takes a second or two. Problems with items, logic or the client are for the add-on's page.
 
 ## Controls
 
@@ -231,7 +257,7 @@ The settings menu (F1, Back + Start) has these tabs:
   one in the game's color, one of twelve others, a random one or one you mix yourself. It shows at
   once, with texture packs too, on Link, in his paintings on the walls, on the map and the Gear
   screen. Below it, the randomizer (in the launcher): its options, a seed number to share a game or
-  any at random, **Make a seed** (about half a minute), and which game to play, the normal one or one
+  any at random, **Make a seed** (about half a minute), [Archipelago](#archipelago-multiworlds) games, and which game to play, the normal one or one
   of your seeds. Begin a new file in a seed: its saves and quick save are its own
   (`user/albw/randomizer/saves/`), and the normal game's are never touched. `spoiler.json` in the
   seed's mod folder tells where everything is. With the European or Japanese game the randomizer is not
@@ -368,7 +394,8 @@ Samus Returns* ports: their recompiler, 3DS runtime, renderer, launcher and menu
 is the [A Link Between Worlds Randomizer](https://github.com/rickfay/z17-randomizer) by rickfay and
 its contributors, built on Tocapa's original (GPL-2.0): a program of its own that the launcher
 downloads from its releases, not part of A Link Between Screens. Problems with a seed's items or
-logic are for its page; problems with running it here are for ours. The controller rumble is by
+logic are for its page; problems with running it here are for ours. Archipelago games are made and followed by
+[randomsalience's add-on](https://github.com/randomsalience/albw-archipelago) and its client, also programs of their own. The controller rumble is by
 [@AbstractMonkey](https://github.com/AbstractMonkey), from
 [albw-native](https://github.com/spacestate1/albw-native)
 ([PR #49](https://github.com/spacestate1/albw-native/pull/49), MIT). Online co-op connects the players with

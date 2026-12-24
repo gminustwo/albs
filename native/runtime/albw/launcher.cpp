@@ -81,6 +81,7 @@
 #include "dump.h"
 #include "ini.h"
 #include "mods.h"
+#include "archipelago.h"
 #include "randomizer_host.h"
 #include "albw.h"
 #include "albw/overlay.h"
@@ -1535,7 +1536,14 @@ HWND DialogOwner() {   // the launcher's window, so the dialog stays in front of
 #define DUMP_TITLE "The Legend of Zelda: A Link Between Worlds (USA, Europe or Japan), decrypted"
 constexpr const char* DumpTitle = DUMP_TITLE;
 
-std::string Browse(const std::string& current) {
+// A file with one of `extensions`, chosen with the system's dialog, which opens at `current` ("" when canceled)
+std::string BrowseFile(const std::string& current, const std::string& title, const std::string& what, const std::vector<std::string>& extensions) {
+    if (const char* test = std::getenv("PWR_TEST_BROWSE"); test && *test) return test;   // (a test's choice)
+    [[maybe_unused]] const auto joined = [&](const std::string& before, const std::string& between) {   // "*.3ds;*.cci"
+        std::string all;
+        for (const std::string& x : extensions) all += (all.empty() ? "" : between) + before + x;
+        return all;
+    };
 #ifdef _WIN32
     wchar_t file[4096] = L"";
     const std::wstring start = Wide(current);
@@ -1543,11 +1551,12 @@ std::string Browse(const std::string& current) {
     OPENFILENAMEW of{};
     of.lStructSize = sizeof of;
     of.hwndOwner = DialogOwner();
-    of.lpstrFilter = L"3DS game dumps (*.3ds, *.cci, *.cxi, *.zcci, *.zcxi)\0*.3ds;*.cci;*.cxi;*.zcci;*.zcxi\0All files\0*.*\0";
+    const std::wstring filter = Wide(what + " (" + joined("*.", ", ") + ")") + L'\0' + Wide(joined("*.", ";")) + L'\0' + L"All files" + L'\0' + L"*.*" + L'\0';
+    of.lpstrFilter = filter.c_str();   // (each part ends in a zero, the last one in two)
     of.lpstrFile = file;
     of.nMaxFile = 4096;
-    const std::wstring title = Wide(DumpTitle);
-    of.lpstrTitle = title.c_str();
+    const std::wstring wide_title = Wide(title);
+    of.lpstrTitle = wide_title.c_str();
     of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     return GetOpenFileNameW(&of) ? Narrow(file) : std::string{};
 #elif defined(__APPLE__)
@@ -1557,8 +1566,8 @@ std::string Browse(const std::string& current) {
         for (char c : text) q += c == '"' || c == '\\' ? std::string("\\") + c : std::string(1, c);
         return q + "\"";
     };
-    std::string script = "POSIX path of (choose file with prompt " + quote(DumpTitle) +
-                         " of type {\"3ds\", \"cci\", \"cxi\", \"zcci\", \"zcxi\"}";
+    std::string script = "POSIX path of (choose file with prompt " + quote(title) +
+                         " of type {\"" + joined("", "\", \"") + "\"}";
     std::error_code e;
     const fs::path folder = FromUtf8(current).parent_path();
     if (!current.empty() && fs::is_directory(folder, e)) script += " default location (POSIX file " + quote(Utf8(folder)) + ")";
@@ -1575,11 +1584,11 @@ std::string Browse(const std::string& current) {
     return {};   // no file dialog on the Switch: the game file is found in the user folder (FindGame)
 #else
     (void)current;
-    const char* cmd = std::system("command -v zenity >/dev/null 2>&1") == 0
-        ? "env -u LD_LIBRARY_PATH zenity --file-selection --title='" DUMP_TITLE "' "
-          "--file-filter='3DS game dumps | *.3ds *.cci *.cxi *.zcci *.zcxi' --file-filter='All files | *' 2>/dev/null"
-        : "env -u LD_LIBRARY_PATH kdialog --getopenfilename . '*.3ds *.cci *.cxi *.zcci *.zcxi' 2>/dev/null";
-    FILE* p = popen(cmd, "r");
+    const std::string cmd = std::system("command -v zenity >/dev/null 2>&1") == 0
+        ? "env -u LD_LIBRARY_PATH zenity --file-selection --title='" + title + "' "
+          "--file-filter='" + what + " | " + joined("*.", " ") + "' --file-filter='All files | *' 2>/dev/null"
+        : "env -u LD_LIBRARY_PATH kdialog --getopenfilename . '" + joined("*.", " ") + "' 2>/dev/null";   // (the texts are this program's own)
+    FILE* p = popen(cmd.c_str(), "r");
     if (!p) return {};
     char buf[4096];
     std::string out;
@@ -1587,6 +1596,10 @@ std::string Browse(const std::string& current) {
     pclose(p);
     return Trim(out);
 #endif
+}
+
+std::string Browse(const std::string& current) {
+    return BrowseFile(current, DumpTitle, "3DS game dumps", {"3ds", "cci", "cxi", "zcci", "zcxi"});
 }
 
 // A folder, chosen with the system's dialog ("" when canceled). Windows: the shell's folder picker (COM, on this
@@ -2733,6 +2746,7 @@ struct RandomizerJob {
     Child tool;          // curl or the randomizer, while it runs
     bool cancel = false;
     int state = 0;       // Randomizer::Snapshot::state
+    bool added = false;  // Randomizer::Snapshot::added
     std::string note;
     float progress = -1.f;
     std::atomic<unsigned> changes{1};
@@ -2742,10 +2756,11 @@ RandomizerJob& RJ() {
     return *job;
 }
 fs::path RandomizerFolder() { return FromUtf8(NativeMods::UserFolder()) / "albw" / "randomizer"; }
-void RandomizerStatus(int state, const std::string& note, float progress = -1.f) {
+void RandomizerStatus(int state, const std::string& note, float progress = -1.f, bool added = false) {
     {
         std::scoped_lock lock{RJ().lock};
         RJ().state = state;
+        RJ().added = added;
         RJ().note = note;
         RJ().progress = progress;
     }
@@ -2897,6 +2912,7 @@ void StartRandomizer(const std::string& typed) {
         std::scoped_lock lock{job.lock};
         if (job.state == 1) return;
         job.state = 1;
+        job.added = false;
         job.note = "Starting";
         job.progress = 0.f;
         job.cancel = false;
@@ -2924,6 +2940,111 @@ void StartRandomizer(const std::string& typed) {
         }
     });
 }
+// ---- Archipelago (the MODS tab; discussion #24): a game of a multiworld, played with its own client (archipelago.cpp) ----
+// The add-on (github.com/randomsalience/albw-archipelago) patches the player's dump itself and makes a zip with a mod's folder in
+// it, 00040000000EC300; its mod_path setting puts that folder where it is told as well. Either way it becomes a seed here:
+// "Archipelago <player> <seed>" in the game mods folder, with the randomizer's marker, so it is chosen, played and given its own
+// saves as the randomizer's seeds are. The same game patched again takes its old folder's place and keeps its saves.
+constexpr const char* ArchipelagoPageUrl = "https://github.com/randomsalience/albw-archipelago";
+constexpr const char* ArchipelagoFolder = "00040000000EC300";
+
+// The mod's folder `from`, moved into the game mods folder as a seed: "" and its name in `made`, else what went wrong
+std::string TakeArchipelago(const fs::path& from, std::string& made) {
+    const NativeMods::ArchipelagoGame game = NativeMods::ArchipelagoOf(Utf8(from) + "/");
+    if (!game.found) return "That isn't an Archipelago game for A Link Between Worlds.";
+    std::string player;
+    for (const char c : game.player) player += std::isalnum(static_cast<unsigned char>(c)) || c == '-' || c == '_' || c == ' ' ? c : '_';
+    player = Trim(player);
+    made = "Archipelago " + (player.empty() ? std::string("player") : player) + " " + std::to_string(game.seed);
+    const fs::path to = FromUtf8(NativeMods::GameModFolder()) / FromUtf8(made), old = RandomizerFolder() / "archipelago.old";
+    std::error_code e;
+    if (!WriteText(from / NativeMods::SeedMarker, "{\n \"seed\": \"" + std::to_string(game.seed) + "\",\n \"hash\": \"" + JsonEscape(game.player) +
+                                                      "\",\n \"archipelago\": \"" + ArchipelagoPageUrl + "\"\n}\n"))
+        return "The Archipelago game could not be written.";
+    fs::create_directories(old.parent_path(), e);
+    fs::remove_all(old, e);
+    e.clear();
+    const bool again = fs::exists(to, e);
+    if (again) fs::rename(to, old, e);
+    if (!e) fs::rename(from, to, e);
+    if (e) {
+        const std::string why = e.message();
+        if (again && !fs::exists(to, e)) fs::rename(old, to, e);
+        return "The Archipelago game could not be put in the game mods folder: " + why;
+    }
+    fs::remove_all(old, e);
+    Say("launcher: archipelago: %s %s\n", made.c_str(), again ? "made again" : "added");
+    return {};
+}
+void ArchipelagoStatus(int state, const std::string& note, float progress = -1.f) { RandomizerStatus(state, note, progress, true); }
+constexpr const char* ArchipelagoReady = "Ready: press Play on the GAME tab, begin a new file, and connect in Archipelago's client.";
+
+// The button: the zip the add-on made, unpacked on the randomizer's thread
+void AddArchipelago() {
+    RandomizerJob& job = RJ();
+    { std::scoped_lock lock{job.lock}; if (job.state == 1) return; }
+    const std::string chosen = BrowseFile("", "The .zip Archipelago made from your .apalbw file", "Archipelago games", {"zip", "apalbw"});
+    if (chosen.empty()) return;
+    if (Lower(Utf8(FromUtf8(chosen).extension())) == ".apalbw") {
+        ArchipelagoStatus(3, "Open the .apalbw file with Archipelago first: it makes a .zip beside it. Add that one here.");
+        return;
+    }
+#ifndef ALBW_HAVE_ZLIB
+    ArchipelagoStatus(3, "This build can't unpack a zip.");
+#else
+    { std::scoped_lock lock{job.lock}; job.cancel = false; }
+    ArchipelagoStatus(1, "Unpacking", 0.f);
+    if (job.worker.joinable()) job.worker.join();
+    job.worker = std::thread([chosen] {
+        const fs::path unpacked = RandomizerFolder() / "archipelago.new";
+        std::error_code e;
+        fs::remove_all(unpacked, e);
+        std::string made, error = Unzip(FromUtf8(chosen), unpacked, std::string(ArchipelagoFolder) + "/", RandomizerCanceled,
+                                        [](std::size_t, std::size_t, float part) { ArchipelagoStatus(1, "Unpacking", part); });
+        if (const std::size_t at = error.find("The download"); at == 0) error = "The zip" + error.substr(12);   // (Unzip's words are a download's)
+        if (error.empty()) error = TakeArchipelago(unpacked, made);
+        fs::remove_all(unpacked, e);
+        if (error == "Canceled.") ArchipelagoStatus(0, "");
+        else if (!error.empty()) {
+            Say("launcher: archipelago: not added: %s\n", error.c_str());
+            ArchipelagoStatus(3, error);
+        } else {
+            UseSeed(made);
+            ArchipelagoStatus(2, ArchipelagoReady);
+        }
+    });
+#endif
+}
+
+// The folder the add-on's mod_path setting put in the game mods folder: taken once nothing in it has changed for three looks,
+// one a second (it copies some 400 files), or at once (`now`: Play). "" or why it can't be played yet.
+std::string AdoptArchipelago(bool now) {
+    static std::uintmax_t last = 0;
+    static int still = 0;
+    const fs::path from = FromUtf8(NativeMods::GameModFolder()) / ArchipelagoFolder;
+    std::error_code e;
+    if (!NativeMods::ArchipelagoOf(Utf8(from) + "/").found) { last = 0; still = 0; return {}; }
+    { std::scoped_lock lock{RJ().lock}; if (RJ().state == 1) return now ? "Wait until the seed is ready." : ""; }
+    std::uintmax_t sum = 1;
+    for (fs::recursive_directory_iterator it(from, e), end; !e && it != end; it.increment(e)) {
+        std::error_code x;
+        if (it->is_regular_file(x)) sum += 1 + it->file_size(x);
+    }
+    if (sum != last) { last = sum; still = 0; if (!now) return {}; }
+    if (!now && ++still < 3) return {};
+    std::string made;
+    const std::string error = TakeArchipelago(from, made);
+    last = 0;
+    still = 0;
+    if (!error.empty()) {
+        Say("launcher: archipelago: %s\n", error.c_str());
+        return error;
+    }
+    UseSeed(made);
+    ArchipelagoStatus(2, ArchipelagoReady);
+    return {};
+}
+
 void CancelRandomizer() {
     std::scoped_lock lock{RJ().lock};
     if (RJ().state != 1) return;
@@ -3683,6 +3804,7 @@ bool StartGame() {
 #endif
     // a randomizer seed on: the game with that seed's own saves and quick save, and no save sync (the server has the normal
     // game's). Set for the game's process only: the launcher's own saves (the import, the sync) stay the normal game's
+    if (*RandomizerZip && !AdoptArchipelago(true).empty()) return false;   // (never with the normal game's saves)
     const std::string seed = std::getenv("PWR_SAVE_DIR") ? std::string() : ActiveSeed();
     const auto set = [](const char* name, const std::string& value) {
 #ifdef _WIN32
@@ -3873,6 +3995,7 @@ bool albw_randomizer_snapshot(ALBW::Randomizer::Snapshot& out) {
     { std::scoped_lock lock{S.lock}; in_game = S.in_game; }
     out.option = !*RandomizerZip ? 0 : in_game ? 2 : g_release != ALBW_USA ? 3 : 1;
     if (!in_game) out.values = RandomizerValues();
+    out.archipelago = !in_game || !Archipelago::On() ? 0 : Archipelago::Connected() ? 2 : 1;
     for (const auto& mod : NativeMods::GameMods()) {
         const std::string title = NativeMods::SeedTitle(mod);
         if (title.empty()) continue;
@@ -3882,6 +4005,7 @@ bool albw_randomizer_snapshot(ALBW::Randomizer::Snapshot& out) {
     {
         std::scoped_lock lock{RJ().lock};
         out.state = RJ().state;
+        out.added = RJ().added;
         out.note = RJ().note;
         out.progress = RJ().progress;
     }
@@ -3907,6 +4031,8 @@ void albw_randomizer_make(const std::string& seed) { StartRandomizer(seed); }
 void albw_randomizer_cancel(void) { CancelRandomizer(); }
 void albw_randomizer_use(const std::string& folder) { UseSeed(folder); }
 void albw_randomizer_page(void) { OpenPage(RandomizerPageUrl); }
+void albw_archipelago_add(void) { AddArchipelago(); }
+void albw_archipelago_page(void) { OpenPage(ArchipelagoPageUrl); }
 
 /// 3DNewLand's 60 FPS patch as a game mod: never offered here (the menu's row stays hidden)
 extern "C" int albw_fps60_option(void) { return 0; }
@@ -4298,6 +4424,11 @@ int Launcher() {
         ApplyInstalled();   // a GPU driver AlbwActivity unpacked
         ApplyImported();    // a game file or native code AlbwActivity copied in
 #endif
+        static auto looked = std::chrono::steady_clock::now();
+        if (const auto now = std::chrono::steady_clock::now(); *RandomizerZip && now - looked >= std::chrono::seconds(1)) {
+            looked = now;
+            AdoptArchipelago(false);
+        }
         Publish();
         if (!video_frame()) break;   // the window was closed (or its picture lost for good: video_end_reason, in the log)
         std::this_thread::sleep_for(std::chrono::milliseconds(4));   // the presentation paces it; without V-Sync too

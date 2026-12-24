@@ -12,3 +12,5 @@ void albw_randomizer_make(const std::string& seed);
 void albw_randomizer_cancel(void);
 void albw_randomizer_use(const std::string& folder);
 void albw_randomizer_page(void);
+void albw_archipelago_add(void);                                       ///< Archipelago: the zip its add-on made, chosen and added as a seed
+void albw_archipelago_page(void);

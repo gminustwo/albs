@@ -116,8 +116,10 @@ struct Snapshot {
     int state = 0;        ///< 0 none, 1 a seed being made, 2 made, 3 failed
     float progress = -1.f;
     std::string note;     ///< Its step, the seed made, or what went wrong
+    bool added = false;   ///< The state and the note are of an Archipelago game being added, not of a seed being made
     std::vector<Seed> seeds;
     std::string active;   ///< The seed played: its folder, or empty (the normal game)
+    int archipelago = 0;  ///< In an Archipelago game: 1 its client isn't connected, 2 it is
 };
 
 } // namespace ALBW::Randomizer

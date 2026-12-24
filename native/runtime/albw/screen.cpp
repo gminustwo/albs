@@ -1090,6 +1090,8 @@ extern "C" void albw_hud_note(int piece, float h) {
 }
 // ...how far from its place's edge it goes (those before it there)
 extern "C" float albw_hud_stack(int piece) { return StackBefore(piece); }
+// ...and the height of all that is in a place now (0: nothing)
+extern "C" float albw_hud_height(int place) { return PlaceHeight(place); }
 // pica_sw.c: a talk window's frame drawn this frame, its lower and upper edges in the view (clip x)
 extern "C" void albw_dialog_note(float lo, float hi) {
     dialog_lo.store(lo, std::memory_order_relaxed);

@@ -32,6 +32,9 @@ void PlayerSettings::Load(const std::string& path) {
     flag("fill_16_10", fill_16_10);
     fill_16_10 = fill_16_10 && widescreen;   // the same: it keeps 16:9's width
     flag("aspect_4_3", aspect_4_3);
+    flag("aspect_5_3", aspect_5_3);
+    aspect_4_3 = aspect_4_3 && !aspect_5_3;   // one or the other
+    flag("straight_stick", straight_stick);
     number("camera_zoom", camera_zoom);
     camera_zoom = std::clamp(camera_zoom, CameraZoomMin, CameraZoomMax);
     flag("wide_culling", wide_culling);
@@ -156,6 +159,8 @@ void PlayerSettings::Save(const std::string& path) const {
     flag("ultrawide", ultrawide);
     flag("fill_16_10", fill_16_10);
     flag("aspect_4_3", aspect_4_3);
+    flag("aspect_5_3", aspect_5_3);
+    flag("straight_stick", straight_stick);
     number("camera_zoom", camera_zoom);
     flag("wide_culling", wide_culling);
     number("hud_scale", hud_scale);
@@ -270,9 +275,10 @@ extern "C" int albw_settings_wide_culling(void) {
     return ALBW::GetOverlay().GetPlayerSettings().AsPlayed().wide_culling;
 }
 
-// main.c: 4:3 mode as the game starts (not in 3DS mode): its window opens 4:3
-extern "C" int albw_settings_aspect_4_3(void) {
-    return ALBW::GetOverlay().GetPlayerSettings().AsPlayed().aspect_4_3;
+// main.c: 4:3 or 5:3 mode as the game starts (not in 3DS mode): its window opens in that shape; NULL: neither
+extern "C" const char* albw_settings_window_aspect(void) {
+    const ALBW::PlayerSettings p = ALBW::GetOverlay().GetPlayerSettings().AsPlayed();
+    return p.aspect_4_3 ? "4:3" : p.aspect_5_3 ? "5:3" : nullptr;
 }
 
 // main.c, once the settings are read: 3DS mode when the player's setting has it. Published again as played

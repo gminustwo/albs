@@ -23,7 +23,7 @@ int albw_settings_wide_culling(void);          /* the game draws all of a wider 
 /* 3DS mode (the Game tab's, off by default): once the settings are read, 1 when the game plays so (both screens, the
    3DS's 5:3 view, the HUD on the touch screen; the caller sets the screens) */
 int albw_original_3ds_start(void);
-int albw_settings_aspect_4_3(void);            /* 4:3 mode as played (not in 3DS mode): the window opens 4:3 */
+const char *albw_settings_window_aspect(void); /* "4:3" or "5:3" in that mode as played (not in 3DS mode): the window's shape; else NULL */
 void albw_state_quick_save(void);             /* state.c: the settings' Quick save and Quick load (main thread) */
 void albw_state_quick_load(void);
 const char *albw_state_message(void);          /* state.c: "Saved", "Loaded"... once, for the screen */

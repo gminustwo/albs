@@ -1554,7 +1554,16 @@ static int top_dim_seen[2];
 #define HUD_KEPT 48
 static struct { uint32_t key; int nth, still, known; unsigned seen; float y, x, rest, hx, hy; } hud_kept[HUD_KEPT];   /* (hx, hy: half its box) */
 static int hud_nth_n[2]; static struct { uint32_t key; float y; int n; } hud_nth[2][HUD_KEPT];
-void pica_top_dim_reset(int picture) { top_dim_seen[picture ? 1 : 0] = 0; hud_nth_n[picture ? 1 : 0] = 0; }
+/* ...the energy gauge's slide is its frame's, the first of its pieces drawn and never the bar's height (0.72 to 0.80 of the
+   screen, its inside 0.63 to 0.70): the bar in it, and the green that shows what an item took, change their height with the
+   energy, and so their middles. Taken for a slide, that drew them off their place, the green below the frame, until the
+   energy had stood still for 20 frames (2026-12-23, #47). Each picture's: whether its frame was drawn, and its slide. */
+#define HUD_GAUGE_FRAME .6f
+/* ...and the red glow that blinks round the gauge once it is empty (16 x 64 A4, 1.01 to 1.06 of the screen tall): it goes with
+   the gauge and places nothing. Too tall for the HUD's (not_hud), it was drawn alone at the 3DS's place, the lower left. */
+#define HUD_GAUGE_GLOW 0x278ef957u
+static struct { int drawn; float slide; } hud_gauge[2];
+void pica_top_dim_reset(int picture) { top_dim_seen[picture ? 1 : 0] = 0; hud_nth_n[picture ? 1 : 0] = 0; hud_gauge[picture ? 1 : 0].drawn = 0; }
 /* the entry of the piece drawn now (its texture's key, its middle), -1 none; counts it in its picture: once a draw */
 static int hud_kept_nth;
 static int hud_kept_find(uint32_t key, float y, int picture) {
@@ -2110,7 +2119,8 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
        shimmer, sweeping over its window's curled ends in a quad 1.07 tall (e2c3977d, 128 x 64 A4), went to the hearts'
        place at the view's top, the left one, as the gauge: 2026-12-11, the user's state at the lamp's chest) */
     extern uint32_t pica_tex_key(void);
-    const int not_hud = x1 - x0 > .95f || pica_tex_key() == 0xe2c3977du;
+    const int glow = pica_tex_key() == HUD_GAUGE_GLOW && (y0 + y1) * .5f >= .8f;
+    const int not_hud = (x1 - x0 > .95f && !glow) || pica_tex_key() == 0xe2c3977du;
     /* a piece of the HUD remembered (above), whatever it touches now; also with nothing on the touch screen yet, as the game
        fades in (its first frames back from a minigame: the HUD at the 3DS's places for two) */
     int kept = -1, kept_known = 0, dialogs = 0; float slide = 0.f;   /* (slide: how far the game has slid it down from its rest; up, less than 0) */
@@ -2119,10 +2129,18 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
         static int off = -1; if (off < 0) off = getenv("PWR_ALBW_HUD_BY_GROUP") != NULL;   /* (=1: by its group alone, as before; a test) */
         const uint32_t k = pica_tex_key();
         if ((k == 0x7a9729ccu || k == 0xda019ec5u || k == 0x95a18b9au) && !off) dialogs = !hud_kept_like(k, x0, x1, y0, y1);   /* (the game's font, the Japanese game's and its furigana: a dialog's speaker) */
-        else if (k && !off) {
+        else if (glow && !off) {   /* (drawn after the gauge's frame) */
+            const int p = g_fi_replaying ? 1 : 0;
+            if (hud_gauge[p].drawn) { kept_known = 1; slide = hud_gauge[p].slide; if (!layout) layout = 1; }
+        } else if (k && !off) {
             kept = hud_kept_find(k, (y0 + y1) * .5f, g_fi_replaying ? 1 : 0);
             kept_known = kept >= 0 && hud_kept[kept].known;
             if (kept_known) { slide = hud_kept[kept].rest - (x0 + x1) * .5f; if (fabsf(slide) < .012f) slide = 0.f; if (!layout) layout = 1; }
+            if (!hud_key(k) && (y0 + y1) * .5f >= .8f) {   /* (the column at the left edge) */
+                const int p = g_fi_replaying ? 1 : 0;
+                if (!hud_gauge[p].drawn && x1 - x0 >= HUD_GAUGE_FRAME) { hud_gauge[p].drawn = 1; hud_gauge[p].slide = slide; }
+                else if (hud_gauge[p].drawn && kept_known) slide = hud_gauge[p].slide;
+            }
             else if (!hud_key(k) && (kept < 0 || hud_kept[kept].still < 3)) dialogs = !hud_kept_like(k, x0, x1, y0, y1);
             if (!g_fi_replaying && layout == 1 && k != HUD_SPARKLE && (kept_known || cy > 1.f / 3))
                 hud_kept_note(kept, k, (y0 + y1) * .5f, (x0 + x1) * .5f, (x1 - x0) * .5f, (y1 - y0) * .5f);
@@ -2171,7 +2189,7 @@ int pica_top_ui_scale(const Vtx *shaded, const uint32_t *slots, uint32_t count, 
                 const uint32_t tkey = pica_tex_key();
                 const int column = (y0 + y1) * .5f >= .8f, tall = x1 - x0 >= .45f, sparkle = tkey == HUD_SPARKLE, key = hud_key(tkey);
                 const int gauge = !key && column && (tall || gauge_shown);   /* (gauge_shown: its pieces short of 0.45 too) */
-                if (!g_fi_replaying && !sparkle) {
+                if (!g_fi_replaying && !sparkle && !glow) {
                     float top = x1, bot = x0, left = y1, right = y0;   /* (the game's units) */
                     hud_envelope(tkey, &top, &bot, &left, &right);   /* (a beat's reach: hud_envelope) */
                     left_drawn_now = 1; if (kept_known) held_now = 1;

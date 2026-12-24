@@ -61,7 +61,8 @@ ultrawide, at up to 144 FPS and 4K, with HDR, texture packs and save states.
   pop-in at the sides), the HUD kept at its shape in the corners or hidden; a camera zoom (pulled
   back to show more of the world, 0.7 by default and down to 0.5, or closer); past the edge of
   the overworld area you're in, the land of the areas around it is drawn (their terrain: no
-  people or enemies), where the 3DS would never show it; a 4:3 mode;
+  people or enemies), where the 3DS would never show it; a 5:3 mode
+  (the shape of the 3DS's top screen) and a 4:3 mode;
   stereoscopic 3D (side by side), V-Sync, an FPS counter. The new game's opening nightmare is shown
   at 16:9 at most: its backdrop doesn't reach further.
 - A launcher, a settings menu in the game's colors (F1, or Back + Start on a controller),
@@ -213,8 +214,9 @@ symbols follow the device and the bindings, in its text, on the action prompt an
 badges of the map and Items screens, and the file delete prompt names its X, L and R the same way
 (L1 and R1, LB and RB, or the keys): an Xbox controller's letters, a PlayStation controller's
 symbols, or the keyboard's keys. With a texture pack the pack's font stays (the symbols are drawn
-into it). Rebinding every control, the trigger press point, the stick's dead zone (5% by default)
-and rumble are on the same tab. The controller rumbles (High by
+into it). Rebinding every control, the trigger press point, the stick's dead zone (5% by default),
+straight movement and rumble are on the same tab. **Straight movement** (off by default) walks Link
+exactly where you push: the 3DS game turns the stick about 5 degrees, so up goes a little to the left. The controller rumbles (High by
 default; Off, Low or Medium there) when Link is hit, falls or dies, with the camera's shakes,
 hammer landings, spin attacks, dashes into walls, wall merging, portals, doors and item gets,
 and, if you turn it on, with a heartbeat while the hearts run low.
@@ -231,7 +233,7 @@ The settings menu (F1, Back + Start) has these tabs:
 - **GAME**: volume, Discord Rich Presence, 3DS mode (from the next start), quick save and load,
   restart, quit. In the launcher: the game file, the native code, the language, saves import, updates.
 - **DISPLAY**: video presets, fullscreen, the display the game opens on (with two or more
-  connected), widescreen, ultrawide, fill 16:10, 4:3 mode, camera zoom, HDR, stereoscopic 3D
+  connected), widescreen, ultrawide, fill 16:10, 5:3 mode (the 3DS's shape), 4:3 mode, camera zoom, HDR, stereoscopic 3D
   (its depth up to 300%, three times a 3DS's), FXAA, smooth texture packs, brightness, contrast and saturation, internal resolution,
   anisotropic filtering, upscaling, frame rate (60, 90, 120, 144), V-Sync, the FPS counter, the
   menu's size; for slower computers, power-saving waits, drawing only the 3DS's view and the

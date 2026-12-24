@@ -35,6 +35,7 @@ struct PlayerSettings {
     bool ultrawide = true;   ///< With widescreen: the view fills a window wider than 16:9, up to 32:9 (never on without it)
     bool fill_16_10 = true;  ///< With widescreen: the view fills a window taller than 16:9, down to 16:10 (never on without it)
     bool aspect_4_3 = false; ///< alinkbetweenscreens: 4:3 mode (Presentation::aspect_4_3), in place of widescreen while on
+    bool aspect_5_3 = false; ///< aLinkBetweenScreens: 5:3 mode, the 3DS's top screen's own shape, in place of widescreen while on (#28)
     float camera_zoom = .7f; ///< The view in play: below 1 wider, above 1 closer (0.7: pulled back, the default since 2026-12-09)
     bool wide_culling = true; ///< alinkbetweenscreens: the game draws all of a wider view (Presentation::wide_culling)
     float hud_scale = .6f;
@@ -56,6 +57,7 @@ struct PlayerSettings {
     float corner_map_size = .4f, corner_map_opacity = .7f;
     bool touch_controls = true;       ///< Phones and tablets: the 3DS's buttons over the picture (#45), their size and opacity
     float touch_size = 1.f, touch_opacity = .75f;
+    bool straight_stick = false;      ///< Link goes exactly where the stick points (Presentation::straight_stick, #44)
     bool map_pauses = true;           ///< The game stopped while the map is up (Presentation::map_pauses)
     float panel_scale = 1.f;
     bool fit_pause = true;  ///< The pause screen laid out over the whole window, its pieces keeping their shape
@@ -579,7 +581,7 @@ private:
                     const std::function<void()>& default_focus);
     /// alinkbetweenscreens: the Save sync row (the launcher's Game tab and the game's), only while save sync is on.
     void DrawSaveSync(const LauncherSnapshot& launcher, float label_width);
-    void DrawControls(float scale, float label_width, const std::function<void()>& default_focus);
+    bool DrawControls(PlayerSettings& p, float scale, float label_width, const std::function<void()>& default_focus);   ///< true: changed
     bool DrawTunics(PlayerSettings& p, float label_width, const std::function<void()>& default_focus);   ///< true: changed
     void DrawRandomizer(float label_width);
     void DrawGameMods(const std::function<void()>& default_focus);

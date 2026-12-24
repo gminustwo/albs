@@ -701,7 +701,8 @@ void PlayerSettings::Save(const QString& path) const {
 
 PlayerSettings PlayerSettings::AsPlayed() const {
     PlayerSettings s = *this;
-    if (s.aspect_4_3) {   // 4:3 mode: the 3DS's width (the player's widescreen settings kept for when it is off)
+    if (s.aspect_5_3) s.aspect_4_3 = false;
+    if (s.aspect_4_3 || s.aspect_5_3) {   // 4:3 mode: the 3DS's width; 5:3 mode: the 3DS's view (the player's widescreen settings kept for when it is off)
         s.widescreen = s.ultrawide = s.fill_16_10 = false;
     }
     if (!Presentation::original.load(std::memory_order_relaxed)) return s;
@@ -737,6 +738,7 @@ void PlayerSettings::Publish() const {
     P::corner_map_size = s.corner_map_size;
     P::corner_map_opacity = s.corner_map_opacity;
     P::map_pauses = s.map_pauses;
+    P::straight_stick = s.straight_stick;
     P::touch_controls = s.touch_controls;
     P::touch_size = s.touch_size;
     P::touch_opacity = s.touch_opacity;
@@ -1703,8 +1705,9 @@ int FaceDiamond(const std::array<int, 4>& face, const std::function<std::string(
     return pressed;
 }
 
-void Overlay::DrawControls(float scale, float label_width,
+bool Overlay::DrawControls(PlayerSettings& p, float scale, float label_width,
                            const std::function<void()>& default_focus) {
+    bool player_changed = false;
     ControlsSnapshot snapshot;
     {
         std::scoped_lock lock{mutex};
@@ -1776,6 +1779,10 @@ void Overlay::DrawControls(float scale, float label_width,
             Act(OverlayAction::Kind::RightStickDpad, on ? 1 : 0);
         }
     }
+    // aLinkBetweenScreens: the 5 degrees the game turns the stick by left out (#44; Presentation::straight_stick)
+    player_changed |= OnOff("Straight movement: Link walks exactly where you push", &p.straight_stick);
+    Note("The 3DS game turns the stick about 5 degrees, so pushing straight up walks Link up and a little to the left. "
+         "On, up is straight up, with a controller or the keyboard. Off by default, as on the 3DS.");
     // aLinkBetweenScreens: the controller's rumble (the 3DS has none: albw-native's cues, from what happens to Link, the
     // camera's shakes and the game's actions), and its heartbeat while the hearts run low
     if (snapshot.rumble_option) {
@@ -1885,6 +1892,7 @@ void Overlay::DrawControls(float scale, float label_width,
     for (const auto& line : reference) {
         Note(line.c_str());
     }
+    return player_changed;
 }
 
 ModsSnapshot Overlay::ModsCopy() {
@@ -2519,7 +2527,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
         } else {
             Note("The game as the 3DS shows it: both screens, the top one above the touch screen, in the 3DS's 5:3 "
                  "view, with the game's own HUD and menus on the touch screen: the mouse (or a touch screen) is the "
-                 "stylus. Your video and texture settings still apply; widescreen, 4:3 mode and the HUD tab wait "
+                 "stylus. Your video and texture settings still apply; widescreen, 5:3 and 4:3 mode and the HUD tab wait "
                  "while it's on. Off by default.");
         }
 #endif
@@ -2779,7 +2787,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                      "or when it isn't connected: your main display. The launcher stays on the main one.");
             }
             ImGui::BeginDisabled(original);
-            ImGui::BeginDisabled(p.aspect_4_3);   // (4:3 mode has the 3DS's width: these wait while it is on)
+            ImGui::BeginDisabled(p.aspect_4_3 || p.aspect_5_3);   // (both have the 3DS's width: these wait while one is on)
             // Ultrawide widens the 16:9 view: on, it turns Widescreen on; Widescreen off turns it off
             row("Widescreen (16:9)");
             if (OnOff("##widescreen", &p.widescreen)) {
@@ -2807,8 +2815,18 @@ void Overlay::DrawMenu(float scale, bool appearing) {
             }
             ImGui::EndDisabled();
             if (e.ultrawide_option) {
+                row("5:3 mode (3DS)");
+                if (OnOff("##aspect53", &p.aspect_5_3)) {
+                    player_changed = true;
+                    p.aspect_4_3 = p.aspect_4_3 && !p.aspect_5_3;
+                }
+                Note("The shape of the 3DS's top screen, with bars at the sides of a wider one. With the camera zoom at "
+                     "1, the view is the 3DS's own. Widescreen, ultrawide and Fill 16:10 wait while it's on.");
                 row("4:3 mode");
-                player_changed |= OnOff("##aspect43", &p.aspect_4_3);
+                if (OnOff("##aspect43", &p.aspect_4_3)) {
+                    player_changed = true;
+                    p.aspect_5_3 = p.aspect_5_3 && !p.aspect_4_3;
+                }
                 Note("A 4:3 view: the 3DS's width with a quarter more of the level above and below. It fills a 4:3 "
                      "screen, with bars at the sides of a wider one. Widescreen, ultrawide and Fill 16:10 wait while "
                      "it's on.");
@@ -3091,7 +3109,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
                 player_changed |= ImGui::SliderFloat("##touchopacity", &p.touch_opacity, .15f, 1.f, "%.2f");
                 ImGui::EndDisabled();
             }
-            DrawControls(scale, label_width, default_focus);
+            player_changed |= DrawControls(p, scale, label_width, default_focus);
             end_tab_item();
         }
         if (tab_item("Mods", 5)) {
@@ -3183,7 +3201,7 @@ void Overlay::DrawMenu(float scale, bool appearing) {
     }
     if (player_changed) {
         PlayerChanged(p.widescreen != before.widescreen || p.ultrawide != before.ultrawide || p.fill_16_10 != before.fill_16_10 ||
-                      p.aspect_4_3 != before.aspect_4_3 ||
+                      p.aspect_4_3 != before.aspect_4_3 || p.aspect_5_3 != before.aspect_5_3 ||
                       p.panel_scale != before.panel_scale || p.fit_pause != before.fit_pause);
         if (p.frame_rate != before.frame_rate) {
             Act(OverlayAction::Kind::FrameRate);

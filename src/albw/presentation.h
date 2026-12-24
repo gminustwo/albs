@@ -46,6 +46,8 @@ inline constexpr float TallAspect = 16.f / 10.f;
 /// play the game's own 5:3. Widescreen, ultrawide and 16:10 are off with it (PlayerSettings::AsPlayed).
 inline std::atomic<bool> aspect_4_3{false};
 inline constexpr float FourThreeAspect = 4.f / 3.f;
+/// 5:3 mode (aLinkBetweenScreens, #28) has no flag here: it is the view without widescreen or 4:3 mode, the 3DS's own
+/// (PlayerSettings::AsPlayed), named in the menu and with a window of its shape.
 /// The view's aspect in effect, set by the single-screen layout from the window (alinkbetweenscreens's
 /// compositor.cpp): 16:10 to 32:9 with widescreen, 4:3 in 4:3 mode, else 5:3.
 inline std::atomic<float> view_aspect{WideAspect};
@@ -109,6 +111,8 @@ inline std::atomic<bool> touch_controls{true};
 inline std::atomic<float> touch_size{1.f}, touch_opacity{.75f};
 /// The game stopped while the map is pulled up over the view, as it is while Items or Gear is open (#36).
 inline std::atomic<bool> map_pauses{true};
+/// The game turns the stick 5 degrees (up goes up and a little left); on, it doesn't (albw/screen.cpp StraightStick, #44).
+inline std::atomic<bool> straight_stick{false};
 
 /// Link's tunics' and their caps' colors (the green, the blue, the red one): 0 the game's own, else 0x1RRGGBB (albw/tunic_colors.h;
 /// native/runtime/albw/tunic_colors.cpp colors the cloth).

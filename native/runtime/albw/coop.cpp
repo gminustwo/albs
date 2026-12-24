@@ -1292,7 +1292,7 @@ void WallLook(const Here_& h) {
     static const bool always = on && *std::getenv("PWR_COOP_WALL") == '2';
     if (!on || (!always && g_mem[h.link + LPainted] != 1) || n++ % 40) return;
     const uint32_t merging = rd32(h.link + LMerging), wall = WallPart(h.link);
-    std::fprintf(stderr, "[wall] link at %.3f %.3f %.3f heading %08x, merging %08x, wall part %08x\n", F(h.link + LPlace), F(h.link + LPlace + 4), F(h.link + LPlace + 8), rd32(h.link + LHeading), merging, wall);
+    std::fprintf(stderr, "[wall] link %08x at %.3f %.3f %.3f heading %08x, merging %08x, wall part %08x\n", h.link, F(h.link + LPlace), F(h.link + LPlace + 4), F(h.link + LPlace + 8), rd32(h.link + LHeading), merging, wall);
     const auto dump = [](const char* what, uint32_t a, uint32_t words) {
         for (uint32_t i = 0; i < words; i += 8) {
             std::fprintf(stderr, "[wall] %s +%03x:", what, i * 4);

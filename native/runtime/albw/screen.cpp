@@ -1524,6 +1524,23 @@ uint32_t PlayerField(uint32_t at, uint32_t off, uint32_t size) {
     if (base < 0x00100000u || !k_region_state(base + off) || !k_region_state(base + off + size - 1)) return 0;
     return base + off;
 }
+// Straight movement (the CONTROLS tab, off by default; #44): the game adds 5 degrees to the stick's direction wherever it
+// turns it into Link's (0x54C998, 0x54CB00), so up went up and a little left, right went right and a little up. It keeps
+// them in one word, set as it starts and never again (0x5E333C): 0 there, or the game's own. The word is part of a save
+// state, so it is looked at each frame; any other value there is not this word, and is left alone.
+void StraightStick() {
+    constexpr uint32_t kOwn = 0x038E38E4;   // (5 of 360 degrees, of a whole turn's 2^32)
+    const uint32_t at = Rel(0x00710DBCu);
+    if (!at || !k_region_state(at)) return;
+    const bool on = P::straight_stick.load(std::memory_order_relaxed);
+    const uint32_t now = rd32(at);
+    static bool own_seen = false;   // (0 before the game has set it)
+    if (now == kOwn) own_seen = true;
+    if (!own_seen || (now != kOwn && now != 0) || now == (on ? 0 : kOwn)) return;
+    wr32(at, on ? 0 : kOwn);
+    static int told = 0;
+    if (told != (on ? 1 : 0)) { told = on ? 1 : 0; std::fprintf(stderr, "[settings] straight movement %s\n", on ? "on: the stick's direction as it is" : "off: the game's own 5 degrees"); }
+}
 void ApplyCheats() {
     {   // PWR_ALBW_PLAYERDBG=1: the player's data each second (a test)
         static int dbg = -1; static double last;
@@ -1539,6 +1556,7 @@ void ApplyCheats() {
             std::fprintf(stderr, " camera mgr %08x\n", cm);
         }
     }
+    StraightStick();
     if (!cheats_ok) return;
     const uint32_t on = ALBW::Cheats::enabled.load(std::memory_order_relaxed);
     static uint32_t told;

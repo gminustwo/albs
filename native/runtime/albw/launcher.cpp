@@ -1682,7 +1682,9 @@ void OpenFolder(const fs::path& dir) {
 // Save_1.bin, Save_2.bin (its three files), kept as they are everywhere: Azahar, Citra and Lime3DS in
 // sdmc/Nintendo 3DS/<0...>/<0...>/title/00040000/000ec300/data/00000001/ (beside a 00000001.metadata, the archive's
 // format, which is not needed here), Checkpoint and JKSM in their backups' folders, and the game here in
-// <user>/native-save/savedata/ (fs.c, $PWR_SAVE_DIR). Import saves... looks under the folder the player chooses for one
+// <user>/native-save/savedata/ (fs.c, $PWR_SAVE_DIR). albw-native (another PC port, github.com/spacestate1/albw-native)
+// keeps them in ~/.local/share/albw-port/save/savedata/, on Windows too (AlbwNativeSaves: Import from albw-native, no
+// folder to choose, #46). Import saves... looks under the folder the player chooses for one
 // holding those files, 12 folders deep at most (a worker thread), and offers the first: this game's title folder
 // first, then an installation's saves before its save-backups, then the newest; when there are none there, the user
 // folder it is in is searched. Once the player confirms, a copy of that folder takes the place of the saves here,
@@ -1694,7 +1696,8 @@ struct FoundSave {
     fs::file_time_type modified = fs::file_time_type::min();   // the newest file (libstdc++'s file_clock starts in
                                                                // 2174: today is negative, below a zero time_point)
     bool this_game = false;          // under the game's title folder (an emulator's 000ec300, Checkpoint's 0x00EC3; Europe 000ec400, 0x00EC4; Japan 000ec200, 0x00EC2)
-    bool backup = false;             // in a launcher's save-backups folder: saves an import replaced
+    bool backup = false;             // in a launcher's save-backups folder: saves an import replaced; albw-native's copies
+    bool set = false;                // one of albw-native's save-sets: saves kept aside, not the ones in use
 };
 
 fs::path SaveFolder() {   // where the game keeps its saves, from the same working folder (main.c, fs.c)
@@ -1764,7 +1767,12 @@ std::vector<FoundSave> FindSaves(const fs::path& start) {
         save.this_game = false;
         for (const char* id : {"000ec300", "0x00ec3", "000ec400", "0x00ec4", "000ec200", "0x00ec2"})   // each release's
             save.this_game = save.this_game || where.find(id) != std::string::npos;
-        save.backup = where.find("save-backups") != std::string::npos;
+        // (albw-native's: save-backup/<time>, and backup/latest, auto-01... beside its savedata: as new as the saves in use)
+        const fs::path above = save.folder.parent_path();
+        std::error_code e;
+        save.backup = where.find("save-backup") != std::string::npos ||
+                      (Lower(Utf8(above.filename())) == "backup" && fs::is_directory(above.parent_path() / "savedata", e));
+        save.set = Lower(Utf8(above.filename())) == "save-sets";
         found.push_back(std::move(save));
     };
     std::vector<std::pair<fs::path, int>> pending{{start, 0}};
@@ -1796,9 +1804,27 @@ std::vector<FoundSave> FindSaves(const fs::path& start) {
     std::stable_sort(found.begin(), found.end(), [](const FoundSave& a, const FoundSave& b) {
         if (a.this_game != b.this_game) return a.this_game;
         if (a.backup != b.backup) return b.backup;   // backups keep their files' times: a test file can be the newest
+        if (a.set != b.set) return b.set;
         return a.modified > b.modified;
     });
     return found;
+}
+
+// albw-native's save folder on this PC, when it holds saves (its savedata/); empty when not. Its portable mode's
+// (albw-data/share/albw-port/save beside it) is anywhere: Import saves... finds it under the folder chosen.
+fs::path AlbwNativeSaves() {
+#if !defined(__ANDROID__) && !defined(__SWITCH__)
+#ifdef _WIN32
+    const wchar_t* home = _wgetenv(L"USERPROFILE");
+#else
+    const char* home = std::getenv("HOME");
+#endif
+    if (home && *home) {
+        const fs::path save = fs::path(home) / ".local" / "share" / "albw-port" / "save";
+        if (SaveAt(save / "savedata").files > 0) return save;
+    }
+#endif
+    return {};
 }
 
 // The user folder `folder` is in: the nearest folder above it with an sdmc folder (an emulator's, aLinkBetweenScreens 1.x's) or a
@@ -1918,14 +1944,15 @@ constexpr bool SavesFromUserFolder = false;
 #endif
 
 // Import saves...: the folder dialog (Find saves: the user folder), then the search on a worker thread; the overlay
-// asks for the confirmation
-void ChooseSaves() {
+// asks for the confirmation. `in`: that folder instead of asking for one (albw-native's).
+void ChooseSaves(const fs::path& in = {}) {
     {
         std::scoped_lock lock{S.lock};
         if (S.playing || S.saves == Snapshot::Saves::Searching) return;
     }
     const std::string chosen =
-        SavesFromUserFolder ? Utf8(S.user) : BrowseFolder("Select the folder with your A Link Between Worlds saves");
+        !in.empty() ? Utf8(fs::path(in).make_preferred())
+        : SavesFromUserFolder ? Utf8(S.user) : BrowseFolder("Select the folder with your A Link Between Worlds saves");
     if (chosen.empty()) return;
     Say("launcher: saves: looking in %s\n", chosen.c_str());
     {
@@ -1956,7 +1983,8 @@ void ChooseSaves() {
                   "backup, or of a 3DS emulator (Azahar, Citra, Lime3DS) that has played the game, anywhere into "
                   "Android/data/io.github.gminustwo.albw/files/user, then Find saves again."
                 : "No A Link Between Worlds saves were found in " + chosen + ". Choose a Checkpoint or JKSM backup "
-                  "of the game, or the folder of a 3DS emulator (Citra, Lime3DS, Azahar) that has played it.";
+                  "of the game, or the folder of a 3DS emulator (Citra, Lime3DS, Azahar) or of albw-native that has "
+                  "played it.";
             return;
         }
         const FoundSave& save = found.front();
@@ -3915,6 +3943,8 @@ void Publish() {
     s.report_option = reports;
     static const bool browse = CanBrowse();
     s.can_browse = browse;
+    static const bool albw_native = !AlbwNativeSaves().empty();
+    s.albw_native_saves = albw_native;
     SyncTo(s);
     ALBW::GetOverlay().SetLauncher(s);
 }
@@ -4093,6 +4123,9 @@ extern "C" void albw_launcher_action(int kind, const char* text) {
     case Kind::LauncherGame: SetGame(text ? text : ""); break;
     case Kind::LauncherFolder: OpenFolder(S.user); break;
     case Kind::LauncherImportSaves: ChooseSaves(); break;
+    case Kind::LauncherImportAlbwNative:
+        if (const fs::path from = AlbwNativeSaves(); !from.empty()) ChooseSaves(from);
+        break;
     case Kind::LauncherImportConfirm: ConfirmSaves(); break;
     case Kind::LauncherImportCancel: CancelSaves(); break;
     case Kind::LauncherSavesFolder: OpenFolder(SaveFolder()); break;

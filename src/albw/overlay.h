@@ -65,6 +65,9 @@ struct PlayerSettings {
     bool control_hints = true;  ///< Help text beside the pause menu, file select and touch mode
     float menu_scale = 1.34f;
     bool show_fps = false;
+    int fps_place = 1;           ///< The FPS counter's place: a HudPlace, HudTopMiddle by default (#16)
+    float fps_size = 1.f;        ///< Its size, 1 = as before there was a choice
+    bool fps_background = true;  ///< Its dark box; off, the number alone, with an outline
     int frame_rate = 60; ///< One of FrameRate::Choices (albw/frame_rate.h)
     // alinkbetweenscreens's picture (EmulatorSettings::bloom_option, hdr_option)
     float bloom = .75f;    ///< The game's glow, 1 = as the game draws it
@@ -369,6 +372,7 @@ struct LauncherSnapshot {
     std::string saves_note;   ///< Searching: where; Done: where the previous saves went; Failed: why
     std::string coop_note;    ///< What Copy my normal save did
     std::string saves_folder; ///< Where the game keeps its saves
+    bool albw_native_saves = false; ///< albw-native, another PC port, has saves on this PC: they can be imported (#46)
     /// alinkbetweenscreens: save sync with the player's own save server (native/runtime/albw/save_sync.cpp), the launcher's and
     /// the game's "Save sync" row; Off (no row) unless the user folder has save_server.json. recomp_saves_c.h's order.
     enum class Sync { Off, Checking, Synced, Uploading, Downloading, Conflict, Offline, Failed };
@@ -457,6 +461,7 @@ struct OverlayAction {
         LauncherUpdate,   ///< Download the newer release and put it in place
         LauncherUpdatePage, ///< Open the newer release's page (what's new; its download)
         LauncherImportSaves,   ///< Choose a folder with saves to import (a folder dialog, then a search)
+        LauncherImportAlbwNative, ///< The same, looking in albw-native's own folder (no dialog)
         LauncherImportConfirm, ///< Import the saves found
         LauncherImportCancel,  ///< Leave the saves found
         LauncherSavesFolder,   ///< Open the saves folder
@@ -509,7 +514,7 @@ public:
     bool Visible() const {
         return visible.load();
     }
-    /// alinkbetweenscreens: the FPS counter's lower edge in the drawable's pixels as last drawn, 0 when it isn't shown
+    /// alinkbetweenscreens: the FPS counter's lower edge in the drawable's pixels as last drawn, 0 when it isn't at the top's middle
     /// (the save states' "Saved" and "Loaded" go below it: #9)
     float FpsBottom() const {
         return fps_bottom.load();
@@ -605,7 +610,7 @@ private:
     void DrawMenu(float scale, bool appearing);
     void DrawNamePrompt(float scale, bool appearing);
     void DrawHint(float scale, float width, float height);
-    void DrawFps(float scale, float width);
+    void DrawFps(const PlayerSettings& p, float scale, float width, float height);
     /// One frame of the menu up to ImGui::Render, after the backend's `new_frame`; the backend then draws it.
     void BuildFrame(std::uint32_t width, std::uint32_t height, void (*new_frame)());
     void PlayerChanged(bool layout);

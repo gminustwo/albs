@@ -87,6 +87,10 @@ void PlayerSettings::Load(const std::string& path) {
     flag("control_hints", control_hints);
     number("menu_scale", menu_scale);
     flag("show_fps", show_fps);
+    fps_place = std::clamp(static_cast<int>(file.Number("General", "fps_place", fps_place)), 0, 5);
+    number("fps_size", fps_size);
+    fps_size = std::clamp(fps_size, .5f, 2.f);
+    flag("fps_background", fps_background);
     frame_rate = static_cast<int>(file.Number("General", "frame_rate", frame_rate));
     if (std::find(FrameRate::Choices.begin(), FrameRate::Choices.end(), frame_rate) == FrameRate::Choices.end()) {
         frame_rate = 60;
@@ -191,6 +195,9 @@ void PlayerSettings::Save(const std::string& path) const {
     flag("control_hints", control_hints);
     number("menu_scale", menu_scale);
     flag("show_fps", show_fps);
+    number("fps_place", fps_place);
+    number("fps_size", fps_size);
+    flag("fps_background", fps_background);
     for (std::size_t i = 0; i < tunics.size(); i++) {
         file.SetString("General", Tunic::Keys[i], Tunic::Format(tunics[i]));
         file.SetString("General", Tunic::CapKeys[i], Tunic::Format(caps[i]));

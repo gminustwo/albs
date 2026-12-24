@@ -1269,8 +1269,8 @@ void Overlay::BuildFrame(std::uint32_t width, std::uint32_t height, void (*new_f
     }
     if (!launching) DrawCoop(scale, static_cast<float>(width), static_cast<float>(height));
     if (!launching) DrawShaderBuild(scale, static_cast<float>(width), static_cast<float>(height));
-    if (GetPlayerSettings().show_fps && !launching) {
-        DrawFps(scale, static_cast<float>(width));
+    if (const PlayerSettings p = GetPlayerSettings(); p.show_fps && !launching) {
+        DrawFps(p, scale, static_cast<float>(width), static_cast<float>(height));
     } else {
         fps_bottom = 0.f;
     }
@@ -2319,18 +2319,35 @@ void Overlay::DrawTexturePacks(float label_width, const std::function<void()>& d
     DrawModsFooter(snapshot, packs_note);
 }
 
-void Overlay::DrawFps(float scale, float width) {
+/// The FPS counter, at the top's middle unless the player puts it elsewhere (#16: its place, size and box)
+void Overlay::DrawFps(const PlayerSettings& p, float scale, float width, float height) {
+    namespace P = Presentation;
     char label[32];
     std::snprintf(label, sizeof(label), "%.0f FPS", fps);
-    const float size = 18.f * scale;
+    const float unit = scale * p.fps_size, size = 18.f * unit;   // (its box and edges follow its size)
     const ImVec2 text = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.f, label);
-    const ImVec2 pos{(width - text.x) / 2.f, 8.f * scale};
+    const ImVec2 pad{6.f * unit, 3.f * unit};
+    const float edge = 5.f * scale;   // from the window's edge to the box
+    // (a phone's screen has rounded corners: in from its sides)
+    const float side = albw_touchpad_here() ? std::max(edge, height * .05f) : edge;
+    const bool bottom = p.fps_place >= P::HudBottomLeft;
+    const int column = p.fps_place % 3;   // left, middle, right
+    ImVec2 pos{column == 0 ? side + pad.x : column == 1 ? (width - text.x) / 2.f : width - side - pad.x - text.x,
+               bottom ? height - edge - pad.y - text.y : edge + pad.y};
+    if (p.fps_place == P::HudBottomLeft && hint_started.load() >= 0.0) pos.y -= 64.f * scale;   // above the title's hint (DrawHint)
     auto* draw = ImGui::GetForegroundDrawList();
-    draw->AddRectFilled({pos.x - 6.f * scale, pos.y - 3.f * scale},
-                        {pos.x + text.x + 6.f * scale, pos.y + text.y + 3.f * scale},
-                        IM_COL32(0, 0, 0, 140), 4.f * scale);
+    if (p.fps_background) {
+        draw->AddRectFilled({pos.x - pad.x, pos.y - pad.y}, {pos.x + text.x + pad.x, pos.y + text.y + pad.y},
+                            IM_COL32(0, 0, 0, 140), 4.f * unit);
+    } else {   // read over snow as over a dark room
+        const float o = std::max(1.f, size * .06f);
+        for (int i = 0; i < 8; ++i) {
+            draw->AddText(ImGui::GetFont(), size, {pos.x + o * std::cos(i * .785f), pos.y + o * std::sin(i * .785f)},
+                          IM_COL32(0, 0, 0, 200), label);
+        }
+    }
     draw->AddText(ImGui::GetFont(), size, pos, IM_COL32(220, 240, 255, 255), label);
-    fps_bottom = pos.y + text.y + 3.f * scale;
+    fps_bottom = p.fps_place == P::HudTopMiddle ? pos.y + text.y + pad.y : 0.f;
 }
 
 void Overlay::DrawMenu(float scale, bool appearing) {
@@ -2978,6 +2995,15 @@ void Overlay::DrawMenu(float scale, bool appearing) {
             emulator_changed |= OnOff("##vsync", &e.vsync);
             row("Show FPS");
             player_changed |= OnOff("##fps", &p.show_fps);
+            if (p.show_fps) {   // (#16)
+                row("FPS place");
+                static constexpr const char* places[] = {"Top left", "Top middle", "Top right", "Bottom left", "Bottom middle", "Bottom right"};
+                player_changed |= ImGui::Combo("##fpsplace", &p.fps_place, places, IM_ARRAYSIZE(places));
+                row("FPS size");
+                player_changed |= ImGui::SliderFloat("##fpssize", &p.fps_size, .5f, 2.f, "%.2f");
+                row("FPS background");
+                player_changed |= OnOff("##fpsbackground", &p.fps_background);
+            }
             row("Menu size");
             player_changed |= ImGui::SliderFloat("##menu", &p.menu_scale, .7f, 1.5f, "%.2f");
             if (e.performance_options) {
@@ -3518,6 +3544,7 @@ void Overlay::DrawLauncher(const LauncherSnapshot& l, float label_width,
     // Saves from a 3DS (a Checkpoint or JKSM backup) or another emulator, in place of the ones here. The
     // confirmation's buttons take the IDs of the two they replace, so a pad's focus stays on the first.
     using Saves = LauncherSnapshot::Saves;
+    static bool from_albw_native = false;   // its button, gone while it asks, had the focus: Import takes it
     Label("Saves", label_width);
     ImGui::BeginGroup();
     ImGui::PushTextWrapPos(0.f);
@@ -3527,6 +3554,7 @@ void Overlay::DrawLauncher(const LauncherSnapshot& l, float label_width,
             ImGui::TextColored(accent, "Import the saves in %s?", l.saves_from.c_str());
             Note(l.saves_detail.c_str());
             Note("They replace all three files here. The current ones are kept in user/albw/save-backups.");
+            if (std::exchange(from_albw_native, false)) ImGui::SetKeyboardFocusHere();
             if (ImGui::Button("Import###saves_a", {half, 0.f})) {
                 Act(OverlayAction::Kind::LauncherImportConfirm);
             }
@@ -3552,6 +3580,10 @@ void Overlay::DrawLauncher(const LauncherSnapshot& l, float label_width,
             if (ImGui::Button("Open saves folder###saves_b", {l.can_browse ? half : -FLT_MIN, 0.f})) {
                 Act(OverlayAction::Kind::LauncherSavesFolder);
             }
+            if (l.albw_native_saves && ImGui::Button("Import from albw-native", {-FLT_MIN, 0.f})) {   // (#46)
+                from_albw_native = true;
+                Act(OverlayAction::Kind::LauncherImportAlbwNative);
+            }
             ImGui::EndDisabled();
 #endif
             if (l.saves == Saves::Done) {
@@ -3561,7 +3593,7 @@ void Overlay::DrawLauncher(const LauncherSnapshot& l, float label_width,
             } else if (l.saves == Saves::Searching) {
                 Note(l.saves_note.c_str());
             } else if (l.can_browse) {
-                Note("From a 3DS (a Checkpoint or JKSM backup) or another emulator (Citra, Lime3DS, Azahar): "
+                Note("From a 3DS (a Checkpoint or JKSM backup), an emulator (Citra, Lime3DS, Azahar) or albw-native: "
                      "choose the folder they are in.");
             } else {
 #ifdef __ANDROID__

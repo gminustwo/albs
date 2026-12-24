@@ -235,8 +235,8 @@ The settings menu (F1, Back + Start) has these tabs:
 - **DISPLAY**: video presets, fullscreen, the display the game opens on (with two or more
   connected), widescreen, ultrawide, fill 16:10, 5:3 mode (the 3DS's shape), 4:3 mode, camera zoom, HDR, stereoscopic 3D
   (its depth up to 300%, three times a 3DS's), FXAA, smooth texture packs, brightness, contrast and saturation, internal resolution,
-  anisotropic filtering, upscaling, frame rate (60, 90, 120, 144), V-Sync, the FPS counter, the
-  menu's size; for slower computers, power-saving waits, drawing only the 3DS's view and the
+  anisotropic filtering, upscaling, frame rate (60, 90, 120, 144), V-Sync, the FPS counter (its
+  corner or edge of the screen, its size, and its background on or off), the menu's size; for slower computers, power-saving waits, drawing only the 3DS's view and the
   graphics API (Vulkan or OpenGL).
 - **HUD**: the HUD shown or hidden; where its pieces go, on a small picture of the view: the
   hearts and the energy gauge, the rupees, the equipped items (the touch screen's X and Y slots,
@@ -270,8 +270,11 @@ The settings menu (F1, Back + Start) has these tabs:
 
 Saves are in `user/native-save/savedata/` (the game's own files: `SaveCommon.bin` and
 `Save_0.bin` to `Save_2.bin`). **Import saves...** in the launcher brings them from a 3DS
-backup (Checkpoint, JKSM) or a 3DS emulator's folder (Azahar, Citra, Lime3DS); the saves it
-replaces go to `user/albw/save-backups/` first. Save states are in `user/states/` and load only
+backup (Checkpoint, JKSM), a 3DS emulator's folder (Azahar, Citra, Lime3DS) or
+[albw-native](https://github.com/spacestate1/albw-native)'s; the saves it replaces go to
+`user/albw/save-backups/` first. When albw-native has saves on the PC (in
+`.local/share/albw-port/save` in your home folder), **Import from albw-native** finds them by itself;
+for its portable mode, use **Import saves...** and choose its `albw-data` folder. Save states are in `user/states/` and load only
 into the build that made them.
 
 ## Known issues

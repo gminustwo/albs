@@ -2061,6 +2061,12 @@ void Overlay::DrawRandomizer(float label_width) {
         ImGui::AlignTextToFramePadding();
         ImGui::TextWrapped("%s", title(r.active).c_str());
         Note("This game has its own saves. To play another seed or the normal game, quit to the launcher.");
+        if (r.archipelago) {
+            Label("Archipelago", label_width);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(r.archipelago == 2 ? "The client is connected" : "The client isn't connected");
+            if (r.archipelago == 1) Note("Start its A Link Between Worlds client on this computer. What you find meanwhile is sent once it's connected.");
+        }
         return;
     }
     if (r.option == 3) {
@@ -2144,17 +2150,35 @@ void Overlay::DrawRandomizer(float label_width) {
         }
     }
     ImGui::EndDisabled();
-    if (r.state == 1) {
+    const auto working = [&] {
         const auto& style = ImGui::GetStyle();
         const float cancel = ImGui::CalcTextSize("Cancel").x + style.FramePadding.x * 2.f;
         ImGui::ProgressBar(std::max(0.f, r.progress), {ImGui::GetContentRegionAvail().x - cancel - style.ItemSpacing.x, 0.f}, r.note.c_str());
         ImGui::SameLine();
         if (ImGui::Button("Cancel##randomizer", {cancel, 0.f})) Act(OverlayAction::Kind::RandomizerCancel);
+    };
+    if (r.state == 1 && !r.added) {
+        working();
     } else {
+        ImGui::BeginDisabled(r.state == 1);
         if (ImGui::Button("Make a seed", {-FLT_MIN, 0.f})) Act(OverlayAction::Kind::RandomizerMake, 0, randomizer_seed.data());
-        if (!r.note.empty()) Note(r.note.c_str());
+        ImGui::EndDisabled();
+        if (!r.note.empty() && !r.added) Note(r.note.c_str());
         if (ImGui::Button("Its page: github.com/rickfay/z17-randomizer", {-FLT_MIN, 0.f})) Act(OverlayAction::Kind::RandomizerPage);
     }
+    Section("ARCHIPELAGO");
+    Note("Plays your part of a multiworld, where your items are in other players' games and theirs in yours. It needs Archipelago "
+         "and its A Link Between Worlds add-on, by randomsalience, on this computer. Open your .apalbw file with Archipelago: it "
+         "makes a .zip beside it. Add that here, press Play, and connect in the client Archipelago opened. In English only.");
+    if (r.state == 1 && r.added) {
+        working();
+    } else {
+        ImGui::BeginDisabled(r.state == 1);
+        if (ImGui::Button("Add an Archipelago game...", {-FLT_MIN, 0.f})) Act(OverlayAction::Kind::ArchipelagoAdd);
+        ImGui::EndDisabled();
+        if (!r.note.empty() && r.added) Note(r.note.c_str());
+    }
+    if (ImGui::Button("Its page: github.com/randomsalience/albw-archipelago", {-FLT_MIN, 0.f})) Act(OverlayAction::Kind::ArchipelagoPage);
 }
 
 void Overlay::DrawGameMods(const std::function<void()>& default_focus) {

@@ -10,6 +10,7 @@
 #include "ini.h"
 #include "log.h"
 #include "albw.h"
+#include "archipelago.h"
 #include "albw/cheats.h"
 #include "albw/frame_rate.h"
 #include "albw/overlay.h"
@@ -290,6 +291,7 @@ extern "C" int albw_original_3ds_start(void) {
 
 extern "C" int albw_settings_language(void) {
     if (g_release == ALBW_JAPAN) return 0;   // the Japanese game: Japanese, its one language (the setting is the others')
+    if (Archipelago::On()) return 1;   // (its patch has the English texts only)
     const int language = ALBW::GetOverlay().GetPlayerSettings().language;
     if (g_release == ALBW_EUROPE) return language;   // (the European game has every one of Languages)
     for (const auto& l : ALBW::Languages) {
